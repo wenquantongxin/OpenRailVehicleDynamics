@@ -303,11 +303,13 @@ void VerifySubsystemForceSettings(const std::filesystem::path& root) {
                 report.refusals.front().property_name == field,
             "the check ignored series force states in child definitions");
 
-    auto parent_force = car.model.vehicle_definition.series_spring_viscous_dampers.front();
+    auto parent_force =
+        car.model.vehicle_definition.force_elements.series_spring_viscous_dampers.front();
     parent_force.name = "buffer";
     parent_force.reference_frame_name = "car_1/rear_coupler_mount";
     parent_force.opposite_frame_name = "car_2/front_coupler_mount";
-    project.vehicle_definition.series_spring_viscous_dampers.push_back(std::move(parent_force));
+    project.vehicle_definition.force_elements.series_spring_viscous_dampers.push_back(
+        std::move(parent_force));
     VehicleProjectEditingSession draft(std::move(project), root);
     Require(!draft.CheckMechanics().refusals.empty() && !draft.checked_assembly(),
             "a parent force without an initial state should be an unfinished draft");

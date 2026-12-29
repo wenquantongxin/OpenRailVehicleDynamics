@@ -141,8 +141,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     const EndResolver resolve{&model};
 
     std::vector<forces::TranslationalSpringDamper> translational;
-    translational.reserve(vehicle.translational_spring_dampers.size());
-    for (const auto& element : vehicle.translational_spring_dampers) {
+    translational.reserve(vehicle.force_elements.translational_spring_dampers.size());
+    for (const auto& element : vehicle.force_elements.translational_spring_dampers) {
         const std::string what = "translational spring-damper '" + element.name + "'";
         translational.push_back(forces::TranslationalSpringDamper{
             qualified(element.name),
@@ -152,8 +152,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     }
 
     std::vector<forces::RollSpringDamperCouple> roll;
-    roll.reserve(vehicle.roll_spring_damper_couples.size());
-    for (const auto& element : vehicle.roll_spring_damper_couples) {
+    roll.reserve(vehicle.force_elements.roll_spring_damper_couples.size());
+    for (const auto& element : vehicle.force_elements.roll_spring_damper_couples) {
         const std::string what = "roll spring-damper couple '" + element.name + "'";
         roll.push_back(forces::RollSpringDamperCouple{
             qualified(element.name),
@@ -164,8 +164,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     }
 
     std::vector<forces::SeriesSpringViscousDamper> series;
-    series.reserve(vehicle.series_spring_viscous_dampers.size());
-    for (const auto& element : vehicle.series_spring_viscous_dampers) {
+    series.reserve(vehicle.force_elements.series_spring_viscous_dampers.size());
+    for (const auto& element : vehicle.force_elements.series_spring_viscous_dampers) {
         const std::string what = "series spring-viscous damper '" + element.name + "'";
         series.push_back(forces::SeriesSpringViscousDamper{
             qualified(element.name),
@@ -177,9 +177,9 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
 
     std::vector<forces::PointToPointSeriesSpringBilinearDamper> point_to_point;
     point_to_point.reserve(
-        vehicle.point_to_point_series_spring_bilinear_dampers.size());
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.size());
     for (const auto& element :
-         vehicle.point_to_point_series_spring_bilinear_dampers) {
+         vehicle.force_elements.point_to_point_series_spring_bilinear_dampers) {
         const std::string what =
             "point-to-point series spring-bilinear damper '" + element.name + "'";
         point_to_point.push_back(forces::PointToPointSeriesSpringBilinearDamper{
@@ -192,8 +192,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     }
 
     std::vector<forces::SaturatedPiecewiseLinearDamper> clipped;
-    clipped.reserve(vehicle.saturated_piecewise_linear_dampers.size());
-    for (const auto& element : vehicle.saturated_piecewise_linear_dampers) {
+    clipped.reserve(vehicle.force_elements.saturated_piecewise_linear_dampers.size());
+    for (const auto& element : vehicle.force_elements.saturated_piecewise_linear_dampers) {
         const std::string what =
             "saturated piecewise linear damper '" + element.name + "'";
         std::vector<forces::SaturatedPiecewiseLinearDamperPoint> curve;
@@ -210,8 +210,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     }
 
     std::vector<forces::ReferenceFrameLinearBushing> bushings;
-    bushings.reserve(vehicle.reference_frame_linear_bushings.size());
-    for (const auto& element : vehicle.reference_frame_linear_bushings) {
+    bushings.reserve(vehicle.force_elements.reference_frame_linear_bushings.size());
+    for (const auto& element : vehicle.force_elements.reference_frame_linear_bushings) {
         const std::string what = "reference-frame linear bushing '" +
                                  element.name + "'";
         bushings.push_back(forces::ReferenceFrameLinearBushing{
@@ -233,9 +233,9 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     append(elements.point_to_point_series_spring_bilinear_dampers, point_to_point);
     append(elements.saturated_piecewise_linear_dampers, clipped);
     append(elements.reference_frame_linear_bushings, bushings);
-    AppendPointToPointLinearSpringDampers(vehicle.point_to_point_linear_spring_dampers,
-                                         qualified, model, elements);
-    AppendPointToPointHystereticSprings(vehicle.point_to_point_hysteretic_springs,
+    AppendPointToPointLinearSpringDampers(
+        vehicle.force_elements.point_to_point_linear_spring_dampers, qualified, model, elements);
+    AppendPointToPointHystereticSprings(vehicle.force_elements.point_to_point_hysteretic_springs,
                                        qualified, model, elements);
 }
 
@@ -256,8 +256,9 @@ IntegrationStateFamilies DescribeIntegrationStates(const VehicleDefinition& vehi
     states.AddCoordinateBlocks(kRevolute, vehicle.revolute_joints.size());
     states.AddCoordinateBlocks(kBallRpy, vehicle.ball_rpy_joints.size());
     states.AddCoordinateBlocks(kPrismatic, vehicle.prismatic_joints.size());
-    states.series_force = vehicle.series_spring_viscous_dampers.size() +
-                          vehicle.point_to_point_series_spring_bilinear_dampers.size();
+    states.series_force =
+        vehicle.force_elements.series_spring_viscous_dampers.size() +
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.size();
     states.tyre_lateral_force = vehicle.tyre_road_contacts.size();
     return states;
 }

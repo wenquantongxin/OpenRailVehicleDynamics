@@ -287,17 +287,18 @@ void CheckScales(const cfg::CoordinateNewtonParameters& expected,
 void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuration::IntegrationParameters& input,
              bool empty_force_state) {
     auto definition = orvd::configuration::LoadVehicleDefinitionFromJsonFile(vehicle_path);
-    const auto& linear = definition.series_spring_viscous_dampers.at(0);
-    const int linear_count = static_cast<int>(definition.series_spring_viscous_dampers.size());
+    const auto& linear = definition.force_elements.series_spring_viscous_dampers.at(0);
+    const int linear_count =
+        static_cast<int>(definition.force_elements.series_spring_viscous_dampers.size());
     const int existing_point_to_point_count = static_cast<int>(
-        definition.point_to_point_series_spring_bilinear_dampers.size());
+        definition.force_elements.point_to_point_series_spring_bilinear_dampers.size());
     const std::string point_to_point_name = "test_point_to_point_series_damper";
-    definition.point_to_point_series_spring_bilinear_dampers.push_back(
-        {point_to_point_name, linear.reference_frame_name, linear.opposite_frame_name,
-         1.079e7, 776988.0, 1e4, 5e4});
+    definition.force_elements.point_to_point_series_spring_bilinear_dampers.push_back(
+        {point_to_point_name, linear.reference_frame_name, linear.opposite_frame_name, 1.079e7,
+         776988.0, 1e4, 5e4});
     if (empty_force_state) {
-        definition.series_spring_viscous_dampers.clear();
-        definition.point_to_point_series_spring_bilinear_dampers.clear();
+        definition.force_elements.series_spring_viscous_dampers.clear();
+        definition.force_elements.point_to_point_series_spring_bilinear_dampers.clear();
     }
     auto assembled = orvd::configuration::AssembleVehicleSystem(definition, 9.81);
     const auto& system = assembled->system();

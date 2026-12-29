@@ -95,8 +95,9 @@ std::vector<ElementReference> Outline(const VehicleProject& project) {
 void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
-    const configuration::VehicleTranslationalSpringDamperDefinition& beside = Named(
-        gz18.definition.translational_spring_dampers, "front_leading_left_primary_suspension");
+    const configuration::VehicleTranslationalSpringDamperDefinition& beside =
+        Named(gz18.definition.force_elements.translational_spring_dampers,
+              "front_leading_left_primary_suspension");
     const configuration::VehicleTranslationalSpringDamperDefinition added{
         .name = beside.name + "_parallel",
         .reference_frame_name = beside.reference_frame_name,
@@ -116,7 +117,7 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
     Require(created == element && session.revision() == 1 && session.can_undo(),
             "adding a spring-damper did not return it as one edit of one revision");
     configuration::VehicleDefinition expected = vehicle_project::GenerateVehicleDefinition(opened);
-    expected.translational_spring_dampers.push_back(added);
+    expected.force_elements.translational_spring_dampers.push_back(added);
     Require(Same(expected, vehicle_project::GenerateVehicleDefinition(session.project())),
             "the definition with an added spring-damper is not the original with exactly that "
             "record appended");
@@ -241,7 +242,7 @@ void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
             Require(session.project().initial_state == opened.initial_state,
                     "redo left the restored record");
         };
-    const auto& suspension = gz18.definition.translational_spring_dampers.front();
+    const auto& suspension = gz18.definition.force_elements.translational_spring_dampers.front();
     const PropertyValuesByName ends{
         {"reference_frame_name", ReferencedElementName{suspension.reference_frame_name}},
         {"opposite_frame_name", ReferencedElementName{suspension.opposite_frame_name}}};
@@ -309,20 +310,21 @@ std::vector<ElementReference> ExpectedRemovalOfBody(const VehicleProject& projec
         }
     };
     take_force_elements(ElementKind::kTranslationalSpringDamper,
-                        vehicle.translational_spring_dampers);
-    take_force_elements(ElementKind::kRollSpringDamperCouple, vehicle.roll_spring_damper_couples);
+                        vehicle.force_elements.translational_spring_dampers);
+    take_force_elements(ElementKind::kRollSpringDamperCouple,
+                        vehicle.force_elements.roll_spring_damper_couples);
     take_force_elements(ElementKind::kSeriesSpringViscousDamper,
-                        vehicle.series_spring_viscous_dampers);
+                        vehicle.force_elements.series_spring_viscous_dampers);
     take_force_elements(ElementKind::kPointToPointSeriesSpringBilinearDamper,
-                        vehicle.point_to_point_series_spring_bilinear_dampers);
+                        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
     take_force_elements(ElementKind::kSaturatedPiecewiseLinearDamper,
-                        vehicle.saturated_piecewise_linear_dampers);
+                        vehicle.force_elements.saturated_piecewise_linear_dampers);
     take_force_elements(ElementKind::kReferenceFrameLinearBushing,
-                        vehicle.reference_frame_linear_bushings);
+                        vehicle.force_elements.reference_frame_linear_bushings);
     take_force_elements(ElementKind::kPointToPointLinearSpringDamper,
-                        vehicle.point_to_point_linear_spring_dampers);
+                        vehicle.force_elements.point_to_point_linear_spring_dampers);
     take_force_elements(ElementKind::kPointToPointHystereticSpring,
-                        vehicle.point_to_point_hysteretic_springs);
+                        vehicle.force_elements.point_to_point_hysteretic_springs);
     std::vector<std::string> taken_carriers;
     for (const auto& carrier : project.contact_record->definition.declaration.carriers) {
         if (carrier.body_name == body) {
@@ -513,8 +515,9 @@ void VerifyRemovingWithIncompleteContact(const ReferenceVehicle& gz18) {
     project.contact_record->definition.declaration = {};
     project.initial_state.contact_carriers.clear();
     VehicleProjectEditingSession empty(project, ORVD_TEST_DATA_ROOT);
-    const ElementReference damper{ElementKind::kTranslationalSpringDamper,
-                                  gz18.definition.translational_spring_dampers.front().name};
+    const ElementReference damper{
+        ElementKind::kTranslationalSpringDamper,
+        gz18.definition.force_elements.translational_spring_dampers.front().name};
     RequireAccepted(empty.RemoveSubject(damper), "remove a damper beside an already empty declaration");
     editing_verification::RequireCheckRefusal(
         empty.CheckMechanics(), "at least one carrier with left and right interfaces is required", std::nullopt);
@@ -590,14 +593,14 @@ void SubstituteBodyName(configuration::VehicleDefinition& vehicle, const std::st
     substitute_ends(vehicle.revolute_joints);
     substitute_ends(vehicle.ball_rpy_joints);
     substitute_ends(vehicle.weld_joints);
-    substitute_ends(vehicle.translational_spring_dampers);
-    substitute_ends(vehicle.roll_spring_damper_couples);
-    substitute_ends(vehicle.series_spring_viscous_dampers);
-    substitute_ends(vehicle.point_to_point_series_spring_bilinear_dampers);
-    substitute_ends(vehicle.saturated_piecewise_linear_dampers);
-    substitute_ends(vehicle.reference_frame_linear_bushings);
-    substitute_ends(vehicle.point_to_point_linear_spring_dampers);
-    substitute_ends(vehicle.point_to_point_hysteretic_springs);
+    substitute_ends(vehicle.force_elements.translational_spring_dampers);
+    substitute_ends(vehicle.force_elements.roll_spring_damper_couples);
+    substitute_ends(vehicle.force_elements.series_spring_viscous_dampers);
+    substitute_ends(vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
+    substitute_ends(vehicle.force_elements.saturated_piecewise_linear_dampers);
+    substitute_ends(vehicle.force_elements.reference_frame_linear_bushings);
+    substitute_ends(vehicle.force_elements.point_to_point_linear_spring_dampers);
+    substitute_ends(vehicle.force_elements.point_to_point_hysteretic_springs);
     for (auto& couple : vehicle.active_torque_couples) {
         substitute(couple.axis_provider_body_name);
         substitute(couple.driven_body_name);
@@ -700,8 +703,9 @@ void VerifyRenamingTheCarBody(const ReferenceVehicle& gz18) {
 void VerifyStructuralRefusals(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const configuration::VehicleDefinition& vehicle = gz18.definition;
-    const ElementReference suspension{ElementKind::kTranslationalSpringDamper,
-                                      vehicle.translational_spring_dampers.front().name};
+    const ElementReference suspension{
+        ElementKind::kTranslationalSpringDamper,
+        vehicle.force_elements.translational_spring_dampers.front().name};
     // One accepted edit first, so that the history holds a step a refusal
     // could disturb.
     RequireAccepted(session.SetSubjectProperty(suspension, "damping_newton_seconds_per_meter",
@@ -741,8 +745,9 @@ void VerifyStructuralRefusals(const ReferenceVehicle& gz18) {
         session.AddElement(new_frame.kind, new_frame.name,
                            {{"position_in_body_frame_meters", Eigen::Vector3d::Zero().eval()}}),
         new_frame, "body_name", "a fixed frame created without its body");
-    const ElementReference damper{ElementKind::kSeriesSpringViscousDamper,
-                                  vehicle.series_spring_viscous_dampers.front().name};
+    const ElementReference damper{
+        ElementKind::kSeriesSpringViscousDamper,
+        vehicle.force_elements.series_spring_viscous_dampers.front().name};
     require_refused(session.SetSubjectProperty(damper, "axis", PropertyToken{"diagonal"}), damper,
                     "axis", "an axis outside its choices");
     const ElementReference body_named_like_frame{ElementKind::kRigidBody, frame.name};
@@ -816,7 +821,8 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
         const configuration::VehicleFixedFrameDefinition& bogie_side =
             Named(vehicle.fixed_frames, leading_side + "_primary_suspension_bogie_side_attachment");
         const configuration::VehicleTranslationalSpringDamperDefinition& suspension =
-            Named(vehicle.translational_spring_dampers, leading_side + "_primary_suspension");
+            Named(vehicle.force_elements.translational_spring_dampers,
+                  leading_side + "_primary_suspension");
         const std::string wheelset_frame =
             third_side + "_primary_suspension_wheelset_side_attachment";
         const std::string bogie_frame = third_side + "_primary_suspension_bogie_side_attachment";
@@ -908,7 +914,7 @@ void VerifyOptionalReference(const ReferenceVehicle& gz18) {
 void VerifyCurve(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const configuration::VehicleSaturatedPiecewiseLinearDamperDefinition& beside =
-        gz18.definition.saturated_piecewise_linear_dampers.front();
+        gz18.definition.force_elements.saturated_piecewise_linear_dampers.front();
     const ElementReference damper{ElementKind::kSaturatedPiecewiseLinearDamper,
                                   beside.name + "_parallel"};
     RequireAccepted(
@@ -918,7 +924,9 @@ void VerifyCurve(const ReferenceVehicle& gz18) {
              {"opposite_frame_name", ReferencedElementName{beside.opposite_frame_name}}}),
         "adding a saturated piecewise-linear damper");
     Require(
-        Named(session.project().vehicle_definition.saturated_piecewise_linear_dampers, damper.name)
+        Named(
+            session.project().vehicle_definition.force_elements.saturated_piecewise_linear_dampers,
+            damper.name)
             .curve.empty(),
         "a new saturated piecewise-linear damper does not start with an empty curve");
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "states an axis ''", damper);
@@ -946,8 +954,9 @@ void VerifyRepairingAMismatchedContactRecord(const ReferenceVehicle& gz18,
     Require(!session.CheckMechanics().refusals.empty(),
             "GZ18 with IRW's contact record passed the check");
 
-    const ElementReference suspension{ElementKind::kTranslationalSpringDamper,
-                                      gz18.definition.translational_spring_dampers.front().name};
+    const ElementReference suspension{
+        ElementKind::kTranslationalSpringDamper,
+        gz18.definition.force_elements.translational_spring_dampers.front().name};
     RequireAccepted(session.SetSubjectProperty(suspension, "damping_newton_seconds_per_meter",
                                                Eigen::Vector3d(1.0e3, 2.0e3, 3.0e4)),
                     "a damping edit beside a mismatched contact record");
@@ -1027,8 +1036,9 @@ void VerifyDefaultBodyGeometry(const ReferenceVehicle& gz18) {
 // Every axis token is one the check accepts.
 void VerifyAxisTokensPassTheCheck(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
-    const ElementReference damper{ElementKind::kSeriesSpringViscousDamper,
-                                  gz18.definition.series_spring_viscous_dampers.front().name};
+    const ElementReference damper{
+        ElementKind::kSeriesSpringViscousDamper,
+        gz18.definition.force_elements.series_spring_viscous_dampers.front().name};
     const auto axis = vehicle_project_editing::DescribeElementProperty(damper.kind, "axis");
     Require(axis.has_value() && !(*axis)->choices.empty(), "the damper's axis states no choices");
     for (const std::string_view token : (*axis)->choices) {
@@ -1048,11 +1058,11 @@ VehicleProject NestedTrain() {
     leaf.visual_definition->spheres.push_back({.name = "ball", .body_name = "body", .radius_meters = 0.5});
     vehicle_project::SubsystemDefinition parent;
     parent.subsystems = {{"car_2", leaf}, {"car_20", leaf}};
-    parent.vehicle_definition.point_to_point_hysteretic_springs.push_back({
+    parent.vehicle_definition.force_elements.point_to_point_hysteretic_springs.push_back({
         .name = "link", .reference_frame_name = "car_2/mount.end", .opposite_frame_name = "car_20/mount.end"});
     VehicleProject root{.vehicle_definition = {}, .simulation = testing::kSimulationSettingsExample};
     root.subsystems = {{"train", parent}};
-    root.vehicle_definition.point_to_point_hysteretic_springs.push_back({
+    root.vehicle_definition.force_elements.point_to_point_hysteretic_springs.push_back({
         .name = "link", .reference_frame_name = "train/car_2/mount.end",
         .opposite_frame_name = "train/car_20/mount.end"});
     return root;
@@ -1079,8 +1089,10 @@ void VerifyNestedRename() {
     const auto require_endpoints = [&](const std::string& left) {
         const auto& project = session.project();
         const auto& train = project.subsystems.front().model;
-        const auto& parent_link = train.vehicle_definition.point_to_point_hysteretic_springs.front();
-        const auto& root_link = project.vehicle_definition.point_to_point_hysteretic_springs.front();
+        const auto& parent_link =
+            train.vehicle_definition.force_elements.point_to_point_hysteretic_springs.front();
+        const auto& root_link =
+            project.vehicle_definition.force_elements.point_to_point_hysteretic_springs.front();
         Require(parent_link.reference_frame_name == left &&
                     root_link.reference_frame_name == "train/" + left &&
                     parent_link.opposite_frame_name == "car_20/mount.end" &&
@@ -1162,7 +1174,7 @@ void VerifyNestedRemoval() {
             "instance removal must consume the confirmed list");
     const auto& train = session.project().subsystems.front().model;
     Require(train.subsystems.size() == 1 && train.subsystems.front().name == "car_20" &&
-                train.vehicle_definition.point_to_point_hysteretic_springs.empty() &&
+                train.vehicle_definition.force_elements.point_to_point_hysteretic_springs.empty() &&
                 !ContainsElement(session.project(), root_link),
             "nested instance and both dependent links must be removed together");
     session.Undo();

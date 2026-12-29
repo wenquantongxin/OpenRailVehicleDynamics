@@ -94,20 +94,21 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
             }
         };
         draw_force_elements(ElementKind::kTranslationalSpringDamper,
-                            vehicle.translational_spring_dampers);
-        draw_force_elements(ElementKind::kRollSpringDamperCouple, vehicle.roll_spring_damper_couples);
+                            vehicle.force_elements.translational_spring_dampers);
+        draw_force_elements(ElementKind::kRollSpringDamperCouple,
+                            vehicle.force_elements.roll_spring_damper_couples);
         draw_force_elements(ElementKind::kSeriesSpringViscousDamper,
-                            vehicle.series_spring_viscous_dampers);
+                            vehicle.force_elements.series_spring_viscous_dampers);
         draw_force_elements(ElementKind::kPointToPointSeriesSpringBilinearDamper,
-                            vehicle.point_to_point_series_spring_bilinear_dampers);
+                            vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
         draw_force_elements(ElementKind::kSaturatedPiecewiseLinearDamper,
-                            vehicle.saturated_piecewise_linear_dampers);
+                            vehicle.force_elements.saturated_piecewise_linear_dampers);
         draw_force_elements(ElementKind::kReferenceFrameLinearBushing,
-                            vehicle.reference_frame_linear_bushings);
+                            vehicle.force_elements.reference_frame_linear_bushings);
         draw_force_elements(ElementKind::kPointToPointLinearSpringDamper,
-                            vehicle.point_to_point_linear_spring_dampers);
+                            vehicle.force_elements.point_to_point_linear_spring_dampers);
         draw_force_elements(ElementKind::kPointToPointHystereticSpring,
-                            vehicle.point_to_point_hysteretic_springs);
+                            vehicle.force_elements.point_to_point_hysteretic_springs);
         // Mark coincident origins or draw the link between separated origins.
         VisitConstraintsInOrder(vehicle, [&]<typename Record>(const Record& constraint) {
             using Coupling = configuration::VehicleCoordinateCouplingDefinition;

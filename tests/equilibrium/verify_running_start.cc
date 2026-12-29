@@ -348,7 +348,7 @@ void CheckElasticDrive(const std::filesystem::path& root) {
         const std::string end = z < 0 ? "_top" : "_bottom";
         parts.fixed_frames.push_back({"hub" + end, axle, {0.0, 0.0, z}});
         parts.fixed_frames.push_back({"ring" + end, "ring", {0.0, 0.0, z}});
-        parts.translational_spring_dampers.push_back(
+        parts.force_elements.translational_spring_dampers.push_back(
             {.name = "rubber" + end,
              .reference_frame_name = "hub" + end,
              .opposite_frame_name = "ring" + end,
@@ -508,7 +508,7 @@ void CheckOtherMotions(const std::filesystem::path& root) {
     ground.mechanics.rigid_bodies.push_back(Body("ground/stone", 50.0, Vector3d::Zero()));
     ground.free_bodies.push_back(AtWorld("ground/stone", {0.0, 3.0, 0.0}));
     ground.mechanics.fixed_frames.push_back({"ground/foot", "world", {0.0, 3.0, 0.0}});
-    ground.mechanics.translational_spring_dampers.push_back(
+    ground.mechanics.force_elements.translational_spring_dampers.push_back(
         VerticalSpring("ground/spring", "ground/stone", "ground/foot"));
     ground.translational_spring_dampers.push_back(
         {"ground/spring", {0.0, 0.0, -50.0 * kGravity}});
@@ -559,7 +559,7 @@ void CheckWorkedSeriesElements(const std::filesystem::path& root) {
         return input;
     };
     auto along = wheelset_and_post(0.0);
-    along.blocks.front().mechanics.series_spring_viscous_dampers.push_back(
+    along.blocks.front().mechanics.force_elements.series_spring_viscous_dampers.push_back(
         {"drag", "post", "axle", "longitudinal", stiffness, damping});
     const auto start = SolveRunningStart(along, kSpeed);
     ExpectNear(start.blocks.front()
@@ -570,7 +570,7 @@ void CheckWorkedSeriesElements(const std::filesystem::path& root) {
         for (const double speed : {0.5 * knee / damping, kSpeed}) {
             auto between = wheelset_and_post(ahead);
             auto& mechanics = between.blocks.front().mechanics;
-            mechanics.point_to_point_series_spring_bilinear_dampers.push_back(
+            mechanics.force_elements.point_to_point_series_spring_bilinear_dampers.push_back(
                 {"drag", "post", "axle", stiffness, damping, knee, beyond});
             const auto found = SolveRunningStart(between, speed);
             const double pull =

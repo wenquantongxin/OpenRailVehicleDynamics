@@ -15,7 +15,7 @@ int main() {
          .moves_freely_in_world = true,
          .mass_kilograms = 2.0,
          .inertia_moments_about_center_of_mass_kilogram_square_meters = Eigen::Vector3d::Ones()});
-    block.mechanics.translational_spring_dampers.push_back(
+    block.mechanics.force_elements.translational_spring_dampers.push_back(
         {.name = "spring",
          .reference_frame_name = "block",
          .opposite_frame_name = "world",

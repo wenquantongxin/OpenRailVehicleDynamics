@@ -338,12 +338,12 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
     vehicle.rigid_bodies.push_back({.name = "body_of_zero_mass"});
     configuration::VehicleSeriesSpringViscousDamperDefinition damper_without_axis;
     damper_without_axis.name = "damper_without_axis";
-    vehicle.series_spring_viscous_dampers.push_back(damper_without_axis);
+    vehicle.force_elements.series_spring_viscous_dampers.push_back(damper_without_axis);
     configuration::VehicleSaturatedPiecewiseLinearDamperDefinition damper_with_empty_curve;
     damper_with_empty_curve.name = "damper_with_empty_curve";
     damper_with_empty_curve.axis = "lateral";
-    vehicle.saturated_piecewise_linear_dampers.push_back(damper_with_empty_curve);
-    vehicle.point_to_point_linear_spring_dampers.push_back(
+    vehicle.force_elements.saturated_piecewise_linear_dampers.push_back(damper_with_empty_curve);
+    vehicle.force_elements.point_to_point_linear_spring_dampers.push_back(
         {.name = "spring_of_zero_nominal_length",
          .reference_frame_name = vehicle.rigid_bodies.front().name,
          .opposite_frame_name = "body_of_zero_mass",

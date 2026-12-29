@@ -254,20 +254,22 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
         }
     };
     require_force_declarations("translational_spring_dampers",
-                               vehicle.translational_spring_dampers);
-    require_force_declarations("roll_spring_damper_couples", vehicle.roll_spring_damper_couples);
+                               vehicle.force_elements.translational_spring_dampers);
+    require_force_declarations("roll_spring_damper_couples",
+                               vehicle.force_elements.roll_spring_damper_couples);
     require_force_declarations("series_spring_viscous_dampers",
-                               vehicle.series_spring_viscous_dampers);
-    require_force_declarations("point_to_point_series_spring_bilinear_dampers",
-                               vehicle.point_to_point_series_spring_bilinear_dampers);
+                               vehicle.force_elements.series_spring_viscous_dampers);
+    require_force_declarations(
+        "point_to_point_series_spring_bilinear_dampers",
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
     require_force_declarations("saturated_piecewise_linear_dampers",
-                               vehicle.saturated_piecewise_linear_dampers);
+                               vehicle.force_elements.saturated_piecewise_linear_dampers);
     require_force_declarations("reference_frame_linear_bushings",
-                               vehicle.reference_frame_linear_bushings);
+                               vehicle.force_elements.reference_frame_linear_bushings);
     require_force_declarations("point_to_point_linear_spring_dampers",
-                               vehicle.point_to_point_linear_spring_dampers);
+                               vehicle.force_elements.point_to_point_linear_spring_dampers);
     require_force_declarations("point_to_point_hysteretic_springs",
-                               vehicle.point_to_point_hysteretic_springs);
+                               vehicle.force_elements.point_to_point_hysteretic_springs);
 
     if (!vehicle.HasConstraints()) return;
     // A constraint is told from the joints by name wherever their forces are listed together.
@@ -335,13 +337,16 @@ void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const 
                                         "orthonormal rotation matrix");
         }
     }
-    for (std::size_t index = 0; index < vehicle.series_spring_viscous_dampers.size(); ++index) {
-        RequireAxis(vehicle.series_spring_viscous_dampers[index].axis,
+    for (std::size_t index = 0; index < vehicle.force_elements.series_spring_viscous_dampers.size();
+         ++index) {
+        RequireAxis(vehicle.force_elements.series_spring_viscous_dampers[index].axis,
                     ElementPath(path + ".series_spring_viscous_dampers", index) + ".axis");
     }
     for (std::size_t index = 0;
-         index < vehicle.point_to_point_series_spring_bilinear_dampers.size(); ++index) {
-        const auto& element = vehicle.point_to_point_series_spring_bilinear_dampers[index];
+         index < vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.size();
+         ++index) {
+        const auto& element =
+            vehicle.force_elements.point_to_point_series_spring_bilinear_dampers[index];
         const std::string element_path =
             ElementPath(path + ".point_to_point_series_spring_bilinear_dampers", index);
         RequirePositive(element.series_stiffness_newtons_per_meter,
@@ -352,13 +357,14 @@ void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const 
         RequirePositive(element.damping_above_knee_newton_seconds_per_meter,
                         element_path + ".damping_above_knee_newton_seconds_per_meter");
     }
-    for (std::size_t index = 0; index < vehicle.saturated_piecewise_linear_dampers.size();
-         ++index) {
-        RequireAxis(vehicle.saturated_piecewise_linear_dampers[index].axis,
+    for (std::size_t index = 0;
+         index < vehicle.force_elements.saturated_piecewise_linear_dampers.size(); ++index) {
+        RequireAxis(vehicle.force_elements.saturated_piecewise_linear_dampers[index].axis,
                     ElementPath(path + ".saturated_piecewise_linear_dampers", index) + ".axis");
     }
-    for (std::size_t index = 0; index < vehicle.reference_frame_linear_bushings.size(); ++index) {
-        const auto& element = vehicle.reference_frame_linear_bushings[index];
+    for (std::size_t index = 0;
+         index < vehicle.force_elements.reference_frame_linear_bushings.size(); ++index) {
+        const auto& element = vehicle.force_elements.reference_frame_linear_bushings[index];
         const std::string element_path =
             ElementPath(path + ".reference_frame_linear_bushings", index);
         RequireNonNegative(element.translational_stiffness_newtons_per_meter,
@@ -368,15 +374,16 @@ void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const 
         RequireNonNegative(element.rotational_damping_newton_meter_seconds_per_radian,
                            element_path + ".rotational_damping_newton_meter_seconds_per_radian");
     }
-    for (std::size_t index = 0; index < vehicle.point_to_point_linear_spring_dampers.size();
-         ++index) {
+    for (std::size_t index = 0;
+         index < vehicle.force_elements.point_to_point_linear_spring_dampers.size(); ++index) {
         RequirePointToPointLinearSpringDamperInvariants(
-            vehicle.point_to_point_linear_spring_dampers[index],
+            vehicle.force_elements.point_to_point_linear_spring_dampers[index],
             ElementPath(path + ".point_to_point_linear_spring_dampers", index));
     }
-    for (std::size_t index = 0; index < vehicle.point_to_point_hysteretic_springs.size(); ++index) {
+    for (std::size_t index = 0;
+         index < vehicle.force_elements.point_to_point_hysteretic_springs.size(); ++index) {
         RequirePointToPointHystereticSpringInvariants(
-            vehicle.point_to_point_hysteretic_springs[index],
+            vehicle.force_elements.point_to_point_hysteretic_springs[index],
             ElementPath(path + ".point_to_point_hysteretic_springs", index));
     }
     RequireVehicleDefinitionDeclarationInvariants(vehicle, path);

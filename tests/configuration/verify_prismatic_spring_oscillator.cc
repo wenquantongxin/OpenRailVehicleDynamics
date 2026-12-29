@@ -27,7 +27,8 @@ configuration::MechanicalAssemblyInput Oscillator() {
     model.fixed_frames.push_back({.name = "anchor", .body_name = "world",
         .position_in_body_frame_meters = -Eigen::Vector3d::UnitX()});
     model.prismatic_joints.push_back({"slide", "world", "mass", Eigen::Vector3d::UnitX(), 0.0});
-    model.point_to_point_linear_spring_dampers.push_back({"spring", "anchor", "mass", 1.0, 8.0, 0.0});
+    model.force_elements.point_to_point_linear_spring_dampers.push_back(
+        {"spring", "anchor", "mass", 1.0, 8.0, 0.0});
     block.prismatic_joints.push_back({"slide", kAmplitudeMeters, 0.0});
     return input;
 }

@@ -105,7 +105,7 @@ inline cfg::MechanicalAssemblyInput BlockOnSprings(double mass, const Vector3d& 
         const std::string number = std::to_string(i);
         block.mechanics.fixed_frames.push_back({"leg" + number, "block", points[i]});
         block.mechanics.fixed_frames.push_back({"foot" + number, "world", points[i]});
-        block.mechanics.translational_spring_dampers.push_back(
+        block.mechanics.force_elements.translational_spring_dampers.push_back(
             VerticalSpring("spring" + number, "leg" + number, "foot" + number));
         block.translational_spring_dampers.push_back({"spring" + number, Vector3d::Zero()});
     }

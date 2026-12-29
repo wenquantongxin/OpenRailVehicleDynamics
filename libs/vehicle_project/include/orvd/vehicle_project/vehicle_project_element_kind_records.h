@@ -207,7 +207,7 @@ struct ElementKindRecords<ElementKind::kTranslationalSpringDamper>
     static constexpr std::string_view kKindWord = "translational_spring_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.translational_spring_dampers;
+        return &project.vehicle_definition.force_elements.translational_spring_dampers;
     }
 };
 
@@ -218,7 +218,7 @@ struct ElementKindRecords<ElementKind::kRollSpringDamperCouple> {
     static constexpr std::string_view kKindWord = "roll_spring_damper_couple";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.roll_spring_damper_couples;
+        return &project.vehicle_definition.force_elements.roll_spring_damper_couples;
     }
 };
 
@@ -232,7 +232,7 @@ struct ElementKindRecords<ElementKind::kSeriesSpringViscousDamper>
     static constexpr std::string_view kKindWord = "series_spring_viscous_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.series_spring_viscous_dampers;
+        return &project.vehicle_definition.force_elements.series_spring_viscous_dampers;
     }
 };
 
@@ -248,7 +248,8 @@ struct ElementKindRecords<ElementKind::kPointToPointSeriesSpringBilinearDamper>
     static constexpr std::string_view kKindWord = "point_to_point_series_spring_bilinear_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.point_to_point_series_spring_bilinear_dampers;
+        return &project.vehicle_definition.force_elements
+                    .point_to_point_series_spring_bilinear_dampers;
     }
 };
 
@@ -259,7 +260,7 @@ struct ElementKindRecords<ElementKind::kSaturatedPiecewiseLinearDamper> {
     static constexpr std::string_view kKindWord = "saturated_piecewise_linear_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.saturated_piecewise_linear_dampers;
+        return &project.vehicle_definition.force_elements.saturated_piecewise_linear_dampers;
     }
 };
 
@@ -270,7 +271,7 @@ struct ElementKindRecords<ElementKind::kReferenceFrameLinearBushing> {
     static constexpr std::string_view kKindWord = "reference_frame_linear_bushing";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.reference_frame_linear_bushings;
+        return &project.vehicle_definition.force_elements.reference_frame_linear_bushings;
     }
 };
 
@@ -281,7 +282,7 @@ struct ElementKindRecords<ElementKind::kPointToPointLinearSpringDamper> {
     static constexpr std::string_view kKindWord = "point_to_point_linear_spring_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.point_to_point_linear_spring_dampers;
+        return &project.vehicle_definition.force_elements.point_to_point_linear_spring_dampers;
     }
 };
 
@@ -295,7 +296,7 @@ struct ElementKindRecords<ElementKind::kPointToPointHystereticSpring>
     static constexpr std::string_view kKindWord = "point_to_point_hysteretic_spring";
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.point_to_point_hysteretic_springs;
+        return &project.vehicle_definition.force_elements.point_to_point_hysteretic_springs;
     }
 };
 

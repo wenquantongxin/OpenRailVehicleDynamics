@@ -156,20 +156,20 @@ void CheckRecordIdentity(const VehicleDefinition& vehicle) {
            "the record contains 114 suspension and weld frames plus 16 "
            "Ball-RPY joint frames");
 
-    Expect(NamesOf(vehicle.translational_spring_dampers) ==
+    Expect(NamesOf(vehicle.force_elements.translational_spring_dampers) ==
                ExpectedTranslationalNames(),
            "the 32 compiled translational elements have the name set");
-    Expect(NamesOf(vehicle.roll_spring_damper_couples) ==
+    Expect(NamesOf(vehicle.force_elements.roll_spring_damper_couples) ==
                std::set<std::string>{"front_ss_antiroll",
                                      "rear_ss_antiroll"},
            "the two compiled roll couples have the name set");
-    Expect(NamesOf(vehicle.reference_frame_linear_bushings) ==
+    Expect(NamesOf(vehicle.force_elements.reference_frame_linear_bushings) ==
                ExpectedBushingNames(),
            "the eight compiled longibar bushings have the name set");
-    Expect(NamesOf(vehicle.point_to_point_series_spring_bilinear_dampers) ==
+    Expect(NamesOf(vehicle.force_elements.point_to_point_series_spring_bilinear_dampers) ==
                ExpectedPointToPointNames(),
            "the twelve point-to-point series elements have the name set");
-    Expect(NamesOf(vehicle.series_spring_viscous_dampers) ==
+    Expect(NamesOf(vehicle.force_elements.series_spring_viscous_dampers) ==
                std::set<std::string>{"sslatdmp_0_mk_front_BF_SLD",
                                      "sslatdmp_1_mk_rear_BF_SLD"},
            "the two Maxwell channels have the names");
@@ -206,7 +206,7 @@ void CheckSourceScalarsAndBindings(const VehicleDefinition& vehicle) {
     std::map<std::string, const orvd::configuration::
                               VehicleTranslationalSpringDamperDefinition*>
         translational;
-    for (const auto& element : vehicle.translational_spring_dampers) {
+    for (const auto& element : vehicle.force_elements.translational_spring_dampers) {
         translational.emplace(element.name, &element);
     }
     const auto& primary = *translational.at("front_ps_spring_A1");
@@ -239,7 +239,7 @@ void CheckSourceScalarsAndBindings(const VehicleDefinition& vehicle) {
                               VehicleReferenceFrameLinearBushingDefinition*>
         bushing_by_name;
     for (const auto& element :
-         vehicle.reference_frame_linear_bushings) {
+         vehicle.force_elements.reference_frame_linear_bushings) {
         bushing_by_name.emplace(element.name, &element);
     }
     for (const std::string bogie : {"front", "rear"}) {
@@ -369,11 +369,11 @@ void CheckRealBushingExecution(const VehicleDefinition& vehicle,
                                const MultibodyModel& model) {
     // Evaluate the eight actual bushing bindings in isolation.
     VehicleDefinition bushing_only = vehicle;
-    bushing_only.translational_spring_dampers.clear();
-    bushing_only.roll_spring_damper_couples.clear();
-    bushing_only.series_spring_viscous_dampers.clear();
-    bushing_only.point_to_point_series_spring_bilinear_dampers.clear();
-    bushing_only.saturated_piecewise_linear_dampers.clear();
+    bushing_only.force_elements.translational_spring_dampers.clear();
+    bushing_only.force_elements.roll_spring_damper_couples.clear();
+    bushing_only.force_elements.series_spring_viscous_dampers.clear();
+    bushing_only.force_elements.point_to_point_series_spring_bilinear_dampers.clear();
+    bushing_only.force_elements.saturated_piecewise_linear_dampers.clear();
     const auto plan =
         orvd::configuration::BuildVehicleForcePlan(bushing_only, model);
 
@@ -411,10 +411,10 @@ void CheckRealBushingExecution(const VehicleDefinition& vehicle,
                wrenches.size() == 16,
            "the real eight-bushing batch emits exactly eight named pairs");
     for (std::size_t index = 0;
-         index < vehicle.reference_frame_linear_bushings.size();
+         index < vehicle.force_elements.reference_frame_linear_bushings.size();
          ++index) {
         const auto& definition =
-            vehicle.reference_frame_linear_bushings[index];
+            vehicle.force_elements.reference_frame_linear_bushings[index];
         const auto& on_a = wrenches[2 * index];
         const auto& on_c = wrenches[2 * index + 1];
         const std::string name = definition.name;

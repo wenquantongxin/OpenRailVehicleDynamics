@@ -229,24 +229,26 @@ VehicleProject MakePropertyProbeProject() {
     vehicle.weld_joints = {{.name = "probe_weld_joint",
                             .parent_frame_name = "probe_frame",
                             .child_frame_name = "probe_second_body"}};
-    vehicle.translational_spring_dampers = {
+    vehicle.force_elements.translational_spring_dampers = {
         {.name = "probe_translational_spring_damper",
          .reference_frame_name = "probe_frame",
          .opposite_frame_name = "probe_body",
          .stiffness_newtons_per_meter = Eigen::Vector3d(9.1, 9.2, 9.3),
          .damping_newton_seconds_per_meter = Eigen::Vector3d(10.1, 10.2, 10.3)}};
-    vehicle.roll_spring_damper_couples = {{.name = "probe_roll_spring_damper_couple",
-                                           .reference_frame_name = "probe_body",
-                                           .opposite_frame_name = "probe_frame",
-                                           .stiffness_newton_meters_per_radian = 11.1,
-                                           .damping_newton_meter_seconds_per_radian = 11.2}};
-    vehicle.series_spring_viscous_dampers = {{.name = "probe_series_spring_viscous_damper",
-                                              .reference_frame_name = "probe_frame",
-                                              .opposite_frame_name = "probe_second_body",
-                                              .axis = "lateral",
-                                              .series_stiffness_newtons_per_meter = 12.1,
-                                              .series_damping_newton_seconds_per_meter = 12.2}};
-    vehicle.point_to_point_series_spring_bilinear_dampers = {
+    vehicle.force_elements.roll_spring_damper_couples = {
+        {.name = "probe_roll_spring_damper_couple",
+         .reference_frame_name = "probe_body",
+         .opposite_frame_name = "probe_frame",
+         .stiffness_newton_meters_per_radian = 11.1,
+         .damping_newton_meter_seconds_per_radian = 11.2}};
+    vehicle.force_elements.series_spring_viscous_dampers = {
+        {.name = "probe_series_spring_viscous_damper",
+         .reference_frame_name = "probe_frame",
+         .opposite_frame_name = "probe_second_body",
+         .axis = "lateral",
+         .series_stiffness_newtons_per_meter = 12.1,
+         .series_damping_newton_seconds_per_meter = 12.2}};
+    vehicle.force_elements.point_to_point_series_spring_bilinear_dampers = {
         {.name = "probe_bilinear_damper",
          .reference_frame_name = "probe_second_body",
          .opposite_frame_name = "probe_frame",
@@ -254,25 +256,27 @@ VehicleProject MakePropertyProbeProject() {
          .damping_below_knee_newton_seconds_per_meter = 13.2,
          .knee_force_newtons = 13.3,
          .damping_above_knee_newton_seconds_per_meter = 13.4}};
-    vehicle.saturated_piecewise_linear_dampers = {{.name = "probe_saturated_damper",
-                                                   .reference_frame_name = "probe_jointed_body",
-                                                   .opposite_frame_name = "probe_frame",
-                                                   .axis = "longitudinal",
-                                                   .curve = {{0.0, 0.0}, {14.1, 14.2}}}};
-    vehicle.reference_frame_linear_bushings = {
+    vehicle.force_elements.saturated_piecewise_linear_dampers = {
+        {.name = "probe_saturated_damper",
+         .reference_frame_name = "probe_jointed_body",
+         .opposite_frame_name = "probe_frame",
+         .axis = "longitudinal",
+         .curve = {{0.0, 0.0}, {14.1, 14.2}}}};
+    vehicle.force_elements.reference_frame_linear_bushings = {
         {.name = "probe_bushing",
          .reference_frame_name = "probe_frame",
          .opposite_frame_name = "probe_jointed_body",
          .translational_stiffness_newtons_per_meter = Eigen::Vector3d(15.1, 15.2, 15.3),
          .translational_damping_newton_seconds_per_meter = Eigen::Vector3d(16.1, 16.2, 16.3),
          .rotational_damping_newton_meter_seconds_per_radian = Eigen::Vector3d(17.1, 17.2, 17.3)}};
-    vehicle.point_to_point_linear_spring_dampers = {{.name = "probe_linear_spring_damper",
-                                                     .reference_frame_name = "probe_body",
-                                                     .opposite_frame_name = "probe_jointed_body",
-                                                     .nominal_length_meters = 18.1,
-                                                     .stiffness_newtons_per_meter = 18.2,
-                                                     .damping_newton_seconds_per_meter = 18.3}};
-    vehicle.point_to_point_hysteretic_springs = {
+    vehicle.force_elements.point_to_point_linear_spring_dampers = {
+        {.name = "probe_linear_spring_damper",
+         .reference_frame_name = "probe_body",
+         .opposite_frame_name = "probe_jointed_body",
+         .nominal_length_meters = 18.1,
+         .stiffness_newtons_per_meter = 18.2,
+         .damping_newton_seconds_per_meter = 18.3}};
+    vehicle.force_elements.point_to_point_hysteretic_springs = {
         {.name = "probe_hysteretic_spring",
          .reference_frame_name = "probe_jointed_body",
          .opposite_frame_name = "probe_body",
@@ -358,14 +362,15 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
     const auto& revolute = vehicle.revolute_joints.front();
     const auto& ball_rpy = vehicle.ball_rpy_joints.front();
     const auto& weld = vehicle.weld_joints.front();
-    const auto& translational = vehicle.translational_spring_dampers.front();
-    const auto& roll = vehicle.roll_spring_damper_couples.front();
-    const auto& series = vehicle.series_spring_viscous_dampers.front();
-    const auto& bilinear = vehicle.point_to_point_series_spring_bilinear_dampers.front();
-    const auto& saturated = vehicle.saturated_piecewise_linear_dampers.front();
-    const auto& bushing = vehicle.reference_frame_linear_bushings.front();
-    const auto& linear = vehicle.point_to_point_linear_spring_dampers.front();
-    const auto& hysteretic = vehicle.point_to_point_hysteretic_springs.front();
+    const auto& translational = vehicle.force_elements.translational_spring_dampers.front();
+    const auto& roll = vehicle.force_elements.roll_spring_damper_couples.front();
+    const auto& series = vehicle.force_elements.series_spring_viscous_dampers.front();
+    const auto& bilinear =
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.front();
+    const auto& saturated = vehicle.force_elements.saturated_piecewise_linear_dampers.front();
+    const auto& bushing = vehicle.force_elements.reference_frame_linear_bushings.front();
+    const auto& linear = vehicle.force_elements.point_to_point_linear_spring_dampers.front();
+    const auto& hysteretic = vehicle.force_elements.point_to_point_hysteretic_springs.front();
     const auto& carrier = declaration.carriers.front();
     const auto& interface = declaration.interfaces.front();
     const auto own_name = [](const std::string& name) { return ElementOwnName{name}; };
@@ -969,12 +974,13 @@ const ElementReference kPrimarySuspension{ElementKind::kTranslationalSpringDampe
                                           "front_leading_left_primary_suspension"};
 
 std::size_t PrimarySuspensionIndex(const configuration::VehicleDefinition& vehicle) {
-    const auto found =
-        std::ranges::find(vehicle.translational_spring_dampers, kPrimarySuspension.name,
-                          &configuration::VehicleTranslationalSpringDamperDefinition::name);
-    Require(found != vehicle.translational_spring_dampers.end(),
+    const auto found = std::ranges::find(
+        vehicle.force_elements.translational_spring_dampers, kPrimarySuspension.name,
+        &configuration::VehicleTranslationalSpringDamperDefinition::name);
+    Require(found != vehicle.force_elements.translational_spring_dampers.end(),
             "GZ18 has no '" + kPrimarySuspension.name + "'");
-    return static_cast<std::size_t>(found - vehicle.translational_spring_dampers.begin());
+    return static_cast<std::size_t>(found -
+                                    vehicle.force_elements.translational_spring_dampers.begin());
 }
 
 void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
@@ -983,7 +989,8 @@ void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
         vehicle_project::GenerateVehicleDefinition(session.project());
     const std::size_t suspension = PrimarySuspensionIndex(original);
     const Eigen::Vector3d original_stiffness =
-        original.translational_spring_dampers[suspension].stiffness_newtons_per_meter;
+        original.force_elements.translational_spring_dampers[suspension]
+            .stiffness_newtons_per_meter;
     const Eigen::Vector3d edited_stiffness = original_stiffness + Eigen::Vector3d(0.0, 0.0, 2.0e5);
 
     const std::uint64_t opened_revision = session.revision();
@@ -996,10 +1003,10 @@ void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
     const configuration::VehicleDefinition edited =
         vehicle_project::GenerateVehicleDefinition(session.project());
     configuration::VehicleDefinition edited_with_original_stiffness = edited;
-    edited_with_original_stiffness.translational_spring_dampers[suspension]
+    edited_with_original_stiffness.force_elements.translational_spring_dampers[suspension]
         .stiffness_newtons_per_meter = original_stiffness;
-    Require(edited.translational_spring_dampers[suspension].stiffness_newtons_per_meter ==
-                    edited_stiffness &&
+    Require(edited.force_elements.translational_spring_dampers[suspension]
+                        .stiffness_newtons_per_meter == edited_stiffness &&
                 Same(original, edited_with_original_stiffness),
             "the generated definition does not differ from the original in exactly the edited "
             "stiffness");
@@ -1090,7 +1097,7 @@ void VerifyEditRefusals(const ReferenceVehicle& gz18) {
          "stiffness_newtons_per_meter", Eigen::Vector3d(0.0, 0.0, infinity)},
         {"an edit with a curve point that is not finite",
          {ElementKind::kSaturatedPiecewiseLinearDamper,
-          gz18.definition.saturated_piecewise_linear_dampers.front().name},
+          gz18.definition.force_elements.saturated_piecewise_linear_dampers.front().name},
          "curve",
          SaturatedPiecewiseLinearDamperCurve{
              {.relative_velocity_meters_per_second = 0.0, .force_newtons = 0.0},
@@ -1383,8 +1390,8 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
                                                     const std::optional<PropertySubject>& subject,
                                                     const std::optional<std::string>& property =
                                                         std::nullopt) {
-        project.vehicle_definition.translational_spring_dampers.at(1).stiffness_newtons_per_meter =
-            Eigen::Vector3d(0.0, 0.0, -1.4e6);
+        project.vehicle_definition.force_elements.translational_spring_dampers.at(1)
+            .stiffness_newtons_per_meter = Eigen::Vector3d(0.0, 0.0, -1.4e6);
         VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
         RequireCheckRefusal(session.CheckMechanics(), reason_fragment, subject, property);
         Require(!session.preview().has_value(),
@@ -1392,7 +1399,8 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
     };
 
     VehicleProject missing_frame = PlacedProject(gz18);
-    auto& spring = missing_frame.vehicle_definition.translational_spring_dampers.front();
+    auto& spring =
+        missing_frame.vehicle_definition.force_elements.translational_spring_dampers.front();
     spring.opposite_frame_name = "undeclared_frame";
     require_refused_before_assembly(
         missing_frame,
@@ -1515,15 +1523,21 @@ std::multiset<std::pair<ElementKind, std::string>> ElementsOfDrawnKinds(
     add(ElementKind::kRevoluteJoint, vehicle.revolute_joints);
     add(ElementKind::kBallRpyJoint, vehicle.ball_rpy_joints);
     add(ElementKind::kWeldJoint, vehicle.weld_joints);
-    add(ElementKind::kTranslationalSpringDamper, vehicle.translational_spring_dampers);
-    add(ElementKind::kRollSpringDamperCouple, vehicle.roll_spring_damper_couples);
-    add(ElementKind::kSeriesSpringViscousDamper, vehicle.series_spring_viscous_dampers);
+    add(ElementKind::kTranslationalSpringDamper,
+        vehicle.force_elements.translational_spring_dampers);
+    add(ElementKind::kRollSpringDamperCouple, vehicle.force_elements.roll_spring_damper_couples);
+    add(ElementKind::kSeriesSpringViscousDamper,
+        vehicle.force_elements.series_spring_viscous_dampers);
     add(ElementKind::kPointToPointSeriesSpringBilinearDamper,
-        vehicle.point_to_point_series_spring_bilinear_dampers);
-    add(ElementKind::kSaturatedPiecewiseLinearDamper, vehicle.saturated_piecewise_linear_dampers);
-    add(ElementKind::kReferenceFrameLinearBushing, vehicle.reference_frame_linear_bushings);
-    add(ElementKind::kPointToPointLinearSpringDamper, vehicle.point_to_point_linear_spring_dampers);
-    add(ElementKind::kPointToPointHystereticSpring, vehicle.point_to_point_hysteretic_springs);
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
+    add(ElementKind::kSaturatedPiecewiseLinearDamper,
+        vehicle.force_elements.saturated_piecewise_linear_dampers);
+    add(ElementKind::kReferenceFrameLinearBushing,
+        vehicle.force_elements.reference_frame_linear_bushings);
+    add(ElementKind::kPointToPointLinearSpringDamper,
+        vehicle.force_elements.point_to_point_linear_spring_dampers);
+    add(ElementKind::kPointToPointHystereticSpring,
+        vehicle.force_elements.point_to_point_hysteretic_springs);
     if (project.contact_record.has_value()) {
         for (const configuration::VehicleContactInterfaceDeclaration& interface :
              project.contact_record->definition.declaration.interfaces) {
@@ -1594,21 +1608,22 @@ void RequireDrawnWhereTheirBodiesCarryThem(const VehicleProjectPreview& preview,
         }
     };
     require_force_element_ends(ElementKind::kTranslationalSpringDamper,
-                               vehicle.translational_spring_dampers);
+                               vehicle.force_elements.translational_spring_dampers);
     require_force_element_ends(ElementKind::kRollSpringDamperCouple,
-                               vehicle.roll_spring_damper_couples);
+                               vehicle.force_elements.roll_spring_damper_couples);
     require_force_element_ends(ElementKind::kSeriesSpringViscousDamper,
-                               vehicle.series_spring_viscous_dampers);
-    require_force_element_ends(ElementKind::kPointToPointSeriesSpringBilinearDamper,
-                               vehicle.point_to_point_series_spring_bilinear_dampers);
+                               vehicle.force_elements.series_spring_viscous_dampers);
+    require_force_element_ends(
+        ElementKind::kPointToPointSeriesSpringBilinearDamper,
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
     require_force_element_ends(ElementKind::kSaturatedPiecewiseLinearDamper,
-                               vehicle.saturated_piecewise_linear_dampers);
+                               vehicle.force_elements.saturated_piecewise_linear_dampers);
     require_force_element_ends(ElementKind::kReferenceFrameLinearBushing,
-                               vehicle.reference_frame_linear_bushings);
+                               vehicle.force_elements.reference_frame_linear_bushings);
     require_force_element_ends(ElementKind::kPointToPointLinearSpringDamper,
-                               vehicle.point_to_point_linear_spring_dampers);
+                               vehicle.force_elements.point_to_point_linear_spring_dampers);
     require_force_element_ends(ElementKind::kPointToPointHystereticSpring,
-                               vehicle.point_to_point_hysteretic_springs);
+                               vehicle.force_elements.point_to_point_hysteretic_springs);
 
     // A joint is drawn at its parent frame's origin; its child frame's origin,
     // carried by the other body, must coincide with it.

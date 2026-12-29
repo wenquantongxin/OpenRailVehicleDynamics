@@ -572,7 +572,7 @@ void CheckForcePlanAndParameterOwnership(const VehicleDefinition& vehicle,
     // body or point reconstructed from that now-different record.
     VehicleDefinition edited_record = vehicle;
     const std::string reference_name =
-        edited_record.translational_spring_dampers.front()
+        edited_record.force_elements.translational_spring_dampers.front()
             .reference_frame_name;
     bool edited_reference_frame = false;
     for (auto& frame : edited_record.fixed_frames) {
@@ -683,7 +683,7 @@ void CheckForcePlanAndParameterOwnership(const VehicleDefinition& vehicle,
            "slice of the state block");
 
     // A record edited after the plan was compiled cannot reach it.
-    plan_source.translational_spring_dampers.front().stiffness_newtons_per_meter *=
+    plan_source.force_elements.translational_spring_dampers.front().stiffness_newtons_per_meter *=
         3.0;
     Eigen::VectorXd after_edit(109);
     compiled.CalcStateTimeDerivatives(*first, after_edit);

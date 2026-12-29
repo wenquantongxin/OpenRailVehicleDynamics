@@ -88,11 +88,11 @@ FreeBodyInitialState EditableBody(const configuration::WorldBodyInitialState& bo
 
 // A vehicle whose whole initial state a resolved start-up state can hold.
 void RequireStartupStateCanHold(const configuration::VehicleDefinition& vehicle) {
-    if (!vehicle.point_to_point_hysteretic_springs.empty())
+    if (!vehicle.force_elements.point_to_point_hysteretic_springs.empty())
         throw std::invalid_argument(
             "vehicle project: a resolved start-up state cannot state the nominal force of "
             "point-to-point hysteretic spring '" +
-            vehicle.point_to_point_hysteretic_springs.front().name + "'");
+            vehicle.force_elements.point_to_point_hysteretic_springs.front().name + "'");
 }
 
 // Support loads in the assembly name the body, while the editable state names its carrier.

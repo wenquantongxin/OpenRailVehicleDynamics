@@ -268,6 +268,23 @@ struct VehicleMechanicalTrackStationLayoutDefinition {
     std::vector<std::string> wheel_pair_station_reference_body_names;
 };
 
+struct VehicleForceElementDefinitions {
+    std::vector<VehicleTranslationalSpringDamperDefinition>
+        translational_spring_dampers;
+    std::vector<VehicleRollSpringDamperCoupleDefinition>
+        roll_spring_damper_couples;
+    std::vector<VehicleSeriesSpringViscousDamperDefinition>
+        series_spring_viscous_dampers;
+    std::vector<VehiclePointToPointSeriesSpringBilinearDamperDefinition>
+        point_to_point_series_spring_bilinear_dampers;
+    std::vector<VehicleSaturatedPiecewiseLinearDamperDefinition>
+        saturated_piecewise_linear_dampers;
+    std::vector<VehicleReferenceFrameLinearBushingDefinition>
+        reference_frame_linear_bushings;
+    std::vector<PointToPointLinearSpringDamperDefinition> point_to_point_linear_spring_dampers;
+    std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
+};
+
 struct VehicleDefinition {
     std::string vehicle_name;
     // Names the mechanical content of this record. Equality is identity: two
@@ -287,20 +304,7 @@ struct VehicleDefinition {
     std::vector<VehicleBallRpyJointDefinition> ball_rpy_joints;
     std::vector<VehiclePrismaticJointDefinition> prismatic_joints{};
     std::vector<VehicleWeldJointDefinition> weld_joints;
-    std::vector<VehicleTranslationalSpringDamperDefinition>
-        translational_spring_dampers;
-    std::vector<VehicleRollSpringDamperCoupleDefinition>
-        roll_spring_damper_couples;
-    std::vector<VehicleSeriesSpringViscousDamperDefinition>
-        series_spring_viscous_dampers;
-    std::vector<VehiclePointToPointSeriesSpringBilinearDamperDefinition>
-        point_to_point_series_spring_bilinear_dampers;
-    std::vector<VehicleSaturatedPiecewiseLinearDamperDefinition>
-        saturated_piecewise_linear_dampers;
-    std::vector<VehicleReferenceFrameLinearBushingDefinition>
-        reference_frame_linear_bushings;
-    std::vector<PointToPointLinearSpringDamperDefinition> point_to_point_linear_spring_dampers;
-    std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
+    VehicleForceElementDefinitions force_elements{};
     std::vector<forces::ActiveTorqueCoupleDefinition> active_torque_couples{};
     std::vector<forces::TyreRoadContactDefinition> tyre_road_contacts{};
     // All kinds share the order of the constraints array in the file.

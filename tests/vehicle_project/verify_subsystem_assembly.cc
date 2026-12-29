@@ -236,12 +236,12 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie) {
     inner.model.initial_state->free_bodies.at(0).position_meters.x() = 7.85;
     auto car = parent.model;
     car.subsystems = {std::move(inner)};
-    car.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    car.vehicle_definition.force_elements.point_to_point_hysteretic_springs.clear();
     car.initial_state->point_to_point_hysteretic_springs.clear();
     auto outer = Instance("car", std::move(car));
     outer.model.subsystems.at(0).model.initial_state->free_bodies.at(0).position_meters.x() = 307.85;
     parent.model.subsystems = {std::move(outer)};
-    parent.model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    parent.model.vehicle_definition.force_elements.point_to_point_hysteretic_springs.clear();
     parent.model.initial_state->point_to_point_hysteretic_springs.clear();
     parent.run->wheel_rail_contact.reset();
     const auto assembled =
@@ -335,7 +335,7 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     parent.run->track.reset();
     parent.run->wheel_rail_contact.reset();
     auto& model = parent.model;
-    model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    model.vehicle_definition.force_elements.point_to_point_hysteretic_springs.clear();
     auto& vehicle = cube.vehicle_definition;
     auto child = vehicle.rigid_bodies.front();
     child.moves_freely_in_world = false;
@@ -350,7 +350,7 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     model.subsystems = {Instance("left", cube)};
     cube.initial_state->free_bodies.front().position_meters.x() = 2.0;
     model.subsystems.push_back(Instance("right.x", std::move(cube)));
-    auto& springs = model.vehicle_definition.series_spring_viscous_dampers;
+    auto& springs = model.vehicle_definition.force_elements.series_spring_viscous_dampers;
     springs.emplace_back("first", "left/body", "right.x/body", "lateral", 1e4, 300.0);
     auto& spring = springs.emplace_back(
         "link", "left/body", "right.x/body", "longitudinal", 2e4, 300.0);
@@ -425,7 +425,7 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     parent.run->track.reset();
     parent.run->wheel_rail_contact.reset();
     auto& model = parent.model;
-    model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    model.vehicle_definition.force_elements.point_to_point_hysteretic_springs.clear();
     model.initial_state.emplace();
     model.subsystems = {Instance("left", cube), Instance("right", cube)};
     auto& tie = model.vehicle_definition.frame_pair_constraints.emplace_back();
@@ -501,7 +501,8 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     RequireRefusal(parent, {"drive", "missing/left/hinge"});
 
     // On rails as well: a rigid link where the first coupler lies at its own length.
-    const auto coupler = train.model.vehicle_definition.point_to_point_hysteretic_springs.front();
+    const auto coupler =
+        train.model.vehicle_definition.force_elements.point_to_point_hysteretic_springs.front();
     auto& link = train.model.vehicle_definition.distance_constraints.emplace_back();
     link.name = "link";
     link.first_frame_name = coupler.reference_frame_name;
@@ -516,7 +517,8 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
 
 void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemDefinition cube,
                      const fs::path& root) {
-    auto& couplers = parent.model.vehicle_definition.point_to_point_hysteretic_springs;
+    auto& couplers =
+        parent.model.vehicle_definition.force_elements.point_to_point_hysteretic_springs;
     couplers.front().opposite_frame_name = "car_2/missing_mount";
     RequirePropertyRefusal(parent, root,
                            {vehicle_project::ElementKind::kPointToPointHystereticSpring, "coupler_12"},

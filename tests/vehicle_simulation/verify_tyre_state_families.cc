@@ -30,9 +30,9 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
         {"free"}, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
     if (with_series_force) {
         block.mechanics.fixed_frames.push_back({"anchor", "world", Eigen::Vector3d::UnitX()});
-        block.mechanics.series_spring_viscous_dampers.push_back(
+        block.mechanics.force_elements.series_spring_viscous_dampers.push_back(
             {"series", "world", "anchor", "longitudinal", 10.0, 2.0});
-        block.mechanics.series_spring_viscous_dampers.push_back(
+        block.mechanics.force_elements.series_spring_viscous_dampers.push_back(
             {"second", "world", "anchor", "longitudinal", 14.0, 2.0});
         block.series_spring_viscous_dampers.push_back({"series", 5.0});
         block.series_spring_viscous_dampers.push_back({"second", -3.0});

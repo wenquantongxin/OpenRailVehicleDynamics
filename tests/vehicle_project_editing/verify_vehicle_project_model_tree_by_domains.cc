@@ -777,7 +777,7 @@ void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
     VehicleProject root{.vehicle_definition = {},
                         .simulation = testing::kSimulationSettingsExample};
     root.subsystems = {{"car_1", parent}, {"car_10", parent}};
-    root.vehicle_definition.point_to_point_hysteretic_springs.push_back(
+    root.vehicle_definition.force_elements.point_to_point_hysteretic_springs.push_back(
         {.name = "connection",
          .reference_frame_name = "car_1/bogie/front_bogie_frame",
          .opposite_frame_name = "car_10/bogie/front_bogie_frame"});
@@ -816,7 +816,8 @@ void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
     const auto renamed =
         session.SetSubjectProperty(InstanceSubject{"car_1"}, "name", ElementOwnName{"car.one"});
     const auto& force =
-        session.project().vehicle_definition.point_to_point_hysteretic_springs.front();
+        session.project()
+            .vehicle_definition.force_elements.point_to_point_hysteretic_springs.front();
     Require(
         renamed == PropertySubject{InstanceSubject{"car.one"}} &&
             force.reference_frame_name == "car.one/bogie/front_bogie_frame" &&
@@ -831,12 +832,16 @@ void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
     Require(session.CollectRemovalConsequences(first)->removed_elements == removed &&
                 session.RemoveSubject(first) == removed &&
                 session.project().subsystems.size() == 1 &&
-                session.project().vehicle_definition.point_to_point_hysteretic_springs.empty(),
+                session.project()
+                    .vehicle_definition.force_elements.point_to_point_hysteretic_springs.empty(),
             "removing an instance must remove its local connection");
     session.Undo();
-    Require(session.project().subsystems.size() == 2 &&
-                session.project().vehicle_definition.point_to_point_hysteretic_springs.size() == 1,
-            "one undo must restore the instance and its connection");
+    Require(
+        session.project().subsystems.size() == 2 &&
+            session.project()
+                    .vehicle_definition.force_elements.point_to_point_hysteretic_springs.size() ==
+                1,
+        "one undo must restore the instance and its connection");
 }
 
 }  // namespace

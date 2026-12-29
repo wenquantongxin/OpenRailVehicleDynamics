@@ -66,7 +66,7 @@ std::vector<UnknownComponent> CollectUnknownComponents(MechanicalAssemblyInput& 
                                                        SystemRuntimeContext& context) {
     std::vector<UnknownComponent> unknowns;
     VisitDefinitions(input, [&](const VehicleDefinition& mechanics) {
-        for (const auto& element : mechanics.translational_spring_dampers) {
+        for (const auto& element : mechanics.force_elements.translational_spring_dampers) {
             auto& stated = NominalForceOf(element.name, input,
                                           &MechanicalAssemblyBlock::translational_spring_dampers);
             auto& force = stated.force_on_reference_end_in_reference_frame_newtons;
@@ -79,7 +79,7 @@ std::vector<UnknownComponent> CollectUnknownComponents(MechanicalAssemblyInput& 
                                             system.SetNominalForce(context, index, force);
                                         }});
         }
-        for (const auto& element : mechanics.point_to_point_hysteretic_springs) {
+        for (const auto& element : mechanics.force_elements.point_to_point_hysteretic_springs) {
             auto& stated =
                 NominalForceOf(element.name, input,
                                &MechanicalAssemblyBlock::point_to_point_hysteretic_springs);

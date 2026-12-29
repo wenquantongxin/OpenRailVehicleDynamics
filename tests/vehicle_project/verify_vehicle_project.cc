@@ -184,7 +184,7 @@ std::vector<ElementGroup> MakeElementGroups(const VehicleProject& project) {
                                      declaration.interfaces.front().interface_name}}}}},
         {.name = "suspension",
          .members = {{ElementKind::kTranslationalSpringDamper,
-                      vehicle.translational_spring_dampers.front().name},
+                      vehicle.force_elements.translational_spring_dampers.front().name},
                      {ElementKind::kRevoluteJoint, vehicle.revolute_joints.front().name}}},
         {.name = "attachments",
          .members = {{ElementKind::kFixedFrame, vehicle.fixed_frames.front().name}}},
@@ -326,7 +326,8 @@ void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehi
                    "placing the IRW project at poses resolved for another mechanical definition");
 
     // The preload of such a spring would be lost on either way.
-    project.vehicle_definition.point_to_point_hysteretic_springs.emplace_back().name = "coupler";
+    project.vehicle_definition.force_elements.point_to_point_hysteretic_springs.emplace_back()
+        .name = "coupler";
     project.initial_state.point_to_point_hysteretic_springs.push_back({"coupler", 250.0, true});
     const auto with_coupler = project.initial_state;
     RequireRefusal([&] { vehicle_project::ImportInitialState(project, irw.startup_state); },

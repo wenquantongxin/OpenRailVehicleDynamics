@@ -400,9 +400,9 @@ void CheckMixedSeriesFamilies(const VehicleDefinition& original_vehicle,
                              const TrackGeometry& line) {
     VehicleDefinition vehicle = original_vehicle;
     ResolvedStartupState startup = original_startup;
-    const auto& front = vehicle.series_spring_viscous_dampers.front();
-    const auto& rear = vehicle.series_spring_viscous_dampers.back();
-    vehicle.point_to_point_series_spring_bilinear_dampers = {
+    const auto& front = vehicle.force_elements.series_spring_viscous_dampers.front();
+    const auto& rear = vehicle.force_elements.series_spring_viscous_dampers.back();
+    vehicle.force_elements.point_to_point_series_spring_bilinear_dampers = {
         {"fixture_point_to_point_front", front.reference_frame_name,
          front.opposite_frame_name, 10790000.0, 776988.0, 10000.0, 50000.0},
         {"fixture_point_to_point_rear", rear.reference_frame_name,

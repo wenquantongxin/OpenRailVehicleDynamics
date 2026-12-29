@@ -140,11 +140,12 @@ void RecordInitial(const AssembledVehicleSystem& assembled,
         const auto force_of = [&](auto element) {
             return state[system.series_spring_damper_force_state_range(element).start()];
         };
-        for (const auto& element : mechanics.series_spring_viscous_dampers)
+        for (const auto& element : mechanics.force_elements.series_spring_viscous_dampers)
             block.series_spring_viscous_dampers.push_back(
                 {element.name, force_of(system.GetSeriesSpringViscousDamperIndexByName(
                                    SolverObjectName(element.name)))});
-        for (const auto& element : mechanics.point_to_point_series_spring_bilinear_dampers)
+        for (const auto& element :
+             mechanics.force_elements.point_to_point_series_spring_bilinear_dampers)
             block.point_to_point_series_spring_bilinear_dampers.push_back(
                 {element.name, force_of(system.GetPointToPointSeriesSpringBilinearDamperIndexByName(
                                    SolverObjectName(element.name)))});
@@ -240,15 +241,17 @@ void RequireNominalForces(const MechanicalAssemblyInput& input) {
     const auto require = [&](auto elements, auto records) {
         std::vector<std::string> declared, stated;
         for (const auto& block : input.blocks) {
-            for (const auto& element : block.mechanics.*elements) declared.push_back(element.name);
+            for (const auto& element : block.mechanics.force_elements.*elements)
+                declared.push_back(element.name);
             for (const auto& nominal : block.*records) stated.push_back(nominal.element_name);
         }
-        for (const auto& element : input.connections.*elements) declared.push_back(element.name);
+        for (const auto& element : input.connections.force_elements.*elements)
+            declared.push_back(element.name);
         internal::RequireMatchingInitialNames(stated, declared, "nominal force");
     };
-    require(&VehicleDefinition::translational_spring_dampers,
+    require(&VehicleForceElementDefinitions::translational_spring_dampers,
             &MechanicalAssemblyBlock::translational_spring_dampers);
-    require(&VehicleDefinition::point_to_point_hysteretic_springs,
+    require(&VehicleForceElementDefinitions::point_to_point_hysteretic_springs,
             &MechanicalAssemblyBlock::point_to_point_hysteretic_springs);
 }
 

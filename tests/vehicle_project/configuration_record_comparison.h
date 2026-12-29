@@ -165,23 +165,27 @@ inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefi
     return std::tie(wheel_pair_station_reference_body_names);
 }
 
+inline auto Members(const configuration::VehicleForceElementDefinitions& elements) {
+    const auto& [translational_spring_dampers, roll_spring_damper_couples,
+                 series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
+                 saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
+                 point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs] =
+        elements;
+    return std::tie(translational_spring_dampers, roll_spring_damper_couples,
+                    series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
+                    saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
+                    point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs);
+}
+
 inline auto Members(const configuration::VehicleDefinition& vehicle) {
     const auto& [vehicle_name, mechanical_definition_identifier, mechanical_track_station_layout,
                  rigid_bodies, fixed_frames, angle_driven_frames, revolute_joints, ball_rpy_joints,
-                 prismatic_joints, weld_joints,
-                 translational_spring_dampers, roll_spring_damper_couples,
-                 series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
-                 saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                 point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
+                 prismatic_joints, weld_joints, force_elements,
                  active_torque_couples, tyre_road_contacts, frame_pair_constraints,
                  distance_constraints, coordinate_couplings] = vehicle;
     return std::tie(vehicle_name, mechanical_definition_identifier, mechanical_track_station_layout,
                     rigid_bodies, fixed_frames, angle_driven_frames, revolute_joints, ball_rpy_joints,
-                    prismatic_joints, weld_joints,
-                    translational_spring_dampers, roll_spring_damper_couples,
-                    series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
-                    saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                    point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
+                    prismatic_joints, weld_joints, force_elements,
                     active_torque_couples, tyre_road_contacts, frame_pair_constraints,
                     distance_constraints, coordinate_couplings);
 }

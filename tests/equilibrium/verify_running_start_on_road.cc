@@ -357,7 +357,7 @@ void CheckWheelMountings(const std::filesystem::path& root) {
     seat.position_in_body_frame_meters += seat.rotation_in_body_frame * Vector3d(0.2, 0.0, 0.0);
     mechanics.fixed_frames.push_back(seat);
     mechanics.fixed_frames.push_back({"arm", "knuckle", {0.2, 0.0, 0.0}});
-    mechanics.translational_spring_dampers.push_back(
+    mechanics.force_elements.translational_spring_dampers.push_back(
         {.name = "track_rod",
          .reference_frame_name = "arm",
          .opposite_frame_name = "track_rod_seat",
@@ -413,7 +413,7 @@ void CheckSharedAxles(const std::filesystem::path& root) {
                 {wheel + "_mount",
                  "frame",
                  {wheel == "front_left" ? ahead + 0.01 : ahead, 0.7 * right, 0.55}});
-            block.mechanics.translational_spring_dampers.push_back(
+            block.mechanics.force_elements.translational_spring_dampers.push_back(
                 {.name = wheel + "_spring",
                  .reference_frame_name = wheel + "_mount",
                  .opposite_frame_name = wheel + "_foot",
@@ -475,7 +475,7 @@ void CheckDoubleWishbones(const std::filesystem::path& root) {
                                                     .second_frame_name = at + "_upper_end",
                                                     .origins_held_along = {false, true, true},
                                                     .constraint_order = order++});
-            parts.translational_spring_dampers.push_back(
+            parts.force_elements.translational_spring_dampers.push_back(
                 {.name = at + "_spring",
                  .reference_frame_name = at + "_mount",
                  .opposite_frame_name = at + "_lower_end",
@@ -505,7 +505,7 @@ void CheckDoubleWishbones(const std::filesystem::path& root) {
         const std::string end = z < 0 ? "_top" : "_bottom";
         parts.fixed_frames.push_back({"pinion" + end, "pinion", {0.0, 0.0, z}});
         parts.fixed_frames.push_back({"rotor" + end, "rotor", {0.0, 0.0, z}});
-        parts.translational_spring_dampers.push_back(
+        parts.force_elements.translational_spring_dampers.push_back(
             {.name = "rubber" + end,
              .reference_frame_name = "pinion" + end,
              .opposite_frame_name = "rotor" + end,

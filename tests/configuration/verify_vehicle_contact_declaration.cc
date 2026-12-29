@@ -73,7 +73,7 @@ DeclaredVehicle MakeThreeAxleBogie() {
         const std::string carrier = "station_" + std::to_string(axle_index);
         result.vehicle.rigid_bodies.push_back(FreeBody(wheelset));
         layout.wheel_pair_station_reference_body_names.push_back(wheelset);
-        result.vehicle.translational_spring_dampers.push_back(
+        result.vehicle.force_elements.translational_spring_dampers.push_back(
             {.name = "suspension_" + std::to_string(axle_index),
              .reference_frame_name = "bogie",
              .opposite_frame_name = wheelset,
@@ -164,14 +164,15 @@ DeclaredVehicle RenameMechanicalObjects(DeclaredVehicle declared) {
             element.opposite_frame_name = frame_names.at(element.opposite_frame_name);
         }
     };
-    rename_force_ends(declared.vehicle.translational_spring_dampers);
-    rename_force_ends(declared.vehicle.roll_spring_damper_couples);
-    rename_force_ends(declared.vehicle.series_spring_viscous_dampers);
-    rename_force_ends(declared.vehicle.point_to_point_series_spring_bilinear_dampers);
-    rename_force_ends(declared.vehicle.saturated_piecewise_linear_dampers);
-    rename_force_ends(declared.vehicle.reference_frame_linear_bushings);
-    rename_force_ends(declared.vehicle.point_to_point_linear_spring_dampers);
-    rename_force_ends(declared.vehicle.point_to_point_hysteretic_springs);
+    rename_force_ends(declared.vehicle.force_elements.translational_spring_dampers);
+    rename_force_ends(declared.vehicle.force_elements.roll_spring_damper_couples);
+    rename_force_ends(declared.vehicle.force_elements.series_spring_viscous_dampers);
+    rename_force_ends(
+        declared.vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
+    rename_force_ends(declared.vehicle.force_elements.saturated_piecewise_linear_dampers);
+    rename_force_ends(declared.vehicle.force_elements.reference_frame_linear_bushings);
+    rename_force_ends(declared.vehicle.force_elements.point_to_point_linear_spring_dampers);
+    rename_force_ends(declared.vehicle.force_elements.point_to_point_hysteretic_springs);
     for (auto& couple : declared.vehicle.active_torque_couples) {
         couple.axis_provider_body_name = frame_names.at(couple.axis_provider_body_name);
         couple.driven_body_name = frame_names.at(couple.driven_body_name);
@@ -281,7 +282,7 @@ void VerifyJointAndForceLoops() {
              .child_frame_name = branch,
              .axis_in_parent_frame = Eigen::Vector3d::UnitZ()});
     }
-    branched.vehicle.translational_spring_dampers.push_back(
+    branched.vehicle.force_elements.translational_spring_dampers.push_back(
         {.name = "cross_branch_spring",
          .reference_frame_name = "left_link",
          .opposite_frame_name = "right_link",
@@ -291,7 +292,7 @@ void VerifyJointAndForceLoops() {
     Require(system->force_plan().translational_spring_damper_count() == 4,
             "cross-branch force was not retained in the force plan");
 
-    branched.vehicle.translational_spring_dampers.pop_back();
+    branched.vehicle.force_elements.translational_spring_dampers.pop_back();
     branched.vehicle.revolute_joints.push_back({.name = "cross_branch_joint",
                                                 .parent_frame_name = "left_link",
                                                 .child_frame_name = "right_link",

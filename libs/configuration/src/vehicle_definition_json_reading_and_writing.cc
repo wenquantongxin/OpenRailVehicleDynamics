@@ -616,30 +616,34 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         root, path, "prismatic_joints", ParsePrismaticJoint);
     vehicle.weld_joints =
         ParseArray<VehicleWeldJointDefinition>(root, path, "weld_joints", ParseWeldJoint);
-    vehicle.translational_spring_dampers = ParseArray<VehicleTranslationalSpringDamperDefinition>(
-        root, path, "translational_spring_dampers", ParseTranslationalSpringDamper);
-    vehicle.roll_spring_damper_couples = ParseArray<VehicleRollSpringDamperCoupleDefinition>(
-        root, path, "roll_spring_damper_couples", ParseRollSpringDamperCouple);
-    vehicle.series_spring_viscous_dampers = ParseArray<VehicleSeriesSpringViscousDamperDefinition>(
-        root, path, "series_spring_viscous_dampers", ParseSeriesSpringViscousDamper);
-    vehicle.point_to_point_series_spring_bilinear_dampers =
+    vehicle.force_elements.translational_spring_dampers =
+        ParseArray<VehicleTranslationalSpringDamperDefinition>(
+            root, path, "translational_spring_dampers", ParseTranslationalSpringDamper);
+    vehicle.force_elements.roll_spring_damper_couples =
+        ParseArray<VehicleRollSpringDamperCoupleDefinition>(
+            root, path, "roll_spring_damper_couples", ParseRollSpringDamperCouple);
+    vehicle.force_elements.series_spring_viscous_dampers =
+        ParseArray<VehicleSeriesSpringViscousDamperDefinition>(
+            root, path, "series_spring_viscous_dampers", ParseSeriesSpringViscousDamper);
+    vehicle.force_elements.point_to_point_series_spring_bilinear_dampers =
         ParseArray<VehiclePointToPointSeriesSpringBilinearDamperDefinition>(
             root, path, "point_to_point_series_spring_bilinear_dampers",
             ParsePointToPointSeriesSpringBilinearDamper);
-    vehicle.saturated_piecewise_linear_dampers =
+    vehicle.force_elements.saturated_piecewise_linear_dampers =
         ParseArray<VehicleSaturatedPiecewiseLinearDamperDefinition>(
             root, path, "saturated_piecewise_linear_dampers", ParseSaturatedPiecewiseLinearDamper);
-    vehicle.reference_frame_linear_bushings =
+    vehicle.force_elements.reference_frame_linear_bushings =
         ParseArray<VehicleReferenceFrameLinearBushingDefinition>(
             root, path, "reference_frame_linear_bushings", ParseReferenceFrameLinearBushing);
 
-    vehicle.point_to_point_linear_spring_dampers =
+    vehicle.force_elements.point_to_point_linear_spring_dampers =
         ParseArray<PointToPointLinearSpringDamperDefinition>(
             root, path, "point_to_point_linear_spring_dampers",
             internal::ParsePointToPointLinearSpringDamper);
-    vehicle.point_to_point_hysteretic_springs = ParseArray<PointToPointHystereticSpringDefinition>(
-        root, path, "point_to_point_hysteretic_springs",
-        internal::ParsePointToPointHystereticSpring);
+    vehicle.force_elements.point_to_point_hysteretic_springs =
+        ParseArray<PointToPointHystereticSpringDefinition>(
+            root, path, "point_to_point_hysteretic_springs",
+            internal::ParsePointToPointHystereticSpring);
 
     vehicle.active_torque_couples = ParseArray<forces::ActiveTorqueCoupleDefinition>(
         root, path, "active_torque_couples", ParseActiveTorqueCouple);
@@ -717,7 +721,7 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 {"child_frame_name", joint.child_frame_name}};
     });
     result["translational_spring_dampers"] =
-        EncodeArray(vehicle.translational_spring_dampers, [](const auto& element) {
+        EncodeArray(vehicle.force_elements.translational_spring_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["stiffness_newtons_per_meter"] =
                 EncodeVector(element.stiffness_newtons_per_meter);
@@ -726,7 +730,7 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
             return encoded;
         });
     result["roll_spring_damper_couples"] =
-        EncodeArray(vehicle.roll_spring_damper_couples, [](const auto& element) {
+        EncodeArray(vehicle.force_elements.roll_spring_damper_couples, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["stiffness_newton_meters_per_radian"] =
                 element.stiffness_newton_meters_per_radian;
@@ -735,7 +739,7 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
             return encoded;
         });
     result["series_spring_viscous_dampers"] =
-        EncodeArray(vehicle.series_spring_viscous_dampers, [](const auto& element) {
+        EncodeArray(vehicle.force_elements.series_spring_viscous_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["axis"] = element.axis;
             encoded["series_stiffness_newtons_per_meter"] =
@@ -744,8 +748,9 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 element.series_damping_newton_seconds_per_meter;
             return encoded;
         });
-    result["point_to_point_series_spring_bilinear_dampers"] =
-        EncodeArray(vehicle.point_to_point_series_spring_bilinear_dampers, [](const auto& element) {
+    result["point_to_point_series_spring_bilinear_dampers"] = EncodeArray(
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers,
+        [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["series_stiffness_newtons_per_meter"] =
                 element.series_stiffness_newtons_per_meter;
@@ -756,8 +761,8 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 element.damping_above_knee_newton_seconds_per_meter;
             return encoded;
         });
-    result["saturated_piecewise_linear_dampers"] =
-        EncodeArray(vehicle.saturated_piecewise_linear_dampers, [](const auto& element) {
+    result["saturated_piecewise_linear_dampers"] = EncodeArray(
+        vehicle.force_elements.saturated_piecewise_linear_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["axis"] = element.axis;
             encoded["curve"] = EncodeArray(element.curve, [](const auto& point) -> Json {
@@ -767,8 +772,8 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
             });
             return encoded;
         });
-    result["reference_frame_linear_bushings"] =
-        EncodeArray(vehicle.reference_frame_linear_bushings, [](const auto& element) {
+    result["reference_frame_linear_bushings"] = EncodeArray(
+        vehicle.force_elements.reference_frame_linear_bushings, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["translational_stiffness_newtons_per_meter"] =
                 EncodeVector(element.translational_stiffness_newtons_per_meter);
@@ -778,16 +783,16 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 EncodeVector(element.rotational_damping_newton_meter_seconds_per_radian);
             return encoded;
         });
-    result["point_to_point_linear_spring_dampers"] =
-        EncodeArray(vehicle.point_to_point_linear_spring_dampers, [](const auto& element) {
+    result["point_to_point_linear_spring_dampers"] = EncodeArray(
+        vehicle.force_elements.point_to_point_linear_spring_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["nominal_length_meters"] = element.nominal_length_meters;
             encoded["stiffness_newtons_per_meter"] = element.stiffness_newtons_per_meter;
             encoded["damping_newton_seconds_per_meter"] = element.damping_newton_seconds_per_meter;
             return encoded;
         });
-    result["point_to_point_hysteretic_springs"] =
-        EncodeArray(vehicle.point_to_point_hysteretic_springs, [](const auto& element) {
+    result["point_to_point_hysteretic_springs"] = EncodeArray(
+        vehicle.force_elements.point_to_point_hysteretic_springs, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["nominal_length_meters"] = element.nominal_length_meters;
             encoded["stiffness_newtons_per_meter"] = element.stiffness_newtons_per_meter;

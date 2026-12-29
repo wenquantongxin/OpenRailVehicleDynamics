@@ -54,22 +54,22 @@ VehicleBinding CaptureBinding(const VehicleDefinition& vehicle,
     }
 
     binding.translational_spring_damper_names.reserve(
-        vehicle.translational_spring_dampers.size());
+        vehicle.force_elements.translational_spring_dampers.size());
     for (const VehicleTranslationalSpringDamperDefinition& element :
-         vehicle.translational_spring_dampers) {
+         vehicle.force_elements.translational_spring_dampers) {
         binding.translational_spring_damper_names.push_back(qualified(element.name));
     }
 
     binding.series_spring_viscous_damper_names.reserve(
-        vehicle.series_spring_viscous_dampers.size());
+        vehicle.force_elements.series_spring_viscous_dampers.size());
     for (const VehicleSeriesSpringViscousDamperDefinition& element :
-         vehicle.series_spring_viscous_dampers) {
+         vehicle.force_elements.series_spring_viscous_dampers) {
         binding.series_spring_viscous_damper_names.push_back(qualified(element.name));
     }
     binding.point_to_point_series_spring_bilinear_damper_names.reserve(
-        vehicle.point_to_point_series_spring_bilinear_dampers.size());
+        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.size());
     for (const VehiclePointToPointSeriesSpringBilinearDamperDefinition& element :
-         vehicle.point_to_point_series_spring_bilinear_dampers) {
+         vehicle.force_elements.point_to_point_series_spring_bilinear_dampers) {
         binding.point_to_point_series_spring_bilinear_damper_names.push_back(
             qualified(element.name));
     }
