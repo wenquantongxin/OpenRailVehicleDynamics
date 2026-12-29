@@ -665,8 +665,9 @@
     }
   ],
   "constraints": [],
-  "translational_spring_dampers": [
+  "force_elements": [
     {
+      "kind": "translational_spring_damper",
       "name": "front_left_air_spring",
       "reference_frame_name": "front_left_air_spring_bogie_side_attachment",
       "opposite_frame_name": "front_left_air_spring_carbody_side_attachment",
@@ -674,6 +675,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 20000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_right_air_spring",
       "reference_frame_name": "front_right_air_spring_bogie_side_attachment",
       "opposite_frame_name": "front_right_air_spring_carbody_side_attachment",
@@ -681,6 +683,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 20000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_leading_left_primary_suspension",
       "reference_frame_name": "front_leading_left_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "front_leading_left_primary_suspension_axlebox_side_attachment",
@@ -688,6 +691,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_leading_right_primary_suspension",
       "reference_frame_name": "front_leading_right_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "front_leading_right_primary_suspension_axlebox_side_attachment",
@@ -695,6 +699,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_trailing_left_primary_suspension",
       "reference_frame_name": "front_trailing_left_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "front_trailing_left_primary_suspension_axlebox_side_attachment",
@@ -702,6 +707,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_trailing_right_primary_suspension",
       "reference_frame_name": "front_trailing_right_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "front_trailing_right_primary_suspension_axlebox_side_attachment",
@@ -709,6 +715,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_leading_left_axlebox_carrier_bushing",
       "reference_frame_name": "front_leading_left_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "front_leading_left_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -716,6 +723,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_leading_right_axlebox_carrier_bushing",
       "reference_frame_name": "front_leading_right_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "front_leading_right_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -723,6 +731,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_trailing_left_axlebox_carrier_bushing",
       "reference_frame_name": "front_trailing_left_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "front_trailing_left_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -730,6 +739,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "front_trailing_right_axlebox_carrier_bushing",
       "reference_frame_name": "front_trailing_right_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "front_trailing_right_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -737,6 +747,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_left_air_spring",
       "reference_frame_name": "rear_left_air_spring_bogie_side_attachment",
       "opposite_frame_name": "rear_left_air_spring_carbody_side_attachment",
@@ -744,6 +755,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 20000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_right_air_spring",
       "reference_frame_name": "rear_right_air_spring_bogie_side_attachment",
       "opposite_frame_name": "rear_right_air_spring_carbody_side_attachment",
@@ -751,6 +763,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 20000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_leading_left_primary_suspension",
       "reference_frame_name": "rear_leading_left_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "rear_leading_left_primary_suspension_axlebox_side_attachment",
@@ -758,6 +771,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_leading_right_primary_suspension",
       "reference_frame_name": "rear_leading_right_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "rear_leading_right_primary_suspension_axlebox_side_attachment",
@@ -765,6 +779,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_trailing_left_primary_suspension",
       "reference_frame_name": "rear_trailing_left_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "rear_trailing_left_primary_suspension_axlebox_side_attachment",
@@ -772,6 +787,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_trailing_right_primary_suspension",
       "reference_frame_name": "rear_trailing_right_primary_suspension_bogie_side_attachment",
       "opposite_frame_name": "rear_trailing_right_primary_suspension_axlebox_side_attachment",
@@ -779,6 +795,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 10000.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_leading_left_axlebox_carrier_bushing",
       "reference_frame_name": "rear_leading_left_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "rear_leading_left_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -786,6 +803,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_leading_right_axlebox_carrier_bushing",
       "reference_frame_name": "rear_leading_right_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "rear_leading_right_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -793,6 +811,7 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_trailing_left_axlebox_carrier_bushing",
       "reference_frame_name": "rear_trailing_left_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "rear_trailing_left_axlebox_carrier_bushing_axlebox_side_attachment",
@@ -800,15 +819,15 @@
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
     },
     {
+      "kind": "translational_spring_damper",
       "name": "rear_trailing_right_axlebox_carrier_bushing",
       "reference_frame_name": "rear_trailing_right_axlebox_carrier_bushing_bogie_side_attachment",
       "opposite_frame_name": "rear_trailing_right_axlebox_carrier_bushing_axlebox_side_attachment",
       "stiffness_newtons_per_meter": {"x": 17000000.0, "y": 9000000.0, "z": 17000000.0},
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 0.0}
-    }
-  ],
-  "roll_spring_damper_couples": [
+    },
     {
+      "kind": "roll_spring_damper_couple",
       "name": "front_anti_roll_bar",
       "reference_frame_name": "front_anti_roll_bar_bogie_side_attachment",
       "opposite_frame_name": "front_anti_roll_bar_carbody_side_attachment",
@@ -816,16 +835,15 @@
       "damping_newton_meter_seconds_per_radian": 0.0
     },
     {
+      "kind": "roll_spring_damper_couple",
       "name": "rear_anti_roll_bar",
       "reference_frame_name": "rear_anti_roll_bar_bogie_side_attachment",
       "opposite_frame_name": "rear_anti_roll_bar_carbody_side_attachment",
       "stiffness_newton_meters_per_radian": 3500000.0,
       "damping_newton_meter_seconds_per_radian": 0.0
-    }
-  ],
-  "point_to_point_series_spring_bilinear_dampers": [],
-  "series_spring_viscous_dampers": [
+    },
     {
+      "kind": "series_spring_viscous_damper",
       "name": "front_lateral_damper",
       "reference_frame_name": "front_lateral_damper_bogie_side_attachment",
       "opposite_frame_name": "front_lateral_damper_carbody_side_attachment",
@@ -834,16 +852,16 @@
       "series_damping_newton_seconds_per_meter": 60000.0
     },
     {
+      "kind": "series_spring_viscous_damper",
       "name": "rear_lateral_damper",
       "reference_frame_name": "rear_lateral_damper_bogie_side_attachment",
       "opposite_frame_name": "rear_lateral_damper_carbody_side_attachment",
       "axis": "lateral",
       "series_stiffness_newtons_per_meter": 1000000000.0,
       "series_damping_newton_seconds_per_meter": 60000.0
-    }
-  ],
-  "saturated_piecewise_linear_dampers": [
+    },
     {
+      "kind": "saturated_piecewise_linear_damper",
       "name": "front_left_yaw_damper",
       "reference_frame_name": "front_left_yaw_damper_bogie_side_attachment",
       "opposite_frame_name": "front_left_yaw_damper_carbody_side_attachment",
@@ -855,6 +873,7 @@
       ]
     },
     {
+      "kind": "saturated_piecewise_linear_damper",
       "name": "front_right_yaw_damper",
       "reference_frame_name": "front_right_yaw_damper_bogie_side_attachment",
       "opposite_frame_name": "front_right_yaw_damper_carbody_side_attachment",
@@ -866,6 +885,7 @@
       ]
     },
     {
+      "kind": "saturated_piecewise_linear_damper",
       "name": "rear_left_yaw_damper",
       "reference_frame_name": "rear_left_yaw_damper_bogie_side_attachment",
       "opposite_frame_name": "rear_left_yaw_damper_carbody_side_attachment",
@@ -877,6 +897,7 @@
       ]
     },
     {
+      "kind": "saturated_piecewise_linear_damper",
       "name": "rear_right_yaw_damper",
       "reference_frame_name": "rear_right_yaw_damper_bogie_side_attachment",
       "opposite_frame_name": "rear_right_yaw_damper_carbody_side_attachment",
@@ -888,9 +909,6 @@
       ]
     }
   ],
-  "reference_frame_linear_bushings": [],
-  "point_to_point_linear_spring_dampers": [],
-  "point_to_point_hysteretic_springs": [],
   "active_torque_couples": [],
   "tyre_road_contacts": []
 }

@@ -102,7 +102,8 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
         .name = beside.name + "_parallel",
         .reference_frame_name = beside.reference_frame_name,
         .opposite_frame_name = beside.opposite_frame_name,
-        .parameters = beside.parameters};
+        .parameters = beside.parameters,
+        .force_element_order = NextForceElementOrder(opened.vehicle_definition)};
     const ElementReference element{ElementKind::kTranslationalSpringDamper, added.name};
 
     const ElementReference created = RequireAccepted(

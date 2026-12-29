@@ -12,7 +12,6 @@
 #include <utility>
 
 #include "configuration_identifier_validation.h"
-#include "force_element_arrays.h"
 #include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
 #include "vehicle_definition_invariants.h"
@@ -211,31 +210,27 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
         RequireTyreBodyReference(vehicle, tyre, path);
 
     std::unordered_map<std::string, std::string> force_name_paths;
-    const auto require_force_declarations = [&](const std::string& key, const auto& elements) {
-        for (std::size_t index = 0; index < elements.size(); ++index) {
-            const auto& element = elements[index];
-            const std::string element_path = ElementPath(path + "." + key, index);
-            const std::string name_path = element_path + ".name";
-            if (element.name.empty()) {
-                throw RecordValidationError(typeid(element), element.name,
-                                            name_path + " must be a non-empty force-element name",
-                                            "name");
-            }
-            const auto [first, inserted] = force_name_paths.emplace(element.name, name_path);
-            if (!inserted) {
-                throw RecordValidationError(typeid(element), element.name,
-                                            name_path + " repeats force-element name '" +
-                                                element.name + "', first declared at " +
-                                                first->second,
-                                            "name");
-            }
-            RequireFrame(vehicle, FrameUse::kForceEnd, element.reference_frame_name, element,
-                         element_path, "reference_frame_name");
-            RequireFrame(vehicle, FrameUse::kForceEnd, element.opposite_frame_name, element,
-                         element_path, "opposite_frame_name");
+    std::size_t force_index = 0;
+    VisitForceElementsInOrder(vehicle, [&](const auto& element) {
+        const auto element_path = ElementPath(path + ".force_elements", force_index++);
+        const auto name_path = element_path + ".name";
+        if (element.name.empty()) {
+            throw RecordValidationError(typeid(element), element.name,
+                                        name_path + " must be a non-empty force-element name",
+                                        "name");
         }
-    };
-    VisitForceElementArrays(vehicle.force_elements, require_force_declarations);
+        const auto [first, inserted] = force_name_paths.emplace(element.name, name_path);
+        if (!inserted) {
+            throw RecordValidationError(typeid(element), element.name,
+                                        name_path + " repeats force-element name '" +
+                                            element.name + "', first declared at " + first->second,
+                                        "name");
+        }
+        RequireFrame(vehicle, FrameUse::kForceEnd, element.reference_frame_name, element,
+                     element_path, "reference_frame_name");
+        RequireFrame(vehicle, FrameUse::kForceEnd, element.opposite_frame_name, element,
+                     element_path, "opposite_frame_name");
+    });
 
     if (!vehicle.HasConstraints()) return;
     // A constraint is told from the joints by name wherever their forces are listed together.

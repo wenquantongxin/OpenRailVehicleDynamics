@@ -102,8 +102,9 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
     mechanics["fixed_frames"] = [
         dict(name="lever", body_name="body", position_in_body_frame_meters=dict(x=1, y=0, z=0),
              rotation_in_body_frame={"form": "aligned_with_body"})]
-    mechanics["translational_spring_dampers"] = [
-        dict(name="preload", reference_frame_name="world", opposite_frame_name="lever",
+    mechanics["force_elements"] = [
+        dict(kind="translational_spring_damper", name="preload",
+             reference_frame_name="world", opposite_frame_name="lever",
              stiffness_newtons_per_meter=zero, damping_newton_seconds_per_meter=zero)]
     unit["initial_state"]["free_bodies"] = []
     unit["initial_state"]["translational_spring_dampers"] = [
@@ -165,8 +166,9 @@ def verify_hanging_spring(command, reader, template, root, scratch):
             model["initial_state"]["free_bodies"][0]["position_meters"]["z"] = equilibrium + displacement
             parameters = ({"damping_newton_seconds_per_meter": 0.0} if family == linear else
                           {"hysteresis_ratio": 0.2, "hysteresis_transition_speed_meters_per_second": 0.001})
-            model["vehicle_definition"][family] = [
-                {"name": "spring", "reference_frame_name": reference, "opposite_frame_name": opposite,
+            model["vehicle_definition"]["force_elements"] = [
+                {"kind": family.removesuffix("s"), "name": "spring",
+                 "reference_frame_name": reference, "opposite_frame_name": opposite,
                  "nominal_length_meters": 1.0, "stiffness_newtons_per_meter": 100.0, **parameters}]
             if family == hysteretic:
                 model["initial_state"][hysteretic] = [
@@ -391,8 +393,9 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
             assert layout["series_force_state_count"] == 0 and layout["tyre_lateral_force_state_count"] == 1
 
     # The tyre follows both series forces, after seven positions and six velocities.
-    model["vehicle_definition"]["series_spring_viscous_dampers"] = [
-        dict(name=name, reference_frame_name="world", opposite_frame_name="body", axis="longitudinal",
+    model["vehicle_definition"]["force_elements"] = [
+        dict(kind="series_spring_viscous_damper", name=name, axis="longitudinal",
+             reference_frame_name="world", opposite_frame_name="body",
              series_stiffness_newtons_per_meter=10, series_damping_newton_seconds_per_meter=2)
         for name in ("first", "second")]
     model["initial_state"]["series_spring_viscous_dampers"] = [
@@ -618,7 +621,7 @@ def verify_constraints(command, root, scratch):
         """Crank and rocker as long as each other, coupler as long as the ground: they pass a line once a turn."""
         marker(project, "crank_end")["x"] = marker(project, "rocker_end")["x"] = 0.3
         marker(project, "coupler_end")["x"] = marker(project, "rocker_pivot")["x"] = 0.8
-        project["model"]["vehicle_definition"]["point_to_point_linear_spring_dampers"] = []
+        project["model"]["vehicle_definition"]["force_elements"] = []
         for name, sign in (("crank_bearing", 1), ("coupler_bearing", -1), ("rocker_bearing", 1)):
             joint(project, name).update(position_radians=sign * 0.4, angular_rate_radians_per_second=sign * 12.0)
         project["run"]["simulation"]["duration_nanoseconds"] = 1_000_000_000

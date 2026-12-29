@@ -82,14 +82,18 @@ inline auto Members(const configuration::VehicleWeldJointDefinition& joint) {
 
 template <class Parameters>
 inline auto Members(const configuration::ForceElementDefinition<Parameters>& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, parameters] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, parameters);
+    const auto& [name, reference_frame_name, opposite_frame_name, parameters,
+                 force_element_order] = element;
+    return std::tie(name, reference_frame_name, opposite_frame_name, parameters,
+                    force_element_order);
 }
 
 template <class Parameters>
 inline auto Members(const configuration::SingleAxisForceElementDefinition<Parameters>& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, axis, parameters] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, axis, parameters);
+    const auto& [name, reference_frame_name, opposite_frame_name, axis, parameters,
+                 force_element_order] = element;
+    return std::tie(name, reference_frame_name, opposite_frame_name, axis, parameters,
+                    force_element_order);
 }
 
 inline auto Members(const forces::TranslationalSpringDamperParameters& parameters) {

@@ -9,12 +9,9 @@
       "active_torque_couples": [], "tyre_road_contacts": [],
       "revolute_joints": [], "ball_rpy_joints": [], "weld_joints": [],
       "constraints": [],
-      "translational_spring_dampers": [], "roll_spring_damper_couples": [],
-      "point_to_point_series_spring_bilinear_dampers": [], "series_spring_viscous_dampers": [],
-      "saturated_piecewise_linear_dampers": [], "reference_frame_linear_bushings": [],
-      "point_to_point_linear_spring_dampers": [],
-      "point_to_point_hysteretic_springs": [
+      "force_elements": [
         {
+          "kind": "point_to_point_hysteretic_spring",
           "name": "coupler_12",
           "reference_frame_name": "car_1/rear_coupler_mount",
           "opposite_frame_name": "car_2/front_coupler_mount",
@@ -24,6 +21,7 @@
           "hysteresis_transition_speed_meters_per_second": 0.001
         },
         {
+          "kind": "point_to_point_hysteretic_spring",
           "name": "coupler_23",
           "reference_frame_name": "car_2/rear_coupler_mount",
           "opposite_frame_name": "car_3/front_coupler_mount",

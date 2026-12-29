@@ -2088,8 +2088,8 @@ def verify_instance_preview(service, root, templates, projects):
     assert [first, last] == [manifest["model"]["subsystems"][i] for i in (0, 2)]
     assert set(middle) == {"name", "model"} and middle["name"] == "car_2"
     assert "mount.front" in {f["name"] for f in middle["model"]["vehicle_definition"]["fixed_frames"]}
-    couplers = changed["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"]
-    assert couplers[0]["opposite_frame_name"] == "car_2/mount.front" and changed["run"] is None
+    coupler = changed["model"]["vehicle_definition"]["force_elements"][0]
+    assert coupler["opposite_frame_name"] == "car_2/mount.front" and changed["run"] is None
     service.accepted("undo")
     service.accepted("save_vehicle_project")
     assert json.loads(source.read_text()) == manifest
@@ -2258,9 +2258,9 @@ def verify_rebuild_after_removing_root_bodies(service, templates, library, proje
             service.accepted("set_property", subject=subject, property=POSITION,
                              value=[placement["position_meters"]["x"], *position[1:]])
 
-    for coupler in train["vehicle_definition"]["point_to_point_hysteretic_springs"]:
-        service.accepted("add_element", kind="point_to_point_hysteretic_spring", name=coupler["name"],
-                         properties={key: value for key, value in coupler.items() if key != "name"})
+    for force in train["vehicle_definition"]["force_elements"]:
+        service.accepted("add_element", kind=force["kind"], name=force["name"],
+                         properties={k: v for k, v in force.items() if k not in ("kind", "name")})
 
     expected_sections = {f"contact_carriers:{instance['name']}" for instance in train["subsystems"]}
     rebuilt_tree = tree_keys()
@@ -2716,9 +2716,8 @@ def main():
     # The vehicle file states each curve point under its record members' own
     # names, which are the row fields.
     vehicle_file = json.loads(Path(gz18["vehicle_definition_path"]).read_text())
-    assert curve and curve == next(damper["curve"] for damper in
-                                   vehicle_file["saturated_piecewise_linear_dampers"]
-                                   if damper["name"] == yaw_damper["name"])
+    assert curve and curve == next(row["curve"] for row in vehicle_file["force_elements"]
+                                   if row["name"] == yaw_damper["name"])
     assert all(set(row) == set(row_fields) for row in curve)
     steeper = [{field: row[field] * 2.0 for field in row_fields} for row in curve]
     service.accepted("set_property", subject={"element": yaw_damper}, property="curve",

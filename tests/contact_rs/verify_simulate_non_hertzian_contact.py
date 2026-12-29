@@ -230,7 +230,7 @@ def main():
         ends = {frame["name"]: frame["position_in_body_frame_meters"] for frame in linkage["fixed_frames"]}
         ends["rocker_end"]["x"] = ends["crank_end"]["x"]
         ends["coupler_end"]["x"] = ends["rocker_pivot"]["x"]
-        linkage["point_to_point_linear_spring_dampers"] = []
+        linkage["force_elements"] = []
         for joint in bars["initial_state"]["revolute_joints"]:
             sign = -1 if joint["joint_name"] == "coupler_bearing" else 1
             joint.update(position_radians=sign * 0.04, angular_rate_radians_per_second=-sign * 12)

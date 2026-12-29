@@ -139,36 +139,34 @@ constexpr std::string_view kRecord = R"json({
       "child_frame_name": "front_carbody_interface_body"
     }
   ],
-  "translational_spring_dampers": [
+  "force_elements": [
     {
+      "kind": "translational_spring_damper",
       "name": "front_left_air_spring",
       "reference_frame_name": "front_bogie_leading_left_axlebox_pivot",
       "opposite_frame_name": "carbody",
       "stiffness_newtons_per_meter": {"x": 185000.0, "y": 190000.0, "z": 230000.0},
       "damping_newton_seconds_per_meter": {"x": 0.0, "y": 0.0, "z": 20000.0}
-    }
-  ],
-  "roll_spring_damper_couples": [
+    },
     {
+      "kind": "roll_spring_damper_couple",
       "name": "front_anti_roll_bar",
       "reference_frame_name": "front_bogie_leading_left_axlebox_pivot",
       "opposite_frame_name": "carbody",
       "stiffness_newton_meters_per_radian": 1500000.0,
       "damping_newton_meter_seconds_per_radian": 250.0
-    }
-  ],
-  "series_spring_viscous_dampers": [
+    },
     {
+      "kind": "series_spring_viscous_damper",
       "name": "front_lateral_damper",
       "reference_frame_name": "front_bogie_leading_left_axlebox_pivot",
       "opposite_frame_name": "carbody",
       "axis": "lateral",
       "series_stiffness_newtons_per_meter": 1000000000.0,
       "series_damping_newton_seconds_per_meter": 60000.0
-    }
-  ],
-  "point_to_point_series_spring_bilinear_dampers": [
+    },
     {
+      "kind": "point_to_point_series_spring_bilinear_damper",
       "name": "point_to_point_damper",
       "reference_frame_name": "longibar_child_frame",
       "opposite_frame_name": "carbody",
@@ -176,10 +174,9 @@ constexpr std::string_view kRecord = R"json({
       "damping_below_knee_newton_seconds_per_meter": 776988.0,
       "knee_force_newtons": 10000.0,
       "damping_above_knee_newton_seconds_per_meter": 50000.0
-    }
-  ],
-  "saturated_piecewise_linear_dampers": [
+    },
     {
+      "kind": "saturated_piecewise_linear_damper",
       "name": "front_left_yaw_damper",
       "reference_frame_name": "front_bogie_leading_left_axlebox_pivot",
       "opposite_frame_name": "carbody",
@@ -189,10 +186,9 @@ constexpr std::string_view kRecord = R"json({
         {"relative_velocity_meters_per_second": 0.02, "force_newtons": 12000.0},
         {"relative_velocity_meters_per_second": 0.04, "force_newtons": 12000.0}
       ]
-    }
-  ],
-  "reference_frame_linear_bushings": [
+    },
     {
+      "kind": "reference_frame_linear_bushing",
       "name": "longibar_bushing",
       "reference_frame_name": "longibar_child_frame",
       "opposite_frame_name": "carbody",
@@ -202,20 +198,24 @@ constexpr std::string_view kRecord = R"json({
         {"x": 7.0, "y": 8.0, "z": 9.0},
       "translational_damping_newton_seconds_per_meter":
         {"x": 10.0, "y": 11.0, "z": 12.0}
+    },
+    {
+      "kind": "point_to_point_linear_spring_damper",
+      "name":"linear_link", "reference_frame_name":"longibar_child_frame",
+      "opposite_frame_name":"carbody", "nominal_length_meters":0.8,
+      "stiffness_newtons_per_meter":8000000, "damping_newton_seconds_per_meter":130000
+    },
+    {
+      "kind": "point_to_point_hysteretic_spring",
+      "name":"hysteretic_link", "reference_frame_name":"longibar_child_frame",
+      "opposite_frame_name":"carbody", "nominal_length_meters":0.9,
+      "stiffness_newtons_per_meter":9000000, "hysteresis_ratio":0.25,
+      "hysteresis_transition_speed_meters_per_second":0.001
     }
   ],
-  "active_torque_couples": [],
-  "tyre_road_contacts": [],
   "constraints": [],
-  "point_to_point_linear_spring_dampers": [{
-    "name":"linear_link", "reference_frame_name":"longibar_child_frame",
-    "opposite_frame_name":"carbody", "nominal_length_meters":0.8,
-    "stiffness_newtons_per_meter":8000000, "damping_newton_seconds_per_meter":130000}],
-  "point_to_point_hysteretic_springs": [{
-    "name":"hysteretic_link", "reference_frame_name":"longibar_child_frame",
-    "opposite_frame_name":"carbody", "nominal_length_meters":0.9,
-    "stiffness_newtons_per_meter":9000000, "hysteresis_ratio":0.25,
-    "hysteresis_transition_speed_meters_per_second":0.001}]
+  "active_torque_couples": [],
+  "tyre_road_contacts": []
 })json";
 
 void Require(bool condition, std::string_view description) {
@@ -478,30 +478,30 @@ void CheckRejections(const std::filesystem::path& path) {
         {ReplaceOnce(valid, "\"vehicle_name\": \"assembly_fixture\"", "\"vehicle_name\": \"\""),
          {"$.vehicle_name", "non-empty string"}},
         {ReplaceOnce(valid, "\"name\": \"front_left_air_spring\"", "\"name\": \"\""),
-         {"$.translational_spring_dampers[0].name", "non-empty force-element name"}},
+         {"$.force_elements[0].name", "non-empty force-element name"}},
         {ReplaceOnce(valid, "\"name\": \"front_anti_roll_bar\"",
                      "\"name\": \"front_left_air_spring\""),
-         {"$.roll_spring_damper_couples[0].name", "front_left_air_spring", "first declared at",
-          "$.translational_spring_dampers[0].name"}},
+         {"$.force_elements[1].name", "front_left_air_spring", "first declared at",
+          "$.force_elements[0].name"}},
         {ReplaceOnce(valid, "\"name\": \"point_to_point_damper\"",
                      "\"name\": \"front_lateral_damper\""),
-         {"$.point_to_point_series_spring_bilinear_dampers[0].name", "first declared at",
-          "$.series_spring_viscous_dampers[0].name"}},
+         {"$.force_elements[3].name", "first declared at",
+          "$.force_elements[2].name"}},
         {ReplaceOnce(valid,
                      "\"name\": \"point_to_point_damper\",\n"
                      "      \"reference_frame_name\": \"longibar_child_frame\"",
                      "\"name\": \"point_to_point_damper\",\n"
                      "      \"reference_frame_name\": \"no_such_point_to_point_frame\""),
-         {"$.point_to_point_series_spring_bilinear_dampers[0].reference_frame_name",
+         {"$.force_elements[3].reference_frame_name",
           "no_such_point_to_point_frame"}},
-        {ReplaceOnce(valid, "\"point_to_point_series_spring_bilinear_dampers\": [",
-                     "\"point_to_point_dampers\": ["),
-         {"$.point_to_point_dampers", "unknown key"}},
+        {ReplaceOnce(valid, "\"kind\": \"point_to_point_series_spring_bilinear_damper\"",
+                     "\"kind\": \"point_to_point_damper\""),
+         {"$.force_elements[3].kind", "point_to_point_damper"}},
         {ReplaceOnce(
              valid,
              "\"name\":\"hysteretic_link\", \"reference_frame_name\":\"longibar_child_frame\"",
              "\"name\":\"hysteretic_link\", \"reference_frame_name\":\"missing_mount\""),
-         {"$.point_to_point_hysteretic_springs[0].reference_frame_name", "missing_mount"}},
+         {"$.force_elements[7].reference_frame_name", "missing_mount"}},
         // A massless body is a legitimate frame carrier to the multibody layer,
         // but a record states inertia about the centre of mass, and dividing it
         // by zero would surface as a complaint about the unit inertia rather
@@ -536,10 +536,10 @@ void CheckRejections(const std::filesystem::path& path) {
                      "\"reference_frame_name\": \"no_such_frame\",\n      "
                      "\"opposite_frame_name\": \"carbody\",\n      "
                      "\"stiffness_newtons_per_meter\""),
-         {"$.translational_spring_dampers[0].reference_frame_name", "no_such_frame"}},
+         {"$.force_elements[0].reference_frame_name", "no_such_frame"}},
         {ReplaceOnce(valid, "\"force_newtons\": 12000.0}\n      ]",
                      "\"force_newtons\": 12000.0, \"slope\": 1.0}\n      ]"),
-         {"$.saturated_piecewise_linear_dampers[0].curve[2].slope", "unknown key"}},
+         {"$.force_elements[4].curve[2].slope", "unknown key"}},
         {ReplaceOnce(valid,
                      "\"name\": \"longibar_bushing\",\n"
                      "      \"reference_frame_name\": \"longibar_child_frame\",\n"
@@ -547,7 +547,7 @@ void CheckRejections(const std::filesystem::path& path) {
                      "\"name\": \"longibar_bushing\",\n"
                      "      \"reference_frame_name\": \"longibar_child_frame\",\n"
                      "      \"opposite_frame_name\": \"no_such_bushing_frame\""),
-         {"$.reference_frame_linear_bushings[0].opposite_frame_name", "no_such_bushing_frame"}},
+         {"$.force_elements[5].opposite_frame_name", "no_such_bushing_frame"}},
         {ReplaceOnce(valid,
                      "{\"x\": 1.0, \"y\": 0.0, \"z\": 0.0},\n"
                      "          {\"x\": 0.0, \"y\": 0.0, \"z\": 1.0}",
@@ -705,10 +705,10 @@ void CheckMechanicalRecordRoundtrip() {
     RequireRefusalAt([&] { (void)DecodeVehicleDefinitionFromJson(missing_key, std::string(path)); },
                      "$.vehicle_definition.rigid_bodies[0].mass_kilograms");
     auto wrong_type = encoded_fixture;
-    wrong_type["point_to_point_linear_spring_dampers"][0]["nominal_length_meters"] = "unfinished";
+    wrong_type["force_elements"][6]["nominal_length_meters"] = "unfinished";
     RequireRefusalAt(
         [&] { (void)DecodeVehicleDefinitionFromJson(wrong_type, std::string(path)); },
-        "$.vehicle_definition.point_to_point_linear_spring_dampers[0].nominal_length_meters");
+        "$.vehicle_definition.force_elements[6].nominal_length_meters");
     const std::string duplicate = "{\"vehicle_definition\":" +
                                   ReplaceOnce(std::string(kRecord), "\"name\": \"carbody\",",
                                               "\"name\": \"carbody\", \"name\": \"other\",") +

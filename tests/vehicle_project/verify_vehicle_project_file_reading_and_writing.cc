@@ -338,16 +338,19 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
     vehicle.rigid_bodies.push_back({.name = "body_of_zero_mass"});
     configuration::VehicleSeriesSpringViscousDamperDefinition damper_without_axis;
     damper_without_axis.name = "damper_without_axis";
+    damper_without_axis.force_element_order = NextForceElementOrder(vehicle);
     vehicle.force_elements.series_spring_viscous_dampers.push_back(damper_without_axis);
     configuration::VehicleSaturatedPiecewiseLinearDamperDefinition damper_with_empty_curve;
     damper_with_empty_curve.name = "damper_with_empty_curve";
     damper_with_empty_curve.axis = "lateral";
+    damper_with_empty_curve.force_element_order = NextForceElementOrder(vehicle);
     vehicle.force_elements.saturated_piecewise_linear_dampers.push_back(damper_with_empty_curve);
     vehicle.force_elements.point_to_point_linear_spring_dampers.push_back(
         {.name = "spring_of_zero_nominal_length",
          .reference_frame_name = vehicle.rigid_bodies.front().name,
          .opposite_frame_name = "body_of_zero_mass",
-         .parameters = {.stiffness_newtons_per_meter = 1.0e5}});
+         .parameters = {.stiffness_newtons_per_meter = 1.0e5},
+         .force_element_order = NextForceElementOrder(vehicle)});
     unfinished_gz18.initial_state.free_bodies.erase(
         unfinished_gz18.initial_state.free_bodies.begin());
     unfinished_gz18.element_groups = NestedGroupsOfEveryKind();
@@ -867,8 +870,9 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                             instance("cube", local("parts/cube-saved.json"), Json::object())});
     root["run"]["track"]["cross_section"] =
         library(data_root / "track_library/cross_sections/standard_gauge.json");
-    auto& links = root["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"];
-    links.push_back({{"name", "coupler"},
+    auto& links = root["model"]["vehicle_definition"]["force_elements"];
+    links.push_back({{"kind", "point_to_point_hysteretic_spring"},
+                     {"name", "coupler"},
                      {"reference_frame_name", "a/rear_coupler_mount"},
                      {"opposite_frame_name", "b/front_coupler_mount"},
                      {"nominal_length_meters", 0.8},
@@ -912,7 +916,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     const auto saved = Json::parse(ReadBytes(destination));
     Require(saved["model"]["subsystems"][0]["definition"] == local("../car.json") &&
                 saved["run"]["wheel_rail_contact"] == root["run"]["wheel_rail_contact"] &&
-                saved["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"] == links,
+                saved["model"]["vehicle_definition"]["force_elements"] == links,
             "Save As lost source references or changed parent-owned force endpoints");
     Require(ResolveSubsystemInitialStates(ReadProjectDocument(destination, data_root).model)
                     .at(2)
@@ -1160,7 +1164,7 @@ void VerifyCouplerPreloads(const std::filesystem::path& data_root,
     const auto train_json = Json::parse(ReadBytes(train_file));
     auto user = train_json;
     user["model"]["initial_state"] = nullptr;
-    user["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"] = Json::array();
+    user["model"]["vehicle_definition"]["force_elements"] = Json::array();
     user["model"]["subsystems"] = Json::array({{{"name", "train"},
                                                 {"definition", {{"file", "train.json"}}},
                                                 {"initial_values", Json::object()}}});

@@ -198,7 +198,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
 
     document = three_car(root)
     model = document["model"]
-    model["vehicle_definition"]["point_to_point_hysteretic_springs"].clear()
+    model["vehicle_definition"]["force_elements"].clear()
     model["initial_state"]["point_to_point_hysteretic_springs"].clear()
     train = model["subsystems"][0]
     def instance(name, file):

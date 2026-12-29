@@ -38,7 +38,9 @@ async function addCoupler(page: Page, coupler: Record<string, number | string>, 
   await page.locator(`[data-row="${row}"]`).getByRole('button', { name: 'Create' }).click();
   await page.getByRole('button', { name: /^Point-to-point hysteretic spring/ }).click();
   const form = page.locator('form.creation-form');
-  for (const [name, value] of Object.entries(coupler)) {
+  const { kind, ...fields } = coupler;
+  assert.equal(kind, 'point_to_point_hysteretic_spring');
+  for (const [name, value] of Object.entries(fields)) {
     const property = form.locator(`[data-property="${name}"]`);
     await property.locator('input').fill(String(value));
     if (name === 'reference_frame_name' || name === 'opposite_frame_name')
@@ -84,7 +86,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
       await setStation(page, car.name, target, position_meters.x);
     await page.getByRole('searchbox').fill('');
   }
-  for (const coupler of recipe.vehicle_definition.point_to_point_hysteretic_springs)
+  for (const coupler of recipe.vehicle_definition.force_elements)
     await addCoupler(page, coupler);
   await (await openMessages(page)).getByRole('button', { name: /positive tolerance/ }).click();
   const tolerance = page.locator('[data-property="series_force_absolute_tolerance_newtons"] input:focus');
@@ -107,8 +109,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
       (body: { body_name: string; position_meters: { x: number } }) => [body.body_name, body.position_meters.x]));
     assert.deepEqual(stations, Object.fromEntries(car.initial_values.free_bodies.map((body) => [body.target, body.position_meters.x])));
   }
-  assert.deepEqual(saved.model.vehicle_definition.point_to_point_hysteretic_springs,
-    recipe.vehicle_definition.point_to_point_hysteretic_springs);
+  assert.deepEqual(saved.model.vehicle_definition.force_elements, recipe.vehicle_definition.force_elements);
   assert.ok(saved.run.wheel_rail_contact);
 
   const job = page.getByRole('region', { name: 'Job 任务' });
@@ -176,7 +177,7 @@ test('create and attach objects in the middle car and connect descendant frames 
   await page.locator('.attachment-summary').getByText('6 DOF', { exact: true }).waitFor();
 
   const recipe = await readJson(join(bundledDataRoot, trainFile));
-  const extra = { ...recipe.model.vehicle_definition.point_to_point_hysteretic_springs[0],
+  const extra = { ...recipe.model.vehicle_definition.force_elements[0],
     name: 'instrument_spring', reference_frame_name: 'car_1/rear_coupler_mount',
     opposite_frame_name: 'car_2/instrument_mount' };
   await addCoupler(page, extra, 'force_elements:train');
@@ -200,7 +201,7 @@ test('create and attach objects in the middle car and connect descendant frames 
   await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
 
   const [train] = (await readJson(file)).model.subsystems;
-  assert.deepEqual(train.model.vehicle_definition.point_to_point_hysteretic_springs.at(-1), extra);
+  assert.deepEqual(train.model.vehicle_definition.force_elements.at(-1), extra);
   for (const car of train.model.subsystems) {
     const middle = car.name === 'car_2';
     const mechanics = car.model.vehicle_definition;

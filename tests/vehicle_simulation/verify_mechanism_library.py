@@ -231,7 +231,7 @@ def check_spring_four_bar(project, samples, reactions, _output):
     crank, coupler, rocker, ground = (
         along[name] for name in ("crank_end", "coupler_end", "rocker_end", "rocker_pivot"))
     masses, inertias, centers = rod_bodies(mechanics, ["crank", "coupler", "rocker"])
-    spring, = mechanics["point_to_point_linear_spring_dampers"]
+    spring, = mechanics["force_elements"]
     assert (spring["reference_frame_name"], spring["opposite_frame_name"]) == ("world", "rocker_end")
     gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
 
@@ -334,7 +334,7 @@ def check_pantograph(project, samples, reactions, _output):
     seat = marker("raising_spring_seat")[0]
     names = ["lower_arm", "upper_arm", "thrust_rod", "head", "balance_rod"]
     masses, inertias, centers = rod_bodies(mechanics, names)
-    spring, = mechanics["point_to_point_linear_spring_dampers"]
+    spring, = mechanics["force_elements"]
     assert (spring["reference_frame_name"], spring["opposite_frame_name"]) == (
         "raising_spring_anchor", "raising_spring_seat")
     gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]

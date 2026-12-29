@@ -99,14 +99,10 @@
           }
         }
       ],
-      "mechanical_definition_identifier": "spring_four_bar",
-      "mechanical_track_station_layout": {
-        "wheel_pair_station_reference_body_names": []
-      },
-      "point_to_point_hysteretic_springs": [],
-      "point_to_point_linear_spring_dampers": [
+      "force_elements": [
         {
           "damping_newton_seconds_per_meter": 12.0,
+          "kind": "point_to_point_linear_spring_damper",
           "name": "diagonal_spring",
           "nominal_length_meters": 1.0,
           "opposite_frame_name": "rocker_end",
@@ -114,9 +110,11 @@
           "stiffness_newtons_per_meter": 300.0
         }
       ],
-      "point_to_point_series_spring_bilinear_dampers": [],
+      "mechanical_definition_identifier": "spring_four_bar",
+      "mechanical_track_station_layout": {
+        "wheel_pair_station_reference_body_names": []
+      },
       "prismatic_joints": [],
-      "reference_frame_linear_bushings": [],
       "revolute_joints": [
         {
           "axis_in_parent_frame": {
@@ -214,10 +212,6 @@
           "name": "rocker"
         }
       ],
-      "roll_spring_damper_couples": [],
-      "saturated_piecewise_linear_dampers": [],
-      "series_spring_viscous_dampers": [],
-      "translational_spring_dampers": [],
       "tyre_road_contacts": [],
       "vehicle_name": "spring_four_bar",
       "weld_joints": []

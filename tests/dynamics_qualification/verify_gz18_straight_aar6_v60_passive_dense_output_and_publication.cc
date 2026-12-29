@@ -193,14 +193,13 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
     auto config = single;
     auto consist = nlohmann::json::parse(
         ReadWholeFile(config.orvd_data_root / "vehicle_library/gz18/consists/three_car.json"));
-    auto& mechanics = consist.at("model").at("vehicle_definition");
-    auto linear = mechanics.at("point_to_point_hysteretic_springs").at(0);
-    mechanics.at("point_to_point_hysteretic_springs").erase(0);
-    consist.at("model").at("initial_state").at("point_to_point_hysteretic_springs").erase(0);
-    linear.erase("hysteresis_ratio");
-    linear.erase("hysteresis_transition_speed_meters_per_second");
-    linear["damping_newton_seconds_per_meter"] = 130000.0;
-    mechanics.at("point_to_point_linear_spring_dampers").push_back(linear);
+    auto& model = consist.at("model");
+    auto& link = model.at("vehicle_definition").at("force_elements").at(0);
+    link["kind"] = "point_to_point_linear_spring_damper";
+    link.erase("hysteresis_ratio");
+    link.erase("hysteresis_transition_speed_meters_per_second");
+    link["damping_newton_seconds_per_meter"] = 130000.0;
+    model.at("initial_state").at("point_to_point_hysteretic_springs").erase(0);
     for (auto& instance : consist.at("model").at("subsystems"))
         instance.at("definition") = {{"data_file", "vehicle_library/gz18/subsystem.json"}};
     const auto write_input = [&](const char* name, const nlohmann::json& value) {

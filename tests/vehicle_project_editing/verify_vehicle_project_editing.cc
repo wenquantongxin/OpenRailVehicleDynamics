@@ -347,8 +347,11 @@ struct ExpectedElementKind {
 template <typename Record>
 std::size_t MemberCount(const Record& record) {
     constexpr auto count = std::tuple_size_v<decltype(Members(record))>;
-    if constexpr (requires { record.parameters; })
-        return count - 1 + MemberCount(record.parameters);
+    if constexpr (requires { record.parameters; }) {
+        // The file order is not an editable property.
+        constexpr std::size_t order_fields = requires { record.force_element_order; } ? 1 : 0;
+        return count - 1 - order_fields + MemberCount(record.parameters);
+    }
     return count;
 }
 
@@ -1414,7 +1417,7 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
     spring.opposite_frame_name = "undeclared_frame";
     require_refused_before_assembly(
         missing_frame,
-        "$.model.vehicle_definition.translational_spring_dampers[0].opposite_frame_name "
+        "$.model.vehicle_definition.force_elements[0].opposite_frame_name "
         "names 'undeclared_frame', which this description never declares",
         ElementReference{ElementKind::kTranslationalSpringDamper, spring.name},
         "opposite_frame_name");

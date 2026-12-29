@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include <Eigen/Core>
@@ -160,6 +160,7 @@ struct ForceElementDefinition {
     std::string reference_frame_name;
     std::string opposite_frame_name;
     Parameters parameters{};
+    std::size_t force_element_order{};
 };
 
 template <class Parameters>
@@ -170,6 +171,7 @@ struct SingleAxisForceElementDefinition {
     // "longitudinal", "lateral" or "vertical", in the reference frame.
     std::string axis;
     Parameters parameters{};
+    std::size_t force_element_order{};
 };
 
 using VehicleTranslationalSpringDamperDefinition =
@@ -275,35 +277,62 @@ struct VehicleDefinition {
     }
 };
 
-// Keep the file order across kinds, including after an edit leaves gaps in the numbering.
+namespace internal {
+
+inline constexpr auto kConstraintDeclarations = [](const VehicleDefinition& vehicle, auto take) {
+    for (const auto& pair : vehicle.frame_pair_constraints) take(pair, pair.constraint_order);
+    for (const auto& link : vehicle.distance_constraints) take(link, link.constraint_order);
+    for (const auto& coupling : vehicle.coordinate_couplings)
+        take(coupling, coupling.constraint_order);
+};
+
+inline constexpr auto kForceElementDeclarations = [](const VehicleDefinition& vehicle, auto take) {
+    const auto collect = [&](const auto& elements) {
+        for (const auto& element : elements) take(element, element.force_element_order);
+    };
+    forces::VisitForceElementFamilies(collect, vehicle.force_elements);
+};
+
+// Keep file order across kinds, including after an edit leaves gaps in the numbering.
+void VisitInFileOrder(const VehicleDefinition& vehicle, auto declarations, auto& visit) {
+    struct Row {
+        std::size_t order;
+        std::function<void()> visit_record;
+    };
+    std::vector<Row> rows;
+    declarations(vehicle, [&](const auto& record, std::size_t order) {
+        rows.push_back({order, [&visit, &record] { visit(record); }});
+    });
+    std::ranges::stable_sort(rows, {}, &Row::order);
+    for (const auto& row : rows) row.visit_record();
+}
+
+std::size_t NextDeclarationOrder(const VehicleDefinition& vehicle, auto declarations) {
+    std::size_t next{};
+    declarations(vehicle, [&](const auto&, std::size_t order) {
+        next = std::max(next, order + 1);
+    });
+    return next;
+}
+
+}  // namespace internal
+
 template <typename Visitor>
 void VisitConstraintsInOrder(const VehicleDefinition& vehicle, Visitor&& visit) {
-    using Record = std::variant<const VehicleFramePairConstraintDefinition*,
-                                const VehicleDistanceConstraintDefinition*,
-                                const VehicleCoordinateCouplingDefinition*>;
-    std::vector<Record> records;
-    records.reserve(vehicle.frame_pair_constraints.size() + vehicle.distance_constraints.size() +
-                    vehicle.coordinate_couplings.size());
-    for (const auto& pair : vehicle.frame_pair_constraints) records.emplace_back(&pair);
-    for (const auto& link : vehicle.distance_constraints) records.emplace_back(&link);
-    for (const auto& coupling : vehicle.coordinate_couplings) records.emplace_back(&coupling);
-    std::stable_sort(records.begin(), records.end(), [](const Record& left, const Record& right) {
-        const auto order = [](const auto* record) { return record->constraint_order; };
-        return std::visit(order, left) < std::visit(order, right);
-    });
-    for (const auto& record : records)
-        std::visit([&](const auto* entry) { visit(*entry); }, record);
+    internal::VisitInFileOrder(vehicle, internal::kConstraintDeclarations, visit);
 }
 
 [[nodiscard]] inline std::size_t NextConstraintOrder(const VehicleDefinition& vehicle) {
-    std::size_t next{};
-    for (const auto& pair : vehicle.frame_pair_constraints)
-        next = std::max(next, pair.constraint_order + 1);
-    for (const auto& link : vehicle.distance_constraints)
-        next = std::max(next, link.constraint_order + 1);
-    for (const auto& coupling : vehicle.coordinate_couplings)
-        next = std::max(next, coupling.constraint_order + 1);
-    return next;
+    return internal::NextDeclarationOrder(vehicle, internal::kConstraintDeclarations);
+}
+
+template <typename Visitor>
+void VisitForceElementsInOrder(const VehicleDefinition& vehicle, Visitor&& visit) {
+    internal::VisitInFileOrder(vehicle, internal::kForceElementDeclarations, visit);
+}
+
+[[nodiscard]] inline std::size_t NextForceElementOrder(const VehicleDefinition& vehicle) {
+    return internal::NextDeclarationOrder(vehicle, internal::kForceElementDeclarations);
 }
 
 enum class FrameUse {

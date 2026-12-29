@@ -89,6 +89,9 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
             if constexpr (requires { record.constraint_order; }) {
                 record.constraint_order = NextConstraintOrder(project.vehicle_definition);
             }
+            if constexpr (requires { record.force_element_order; }) {
+                record.force_element_order = NextForceElementOrder(project.vehicle_definition);
+            }
             auto& created = Kind::Records(project)->emplace_back(std::move(record));
             const auto assign_given =
                 [&](const auto& table) -> std::expected<void, SubjectEditRefusal> {

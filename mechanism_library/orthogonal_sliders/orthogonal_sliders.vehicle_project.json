@@ -41,13 +41,11 @@
         }
       ],
       "fixed_frames": [],
+      "force_elements": [],
       "mechanical_definition_identifier": "orthogonal_sliders",
       "mechanical_track_station_layout": {
         "wheel_pair_station_reference_body_names": []
       },
-      "point_to_point_hysteretic_springs": [],
-      "point_to_point_linear_spring_dampers": [],
-      "point_to_point_series_spring_bilinear_dampers": [],
       "prismatic_joints": [
         {
           "axis_in_parent_frame": {
@@ -72,7 +70,6 @@
           "parent_frame_name": "world"
         }
       ],
-      "reference_frame_linear_bushings": [],
       "revolute_joints": [],
       "rigid_bodies": [
         {
@@ -116,10 +113,6 @@
           "name": "vertical_slider"
         }
       ],
-      "roll_spring_damper_couples": [],
-      "saturated_piecewise_linear_dampers": [],
-      "series_spring_viscous_dampers": [],
-      "translational_spring_dampers": [],
       "tyre_road_contacts": [],
       "vehicle_name": "orthogonal_sliders",
       "weld_joints": []

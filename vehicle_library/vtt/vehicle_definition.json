@@ -712,13 +712,204 @@
       }
     }
   ],
+  "force_elements": [
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car1_fl_suspension",
+      "opposite_frame_name": "car1_fl_carrier",
+      "reference_frame_name": "car1_fl_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car1_fr_suspension",
+      "opposite_frame_name": "car1_fr_carrier",
+      "reference_frame_name": "car1_fr_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car1_rl_suspension",
+      "opposite_frame_name": "car1_rl_carrier",
+      "reference_frame_name": "car1_rl_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car1_rr_suspension",
+      "opposite_frame_name": "car1_rr_carrier",
+      "reference_frame_name": "car1_rr_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car2_fl_suspension",
+      "opposite_frame_name": "car2_fl_carrier",
+      "reference_frame_name": "car2_fl_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car2_fr_suspension",
+      "opposite_frame_name": "car2_fr_carrier",
+      "reference_frame_name": "car2_fr_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car2_rl_suspension",
+      "opposite_frame_name": "car2_rl_carrier",
+      "reference_frame_name": "car2_rl_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car2_rr_suspension",
+      "opposite_frame_name": "car2_rr_carrier",
+      "reference_frame_name": "car2_rr_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car3_fl_suspension",
+      "opposite_frame_name": "car3_fl_carrier",
+      "reference_frame_name": "car3_fl_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car3_fr_suspension",
+      "opposite_frame_name": "car3_fr_carrier",
+      "reference_frame_name": "car3_fr_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car3_rl_suspension",
+      "opposite_frame_name": "car3_rl_carrier",
+      "reference_frame_name": "car3_rl_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    },
+    {
+      "damping_newton_seconds_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 40000.0
+      },
+      "kind": "translational_spring_damper",
+      "name": "car3_rr_suspension",
+      "opposite_frame_name": "car3_rr_carrier",
+      "reference_frame_name": "car3_rr_suspension_mount",
+      "stiffness_newtons_per_meter": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 700000.0
+      }
+    }
+  ],
   "mechanical_definition_identifier": "vtt",
   "mechanical_track_station_layout": {
     "wheel_pair_station_reference_body_names": []
   },
-  "point_to_point_hysteretic_springs": [],
-  "point_to_point_linear_spring_dampers": [],
-  "point_to_point_series_spring_bilinear_dampers": [],
   "prismatic_joints": [
     {
       "axis_in_parent_frame": {
@@ -853,7 +1044,6 @@
       "parent_frame_name": "car3_rr_steer"
     }
   ],
-  "reference_frame_linear_bushings": [],
   "revolute_joints": [
     {
       "axis_in_parent_frame": {
@@ -1528,191 +1718,6 @@
       "mass_kilograms": 75.0,
       "moves_freely_in_world": false,
       "name": "car3_rr_wheel"
-    }
-  ],
-  "roll_spring_damper_couples": [],
-  "saturated_piecewise_linear_dampers": [],
-  "series_spring_viscous_dampers": [],
-  "translational_spring_dampers": [
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car1_fl_suspension",
-      "opposite_frame_name": "car1_fl_carrier",
-      "reference_frame_name": "car1_fl_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car1_fr_suspension",
-      "opposite_frame_name": "car1_fr_carrier",
-      "reference_frame_name": "car1_fr_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car1_rl_suspension",
-      "opposite_frame_name": "car1_rl_carrier",
-      "reference_frame_name": "car1_rl_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car1_rr_suspension",
-      "opposite_frame_name": "car1_rr_carrier",
-      "reference_frame_name": "car1_rr_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car2_fl_suspension",
-      "opposite_frame_name": "car2_fl_carrier",
-      "reference_frame_name": "car2_fl_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car2_fr_suspension",
-      "opposite_frame_name": "car2_fr_carrier",
-      "reference_frame_name": "car2_fr_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car2_rl_suspension",
-      "opposite_frame_name": "car2_rl_carrier",
-      "reference_frame_name": "car2_rl_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car2_rr_suspension",
-      "opposite_frame_name": "car2_rr_carrier",
-      "reference_frame_name": "car2_rr_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car3_fl_suspension",
-      "opposite_frame_name": "car3_fl_carrier",
-      "reference_frame_name": "car3_fl_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car3_fr_suspension",
-      "opposite_frame_name": "car3_fr_carrier",
-      "reference_frame_name": "car3_fr_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car3_rl_suspension",
-      "opposite_frame_name": "car3_rl_carrier",
-      "reference_frame_name": "car3_rl_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
-    },
-    {
-      "damping_newton_seconds_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 40000.0
-      },
-      "name": "car3_rr_suspension",
-      "opposite_frame_name": "car3_rr_carrier",
-      "reference_frame_name": "car3_rr_suspension_mount",
-      "stiffness_newtons_per_meter": {
-        "x": 0.0,
-        "y": 0.0,
-        "z": 700000.0
-      }
     }
   ],
   "tyre_road_contacts": [

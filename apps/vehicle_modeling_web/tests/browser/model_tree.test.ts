@@ -229,8 +229,9 @@ test('a spring stays in its car while picking, browsing and closing the properti
   await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
   const stored = [];
   for (const car of (await readJson(file)).model.subsystems) {
-    for (const force of car.model.vehicle_definition.point_to_point_linear_spring_dampers) {
-      if (force.name === spring) stored.push([car.name, force.reference_frame_name, force.opposite_frame_name]);
+    for (const force of car.model.vehicle_definition.force_elements) {
+      if (force.name === spring)
+        stored.push([car.name, force.reference_frame_name, force.opposite_frame_name]);
     }
   }
   assert.deepEqual(stored, [['car_2', ends.reference_frame_name, ends.opposite_frame_name]]);

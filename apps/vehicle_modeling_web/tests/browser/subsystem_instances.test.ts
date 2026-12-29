@@ -66,7 +66,7 @@ test('rename a nested mount and instance, follow their links, and undo a connect
   await treeFilter.fill('');
   await save(page);
   const model = async () => (await readJson(file)).model.subsystems[0].model;
-  const couplers = (await model()).vehicle_definition.point_to_point_hysteretic_springs;
+  const couplers = (await model()).vehicle_definition.force_elements;
   assert.equal(couplers[0].opposite_frame_name, 'middle/mount.front');
   assert.equal(couplers[1].reference_frame_name, 'middle/rear_coupler_mount');
   await pickMiddleBogie(page, 'train/middle');
@@ -92,7 +92,7 @@ test('rename a nested mount and instance, follow their links, and undo a connect
   await save(page);
   const removed = await model();
   assert.deepEqual(removed.subsystems.map((car: { name: string }) => car.name), ['car_1', 'car_3']);
-  assert.deepEqual(removed.vehicle_definition.point_to_point_hysteretic_springs, []);
+  assert.deepEqual(removed.vehicle_definition.force_elements, []);
   await undo.click();
   await selected('train/car_2').waitFor();
   await save(page);
@@ -107,7 +107,7 @@ test('renaming an instance updates its endpoints and picked objects; a missing e
   await name.press('Enter');
   await page.locator('[data-subject="instance/middle"] [aria-current="true"]').waitFor();
   await save(page);
-  const couplers = (await readJson(file)).model.vehicle_definition.point_to_point_hysteretic_springs;
+  const couplers = (await readJson(file)).model.vehicle_definition.force_elements;
   assert.equal(couplers[0].opposite_frame_name, 'middle/front_coupler_mount');
   assert.equal(couplers[1].reference_frame_name, 'middle/rear_coupler_mount');
 
@@ -116,12 +116,12 @@ test('renaming an instance updates its endpoints and picked objects; a missing e
   await page.locator('[data-element="rigid_body:car_2/front_bogie_frame"] [aria-current="true"]').waitFor();
   await page.locator('.selection-name').filter({ hasText: 'car_2/front_bogie_frame' }).waitFor();
   await save(page);
-  const restored = (await readJson(file)).model.vehicle_definition.point_to_point_hysteretic_springs;
+  const restored = (await readJson(file)).model.vehicle_definition.force_elements;
   assert.equal(restored[0].opposite_frame_name, 'car_2/front_coupler_mount');
   assert.equal(restored[1].reference_frame_name, 'car_2/rear_coupler_mount');
 
   const draft = await readJson(file);
-  draft.model.vehicle_definition.point_to_point_hysteretic_springs[0].opposite_frame_name = 'car_2/missing_mount';
+  draft.model.vehicle_definition.force_elements[0].opposite_frame_name = 'car_2/missing_mount';
   await writeFile(file, JSON.stringify(draft));
   await page.getByRole('button', { name: /New \/ Open/ }).click();
   await page.getByRole('button', { name: 'three_car', exact: true }).click();
@@ -145,9 +145,11 @@ test('renaming an instance updates its endpoints and picked objects; a missing e
   assert.equal(await candidates.count(), 1);
   await candidates.click();
   await save(page);
-  const attachments = (await readJson(file)).model.subsystems.map((instance: { model: {
-    vehicle_definition: { translational_spring_dampers: { name: string; reference_frame_name: string }[] } } }) =>
-    instance.model.vehicle_definition.translational_spring_dampers.find((spring) => spring.name === 'front_left_air_spring')!.reference_frame_name);
+  type Force = { name: string; reference_frame_name: string };
+  const attachments = (await readJson(file)).model.subsystems.map(
+    (instance: { model: { vehicle_definition: { force_elements: Force[] } } }) =>
+      instance.model.vehicle_definition.force_elements.find(
+        (spring) => spring.name === 'front_left_air_spring')!.reference_frame_name);
   assert.deepEqual(attachments, ['front_left_air_spring_bogie_side_attachment', attachment, 'front_left_air_spring_bogie_side_attachment']);
 });
 
@@ -176,7 +178,7 @@ test('adding an example instance, removing a connected instance and undoing rest
   await save(page);
   const removed = (await readJson(file)).model;
   assert.deepEqual(removed.subsystems.map((car: { name: string }) => car.name), ['car_1', 'car_3', 'spare']);
-  assert.deepEqual(removed.vehicle_definition.point_to_point_hysteretic_springs, []);
+  assert.deepEqual(removed.vehicle_definition.force_elements, []);
 
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await page.locator('[data-subject="instance/car_2"]').waitFor();

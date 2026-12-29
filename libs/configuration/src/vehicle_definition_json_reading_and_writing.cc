@@ -13,7 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "force_element_arrays.h"
 #include "strict_json.h"
 
 namespace orvd::configuration::internal {
@@ -339,12 +338,15 @@ constexpr std::array<std::string_view, 4> kHeldRotationWords{
     "nothing", "first_x_perpendicular_to_second_y", "z_axes_parallel", "everything"};
 constexpr std::array<std::string_view, 3> kAxisWords{"x", "y", "z"};
 
-// Rows of `constraints` state their kind first; the other keys follow from it.
-void ParseConstraint(const Json& value, const std::string& path, std::size_t order,
-                     VehicleDefinition& vehicle) {
+std::string ReadKind(const Json& value, const std::string& path) {
     RequireObject(value, path);
     if (!value.contains("kind")) throw std::invalid_argument(path + ".kind is required");
-    const auto kind = RequireString(value.at("kind"), path + ".kind");
+    return RequireString(value.at("kind"), path + ".kind");
+}
+
+void ParseConstraint(const Json& value, const std::string& path, std::size_t order,
+                     VehicleDefinition& vehicle) {
+    const auto kind = ReadKind(value, path);
     const auto read_declaration = [&](auto& constraint) {
         constraint.name = RequireString(value.at("name"), path + ".name");
         constraint.constraint_order = order;
@@ -474,6 +476,7 @@ template <class Record>
 Record ParseForceRecord(const Json& value, const std::string& path) {
     Record record;
     std::vector<std::string_view> keys;
+    if constexpr (!std::same_as<Record, CurvePoint>) keys.emplace_back("kind");
     VisitForceFields(record, [&](const char* key, const auto&) { keys.emplace_back(key); });
     RequireExactKeys(value, path, keys);
     VisitForceFields(record, [&]<class Field>(const char* key, Field& field) {
@@ -490,9 +493,27 @@ Record ParseForceRecord(const Json& value, const std::string& path) {
     return record;
 }
 
+void ParseForceElement(const Json& value, const std::string& path, std::size_t order,
+                       VehicleDefinition& vehicle) {
+    const auto kind = ReadKind(value, path);
+    bool found = false;
+    const auto read = [&]<class Record>(std::vector<Record>& elements) {
+        if (kind != forces::kForceFamily<Record>.kind_word) return;
+        auto& element = elements.emplace_back(ParseForceRecord<Record>(value, path));
+        element.force_element_order = order;
+        found = true;
+    };
+    forces::VisitForceElementFamilies(read, vehicle.force_elements);
+    if (!found)
+        throw std::invalid_argument(path + ".kind names an unknown force element kind '" +
+                                    kind + "'");
+}
+
 template <class Record>
 Json EncodeForceRecord(const Record& record) {
     Json result = Json::object();
+    if constexpr (!std::same_as<Record, CurvePoint>)
+        result["kind"] = forces::kForceFamily<Record>.kind_word;
     VisitForceFields(record, [&]<class Field>(const char* key, const Field& field) {
         if constexpr (std::same_as<Field, std::vector<CurvePoint>>) {
             result[key] = EncodeArray(field, EncodeForceRecord<CurvePoint>);
@@ -554,14 +575,12 @@ Json EncodeFe253Parameters(const Fe253Parameters& parameters) {
 VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::string& path,
                                                   const std::filesystem::path& declaring_file) {
     VehicleDefinition vehicle;
-    std::vector<std::string_view> keys{
-        "vehicle_name", "mechanical_definition_identifier", "mechanical_track_station_layout",
-        "rigid_bodies", "fixed_frames", "angle_driven_frames", "revolute_joints", "ball_rpy_joints",
-        "prismatic_joints", "weld_joints", "constraints", "active_torque_couples",
-        "tyre_road_contacts"};
-    VisitForceElementArrays(vehicle.force_elements,
-                            [&](const auto& key, const auto&) { keys.emplace_back(key); });
-    RequireExactKeys(root, path, keys);
+    RequireExactKeys(root, path,
+                     {"vehicle_name", "mechanical_definition_identifier",
+                      "mechanical_track_station_layout", "rigid_bodies", "fixed_frames",
+                      "angle_driven_frames", "revolute_joints", "ball_rpy_joints",
+                      "prismatic_joints", "weld_joints", "constraints", "active_torque_couples",
+                      "tyre_road_contacts", "force_elements"});
 
     vehicle.vehicle_name = RequireString(root.at("vehicle_name"), path + ".vehicle_name");
     vehicle.mechanical_definition_identifier = RequireString(
@@ -582,10 +601,11 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         root, path, "prismatic_joints", ParsePrismaticJoint);
     vehicle.weld_joints =
         ParseArray<VehicleWeldJointDefinition>(root, path, "weld_joints", ParseWeldJoint);
-    VisitForceElementArrays(
-        vehicle.force_elements, [&]<class Record>(const auto& key, std::vector<Record>& records) {
-            records = ParseArray<Record>(root, path, key, ParseForceRecord<Record>);
-        });
+    const auto& elements = root.at("force_elements");
+    RequireArray(elements, path + ".force_elements");
+    for (std::size_t index = 0; index < elements.size(); ++index)
+        ParseForceElement(elements[index], ElementPath(path + ".force_elements", index), index,
+                          vehicle);
 
     vehicle.active_torque_couples = ParseArray<forces::ActiveTorqueCoupleDefinition>(
         root, path, "active_torque_couples", ParseActiveTorqueCouple);
@@ -662,11 +682,11 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 {"parent_frame_name", joint.parent_frame_name},
                 {"child_frame_name", joint.child_frame_name}};
     });
-    VisitForceElementArrays(
-        vehicle.force_elements,
-        [&]<class Record>(const auto& key, const std::vector<Record>& records) {
-            result[key] = EncodeArray(records, EncodeForceRecord<Record>);
-        });
+    Json elements = Json::array();
+    VisitForceElementsInOrder(vehicle, [&](const auto& element) {
+        elements.push_back(EncodeForceRecord(element));
+    });
+    result["force_elements"] = std::move(elements);
     result["active_torque_couples"] = EncodeArray(vehicle.active_torque_couples, [](const auto& couple) -> Json {
         return {{"channel_name", couple.channel_name},
                 {"axis_provider_body_name", couple.axis_provider_body_name},

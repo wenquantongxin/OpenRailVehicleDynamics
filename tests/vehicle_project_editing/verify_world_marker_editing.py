@@ -166,6 +166,27 @@ def verify(service, template, directory):
         error = open_file(invalid)["error"]
         assert "world" in error["message"] and ".name" in error["message"]
 
+    # File positions span families. Removing the middle row must not move the next addition ahead of A2.
+    mixed = deepcopy(saved)
+    mixed["model"]["subsystems"] = []
+    ends = dict(reference_frame_name="world", opposite_frame_name="body")
+    spring_row = dict(kind=suspended["kind"], **ends, nominal_length_meters=1,
+                      stiffness_newtons_per_meter=100, damping_newton_seconds_per_meter=0)
+    roll = dict(**ends, stiffness_newton_meters_per_radian=10, damping_newton_meter_seconds_per_radian=0)
+    middle = element("roll_spring_damper_couple", "B1")
+    rows = [dict(spring_row, name="A1"), {**middle, **roll}, dict(spring_row, name="A2")]
+    mixed["model"]["vehicle_definition"]["force_elements"] = rows
+    assert open_file(mixed)["ok"]
+    service.accepted("save_vehicle_project")
+    assert json.loads(path.read_text())["model"]["vehicle_definition"]["force_elements"] == rows
+    service.accepted("remove_element", element=middle)
+    service.accepted("add_element", kind=middle["kind"], name="B2", properties=roll)
+    service.accepted("save_vehicle_project")
+    written = json.loads(path.read_text())["model"]["vehicle_definition"]["force_elements"]
+    assert [row["name"] for row in written] == ["A1", "A2", "B2"]
+    rows[2]["opposite_frame_name"] = "missing"
+    refusal(mixed, suspended["kind"], "A2", "opposite_frame_name", "force_elements[2].opposite_frame_name")
+
     assert open_file(saved)["ok"]
     service.accepted("add_element", owner=car, kind="fixed_frame", name="mount",
                      properties={"body_name": "body", "position_in_body_frame_meters": [0, 1, 0]})
@@ -177,8 +198,8 @@ def verify(service, template, directory):
                for r in report["refusals"]), report
 
     invalid = deepcopy(saved)
-    invalid["model"]["vehicle_definition"]["point_to_point_linear_spring_dampers"] = [
-        {"name": "spring", "reference_frame_name": "body", "opposite_frame_name": "train/world",
+    invalid["model"]["vehicle_definition"]["force_elements"] = [
+        {**suspended, "reference_frame_name": "body", "opposite_frame_name": "train/world",
          "nominal_length_meters": 1, "stiffness_newtons_per_meter": 100, "damping_newton_seconds_per_meter": 0}]
     refusal(invalid, suspended["kind"], suspended["name"], "opposite_frame_name", "cannot reference 'train/world'")
 
