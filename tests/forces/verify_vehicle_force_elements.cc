@@ -1295,6 +1295,14 @@ void CheckWorldEnds() {
                    hysteretic.length_rate_meters_per_second == -4 &&
                    hysteretic.spring_force_newtons == 57 && hysteretic.force_newtons == 45.6,
                "length, rate and tensile force observations use both frames in either order");
+        if (reference_is_world) {
+            // The support's first axis points along +Y: 4 m/s along it, -4 m/s along the line.
+            const Eigen::Vector2d steady(2 * 4, -(1 + 4 * (4 - 0.5)));
+            Expect(world_plan.series_force_name(0) == "series" &&
+                       world_plan.series_force_name(1) == "bilinear" &&
+                       world_plan.CalcSteadySeriesForces(*context).isApprox(steady),
+                   "steady series forces follow each damper's own law, in state order");
+        }
     }
 
     const ForceElementEnd origin{model.world_frame()};

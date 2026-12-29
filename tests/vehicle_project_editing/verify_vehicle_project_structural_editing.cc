@@ -36,8 +36,8 @@
 // check; every edit the contract refuses is refused by element and property
 // and changes nothing; edits alone give a GZ18 bogie a third axle that passes
 // the check and is drawn with two more wheels; an optional reference is set
-// and cleared; a new damper's empty curve is judged by the check until a curve
-// is set; a project whose contact record does not fit is repaired one edit at
+// and cleared; the check asks a new damper for its direction and its curve until
+// both are set; a project whose contact record does not fit is repaired one edit at
 // a time; new bodies and bodies losing their last shape get a cube; and every axis token is
 // one the check accepts.
 
@@ -252,6 +252,8 @@ void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
         "name", ends, {"new_element", 0.0});
     check(vehicle_project::ElementKindRecords<ElementKind::kTranslationalSpringDamper>{}, "name",
           ends, {"new_element", Eigen::Vector3d::Zero()});
+    check(vehicle_project::ElementKindRecords<ElementKind::kPointToPointHystereticSpring>{},
+          "name", ends, {"new_element", 0.0, false});
     check(vehicle_project::ElementKindRecords<ElementKind::kContactCarrier>{}, "carrier_name",
           {{"body_name", ReferencedElementName{gz18.definition.rigid_bodies.front().name}}},
           {"new_element", 0.0, 0.0});
@@ -901,8 +903,8 @@ void VerifyOptionalReference(const ReferenceVehicle& gz18) {
     RequireCheckPasses(session, "GZ18 with the joint cleared again");
 }
 
-// A new saturated piecewise-linear damper has an empty curve, which the check
-// refuses; with the curve of an existing yaw damper set, the check passes.
+// A new saturated piecewise-linear damper has neither a direction nor a curve. The check
+// refuses both, and passes with those of an existing yaw damper.
 void VerifyCurve(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const configuration::VehicleSaturatedPiecewiseLinearDamperDefinition& beside =
@@ -913,13 +915,15 @@ void VerifyCurve(const ReferenceVehicle& gz18) {
         session.AddElement(
             damper.kind, damper.name,
             {{"reference_frame_name", ReferencedElementName{beside.reference_frame_name}},
-             {"opposite_frame_name", ReferencedElementName{beside.opposite_frame_name}},
-             {"axis", PropertyToken{beside.axis}}}),
+             {"opposite_frame_name", ReferencedElementName{beside.opposite_frame_name}}}),
         "adding a saturated piecewise-linear damper");
     Require(
         Named(session.project().vehicle_definition.saturated_piecewise_linear_dampers, damper.name)
             .curve.empty(),
         "a new saturated piecewise-linear damper does not start with an empty curve");
+    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "states an axis ''", damper);
+    RequireAccepted(session.SetSubjectProperty(damper, "axis", PropertyToken{beside.axis}),
+                    "choosing the new damper's direction");
     const MechanicalCheckReport refused = session.CheckMechanics();
     editing_verification::RequireCheckRefusal(refused, "needs at least two curve points", damper);
     RequireAccepted(session.SetSubjectProperty(damper, "curve", beside.curve),
