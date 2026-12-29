@@ -345,6 +345,12 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
     damper_with_empty_curve.axis = "lateral";
     damper_with_empty_curve.force_element_order = NextForceElementOrder(vehicle);
     vehicle.force_elements.saturated_piecewise_linear_dampers.push_back(damper_with_empty_curve);
+    vehicle.force_elements.point_plane_contacts.push_back(
+        {.name = "ground",
+         .reference_frame_name = "world",
+         .opposite_frame_name = "body_of_zero_mass",
+         .parameters = {1e5, 5000, 0.0001, 1, 0.004},
+         .force_element_order = NextForceElementOrder(vehicle)});
     vehicle.force_elements.point_to_point_linear_spring_dampers.push_back(
         {.name = "spring_of_zero_nominal_length",
          .reference_frame_name = vehicle.rigid_bodies.front().name,

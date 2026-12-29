@@ -142,6 +142,11 @@ inline auto Members(const forces::ReferenceFrameLinearBushingParameters& paramet
     return std::tie(translational_stiffness, translational_damping, rotational_damping);
 }
 
+inline auto Members(const forces::PointPlaneContactParameters& parameters) {
+    const auto& [stiffness, damping, depth, friction, speed] = parameters;
+    return std::tie(stiffness, damping, depth, friction, speed);
+}
+
 inline auto Members(const configuration::VehicleFramePairConstraintDefinition& constraint) {
     const auto& [name, first_frame_name, second_frame_name, origins_held_along, held_rotation,
                  constraint_order, may_be_redundant] = constraint;
@@ -175,12 +180,13 @@ inline auto Members(const configuration::VehicleForceElementDefinitions& element
     const auto& [translational_spring_dampers, roll_spring_damper_couples,
                  series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                  point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
-                 saturated_piecewise_linear_dampers, reference_frame_linear_bushings] =
-        elements;
+                 saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
+                 point_plane_contacts] = elements;
     return std::tie(translational_spring_dampers, roll_spring_damper_couples,
                     series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                     point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
-                    saturated_piecewise_linear_dampers, reference_frame_linear_bushings);
+                    saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
+                    point_plane_contacts);
 }
 
 inline auto Members(const configuration::VehicleDefinition& vehicle) {

@@ -1027,6 +1027,84 @@ void CheckPointToPointHystereticLawAndWrenches() {
     Expect(!rejected(same_body), "hysteretic spring accepts different frames on one body");
 }
 
+void CheckPointPlaneContact() {
+    MultibodyModel model;
+    orvd::multibody_runtime::RigidBodyInertiaParameters inertia;
+    inertia.mass_kilograms = 10.0;
+    inertia.unit_inertia_moments.setConstant(0.1);
+    const auto body = model.AddRigidBody("moving", inertia);
+    model.DeclareFreeBody(body);
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    const ForceElementEnd world{model.world_frame()}, moving{model.body_frame(body)};
+    const orvd::forces::PointPlaneContactParameters parameters{1e5, 5000, 1e-4, 1, 0.004};
+    VehicleForceElementCollection elements;
+    elements.point_plane_contacts.push_back({"ground", world, moving, parameters});
+    const VehicleForcePlan ground(model, std::move(elements));
+    Expect(ground.nominal_force_component_count() == 0 &&
+               ground.series_spring_damper_force_state_count() == 0 &&
+               ground.CalcElasticDeformationJacobian(*context).rows() == 0,
+           "unilateral contact has no preload, internal state or bilateral deformation row");
+
+    Eigen::VectorXd positions(7), velocities(6);
+    const Eigen::VectorXd empty(0);
+    Eigen::VectorXd rates(0);
+    AppliedBodyWrench load;
+    orvd::forces::PointPlaneContactObservation observation;
+    const auto evaluate = [&](const VehicleForcePlan& plan) {
+        model.SetGeneralizedState(context.get(), positions, velocities);
+        plan.CalcAppliedForces(*context, empty, empty, {&load, 1}, rates);
+        plan.CalcPointPlaneContactObservations(*context, {&observation, 1});
+    };
+    const auto check = [&](double depth, double rate, double speed, double normal,
+                           double friction) {
+        positions << 1, 0, 0, 0, 0, 0, depth;
+        velocities << 0, 0, 0, speed, 0, rate;
+        evaluate(ground);
+        const Eigen::Vector3d expected(-friction, 0, -normal);
+        Expect((load.force_newtons - expected).norm() < 1e-10 &&
+                   load.torque_about_point_newton_metres.isZero() &&
+                   (observation.force_on_point_in_world_newtons - expected).norm() < 1e-10,
+               "contact point force opposes penetration and slip");
+        Expect(observation.penetration_meters == depth &&
+                   observation.penetration_rate_meters_per_second == rate &&
+                   observation.slip_speed_meters_per_second == (depth > 0 ? speed : 0) &&
+                   std::abs(observation.normal_force_newtons - normal) < 1e-10 &&
+                   std::abs(observation.tangential_force_newtons - friction) < 1e-10,
+               "contact observations distinguish separation from unloading during rebound");
+    };
+    check(0.001, 0, 0, 100, 0);
+    check(0.001, 0, 0.0039, 100, 97.5);
+    check(0.001, 0, 0.004, 100, 100);
+    check(0.001, 0, 0.0041, 100, 100);
+    check(-1e-5, 0.002, 0.001, 0, 0);
+    check(0, 0.001, 0.001, 0, 0);
+    check(2.5e-5, 0.001, 0.001, 3.75, 0.9375);
+    check(5e-5, 0.001, 0.001, 7.5, 1.875);
+    check(7.5e-5, 0.001, 0.001, 11.25, 2.8125);
+    check(1e-4, 0.001, 0.001, 15, 3.75);
+    check(5e-5, -0.003, 0.001, 0, 0);
+    check(6e-4, -0.014, 0.001, 0, 0);
+
+    VehicleForceElementCollection reversed;
+    reversed.point_plane_contacts.push_back({"platform", moving, world, parameters});
+    const VehicleForcePlan platform(model, std::move(reversed));
+    positions << 1, 0, 0, 0, -0.2, 0, -0.001;
+    velocities << 1, 0, 1, 0, -0.202, 0;
+    evaluate(platform);
+    Expect(std::abs(observation.slip_speed_meters_per_second - 0.003) < 1e-10,
+           "the rotating plane's velocity is taken at the point, not its projection");
+    Expect((load.force_newtons - Eigen::Vector3d(0, 75, 100)).norm() < 1e-10 &&
+               (observation.force_on_point_in_world_newtons + load.force_newtons).norm() < 1e-10,
+           "the moving plane and fixed point receive opposite forces");
+    const Eigen::Vector3d moment(-0.075, -20, 15);
+    Expect((load.torque_about_point_newton_metres - moment).norm() < 1e-10,
+           "the plane carries the moment of the contact force about its origin");
+    const double power = velocities.tail<3>().dot(load.force_newtons) +
+                         velocities.head<3>().dot(load.torque_about_point_newton_metres);
+    Expect(std::abs(power + 0.225) < 1e-10, "sliding dissipates 0.225 W on the rotating plane");
+}
+
 void CheckPointToPointLinearRefusals() {
     const TwoBodyFixture fixture;
     const PointToPointLinearSpringDamper valid{
@@ -1253,6 +1331,8 @@ void CheckWorldEnds() {
             {"damper", reference, opposite, ForceElementAxis::kLateral, {{{0, 0}, {2, 5}}}});
         elements.reference_frame_linear_bushings.push_back(
             {"bushing", reference, opposite, {coefficients, coefficients, coefficients}});
+        elements.point_plane_contacts.push_back(
+            {"contact", reference, opposite, {1e5, 5000, 1e-4, 1, 0.004}});
         return elements;
     };
     // Of the translational spring-damper, then of the hysteretic spring.
@@ -1272,7 +1352,7 @@ void CheckWorldEnds() {
         Eigen::VectorXd world_rates(2), body_rates(2);
         const auto loads = evaluate(world_plan, world_rates);
         const auto both = evaluate(body_plan, body_rates);
-        Expect(loads.size() == 8 && both.size() == 16 && world_rates.isApprox(body_rates),
+        Expect(loads.size() == 9 && both.size() == 18 && world_rates.isApprox(body_rates),
                "each world connection writes one load and retains its internal force derivative");
         for (std::size_t i = 0; i < loads.size(); ++i) {
             const auto& expected = both.at(2 * i + (reference_is_world ? 1 : 0));
@@ -1540,6 +1620,7 @@ int main() {
         CheckPointToPointLinearLawAndWrenches();
         CheckPointToPointLinearRefusals();
         CheckPointToPointHystereticLawAndWrenches();
+        CheckPointPlaneContact();
         CheckElasticDeformationJacobian();
         CheckWorldEnds();
         CheckSameBodyEnds();

@@ -8,13 +8,13 @@
 
 #include "orvd/multibody_model/multibody_model_handles.h"
 
-// Vehicle suspension force elements are named by their constitutive law.
+// Vehicle force elements are named by their constitutive law.
 //
 // Every element connects two named frames, but the constitutive frame and the
 // wrench application points belong to the element family. The translational,
-// fixed-axis series, clipped and bushing families use a reference end and its
-// additional moment. Point-to-point elements act along the line joining
-// their attachment points without an additional couple.
+// fixed-axis series, clipped damper, bushing and point-plane contact families
+// apply an additional moment at the reference end. Point-to-point elements act along
+// the line joining their attachment points without an additional couple.
 
 namespace orvd::forces {
 
@@ -175,6 +175,21 @@ struct ReferenceFrameLinearBushingParameters {
         Eigen::Vector3d::Zero()};
 };
 
+// The reference frame's xy-plane bounds the solid on its +z side.
+// The opposite frame's origin is the material point in contact.
+// During penetration, normal damping increases with depth up to its full
+// value and the total normal force is clipped at zero on rebound.
+// At a given normal force, friction grows linearly with slip speed up to the Coulomb limit.
+struct PointPlaneContactParameters {
+    static constexpr ForceFamily kFamily{"point_plane_contact", "point-plane contact", 0, 0};
+
+    double normal_stiffness_newtons_per_meter{0.0};
+    double normal_damping_newton_seconds_per_meter{0.0};
+    double damping_transition_depth_meters{0.0};
+    double friction_coefficient{0.0};
+    double friction_transition_speed_meters_per_second{0.0};
+};
+
 template <class Parameters>
 struct BoundForceElement {
     std::string name;
@@ -202,6 +217,7 @@ using PointToPointHystereticSpring = BoundForceElement<PointToPointHystereticSpr
 using SaturatedPiecewiseLinearDamper =
     BoundSingleAxisForceElement<SaturatedPiecewiseLinearDamperParameters>;
 using ReferenceFrameLinearBushing = BoundForceElement<ReferenceFrameLinearBushingParameters>;
+using PointPlaneContact = BoundForceElement<PointPlaneContactParameters>;
 
 // The mechanical definition and the bound plan group the same families by force law.
 template <template <class> class Element, template <class> class SingleAxisElement>
@@ -218,6 +234,7 @@ struct ForceElementFamilies {
     std::vector<SingleAxisElement<SaturatedPiecewiseLinearDamperParameters>>
         saturated_piecewise_linear_dampers;
     std::vector<Element<ReferenceFrameLinearBushingParameters>> reference_frame_linear_bushings;
+    std::vector<Element<PointPlaneContactParameters>> point_plane_contacts;
 };
 
 using VehicleForceElementCollection =
@@ -236,6 +253,7 @@ void VisitForceElementFamilies(auto visit, auto&... elements) {
     visit(elements.point_to_point_hysteretic_springs...);
     visit(elements.saturated_piecewise_linear_dampers...);
     visit(elements.reference_frame_linear_bushings...);
+    visit(elements.point_plane_contacts...);
 }
 
 }  // namespace orvd::forces

@@ -152,6 +152,7 @@ class IndexedCurveTable {
             std::span<const ResultColumn> quantities = kContactPatchColumns;
             if (table == kLinearDampersFile) quantities = kLinearDamperColumns;
             if (table == kHystereticSpringsFile) quantities = kHystereticSpringColumns;
+            if (table == kPointPlaneContactsFile) quantities = kPointPlaneContactColumns;
             if (table == kTyreObservationsFile) quantities = kTyreColumns;
             if (table == kJointReactionsFile) quantities = kJointReactionColumns;
             if (table == kJointReactionUniquenessFile) quantities = kJointReactionUniquenessColumns;
@@ -201,7 +202,8 @@ class SimulationResultCurves::Catalogue {
         if (!input) throw std::runtime_error("could not open result metadata in '" + directory.string() + "'");
         input >> metadata;
         for (const auto* file : {kObservationsFile, kContinuousStatesFile, kContactPatchesFile,
-                                 kLinearDampersFile, kHystereticSpringsFile, kTyreObservationsFile,
+                                 kLinearDampersFile, kHystereticSpringsFile,
+                                 kPointPlaneContactsFile, kTyreObservationsFile,
                                  kJointReactionsFile, kJointReactionUniquenessFile,
                                  kCouplingTorquesFile, kCouplingForcesFile}) {
             if (std::filesystem::exists(directory / file)) {

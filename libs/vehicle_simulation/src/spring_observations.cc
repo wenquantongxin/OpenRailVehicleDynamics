@@ -1,5 +1,6 @@
 #include "orvd/vehicle_simulation/spring_observations.h"
 
+#include <array>
 #include <iomanip>
 #include <span>
 
@@ -12,8 +13,9 @@ SpringObservationSamples::SpringObservationSamples(const forces::VehicleForcePla
                                                    std::size_t sample_count)
     : plan_(plan),
       linear_(plan ? sample_count * plan->point_to_point_linear_spring_damper_count() : 0),
-      hysteretic_(plan ? sample_count * plan->point_to_point_hysteretic_spring_count() : 0) {
-    if (!linear_.empty() || !hysteretic_.empty()) times_.resize(sample_count);
+      hysteretic_(plan ? sample_count * plan->point_to_point_hysteretic_spring_count() : 0),
+      contacts_(plan ? sample_count * plan->point_plane_contact_count() : 0) {
+    if (!linear_.empty() || !hysteretic_.empty() || !contacts_.empty()) times_.resize(sample_count);
 }
 
 void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanoseconds, double seconds,
@@ -31,11 +33,16 @@ void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanosecon
         plan_->CalcPointToPointHystereticSpringObservations(
             context, nominal_forces, std::span(hysteretic_).subspan(index * count, count));
     }
+    if (!contacts_.empty()) {
+        const std::size_t count = plan_->point_plane_contact_count();
+        plan_->CalcPointPlaneContactObservations(
+            context, std::span(contacts_).subspan(index * count, count));
+    }
 }
 
 void SpringObservationSamples::WriteTables(const std::filesystem::path& directory) const {
     const auto write = [&](const auto& values, const char* file, std::span<const ResultColumn> columns,
-                           auto name, auto damping_force) {
+                           auto name, auto row) {
         if (values.empty()) return;
         auto output = OpenSimulationResultFile(directory / file);
         output << std::setprecision(17);
@@ -48,20 +55,36 @@ void SpringObservationSamples::WriteTables(const std::filesystem::path& director
             for (std::size_t element = 0; element < count; ++element) {
                 const auto& value = values[sample * count + element];
                 output << sample << '\t' << times_[sample].nanoseconds << '\t' << times_[sample].seconds
-                       << '\t' << (plan_->*name)(static_cast<int>(element))
-                       << '\t' << value.length_meters << '\t' << value.length_rate_meters_per_second
-                       << '\t' << value.spring_force_newtons << '\t' << (value.*damping_force)
-                       << '\t' << value.force_newtons << '\n';
+                       << '\t' << (plan_->*name)(static_cast<int>(element));
+                for (double quantity : row(value)) output << '\t' << quantity;
+                output << '\n';
             }
         }
         output.close();
     };
+    const auto spring_row = [](auto damping_force) {
+        return [damping_force](const auto& value) {
+            return std::array{value.length_meters, value.length_rate_meters_per_second,
+                              value.spring_force_newtons, value.*damping_force,
+                              value.force_newtons};
+        };
+    };
     write(linear_, kLinearDampersFile, kLinearDamperColumns,
           &forces::VehicleForcePlan::point_to_point_linear_spring_damper_name,
-          &forces::PointToPointLinearSpringDamperObservation::damping_force_newtons);
+          spring_row(&forces::PointToPointLinearSpringDamperObservation::damping_force_newtons));
     write(hysteretic_, kHystereticSpringsFile, kHystereticSpringColumns,
           &forces::VehicleForcePlan::point_to_point_hysteretic_spring_name,
-          &forces::PointToPointHystereticSpringObservation::hysteresis_force_newtons);
+          spring_row(&forces::PointToPointHystereticSpringObservation::hysteresis_force_newtons));
+    write(contacts_, kPointPlaneContactsFile, kPointPlaneContactColumns,
+          &forces::VehicleForcePlan::point_plane_contact_name, [](const auto& contact) {
+              const auto& force = contact.force_on_point_in_world_newtons;
+              return std::array{contact.penetration_meters,
+                                contact.penetration_rate_meters_per_second,
+                                contact.slip_speed_meters_per_second,
+                                contact.normal_force_newtons,
+                                contact.tangential_force_newtons,
+                                force.x(), force.y(), force.z()};
+          });
 }
 
 }  // namespace orvd::vehicle_simulation

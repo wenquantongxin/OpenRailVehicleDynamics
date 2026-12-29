@@ -242,6 +242,17 @@ void VisitParameterFields(
           parameters.rotational_damping_newton_meter_seconds_per_radian);
 }
 
+void VisitParameterFields(
+    ForceFieldRecord<forces::PointPlaneContactParameters> auto& parameters, auto visit) {
+    visit("normal_stiffness_newtons_per_meter", parameters.normal_stiffness_newtons_per_meter);
+    visit("normal_damping_newton_seconds_per_meter",
+          parameters.normal_damping_newton_seconds_per_meter);
+    visit("damping_transition_depth_meters", parameters.damping_transition_depth_meters);
+    visit("friction_coefficient", parameters.friction_coefficient);
+    visit("friction_transition_speed_meters_per_second",
+          parameters.friction_transition_speed_meters_per_second);
+}
+
 void VisitForceFields(auto& element, auto visit) {
     visit("name", element.name);
     visit("reference_frame_name", element.reference_frame_name);

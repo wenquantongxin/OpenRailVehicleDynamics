@@ -74,6 +74,7 @@ constexpr std::array kForceElementKinds{
     ElementKind::kReferenceFrameLinearBushing,
     ElementKind::kPointToPointLinearSpringDamper,
     ElementKind::kPointToPointHystereticSpring,
+    ElementKind::kPointPlaneContact,
     ElementKind::kActiveTorqueCouple,
 };
 

@@ -247,6 +247,36 @@ PointToPointHystereticSpringObservation EvaluateHystereticPointToPoint(
     return {length, rate, spring, hysteresis, spring + hysteresis};
 }
 
+struct PointPlaneContactLoad {
+    double penetration;
+    double penetration_rate;
+    double slip_speed;
+    Eigen::Vector3d force_in_reference;
+};
+
+PointPlaneContactLoad EvaluatePointPlaneContact(const PointPlaneContact& element,
+                                               const RelativeMotion& motion) {
+    const double penetration = motion.displacement_in_reference_frame_meters.z();
+    // The force acts at the material point. Evaluate the rotating plane's velocity
+    // there as well, since its tangential velocity at the projection can differ.
+    const auto& velocity = motion.velocity_in_reference_frame_meters_per_second;
+    if (penetration <= 0.0) {
+        return {penetration, velocity.z(), 0.0, Eigen::Vector3d::Zero()};
+    }
+    const auto& parameters = element.parameters;
+    const double damping = parameters.normal_damping_newton_seconds_per_meter *
+                           std::min(penetration / parameters.damping_transition_depth_meters, 1.0);
+    const double normal = std::max(
+        0.0, parameters.normal_stiffness_newtons_per_meter * penetration + damping * velocity.z());
+    const double slip_speed = velocity.head<2>().norm();
+    const double scale =
+        std::max(slip_speed, parameters.friction_transition_speed_meters_per_second);
+    Eigen::Vector3d force;
+    force.head<2>() = parameters.friction_coefficient * normal * (velocity.head<2>() / scale);
+    force.z() = normal;
+    return {penetration, velocity.z(), slip_speed, force};
+}
+
 void RequireValidParameters(const TranslationalSpringDamper& element, const std::string& what) {
     const auto& parameters = element.parameters;
     RequirePassive(parameters.stiffness_newtons_per_meter, what + " stiffness");
@@ -351,6 +381,29 @@ void RequireValidParameters(const ReferenceFrameLinearBushing& element, const st
                    what + " translational stiffness");
     RequirePassive(parameters.translational_damping_newton_seconds_per_meter,
                    what + " translational damping");
+}
+
+void RequireValidParameters(const PointPlaneContact& element, const std::string& what) {
+    const auto& parameters = element.parameters;
+    if (!std::isfinite(parameters.normal_stiffness_newtons_per_meter) ||
+        parameters.normal_stiffness_newtons_per_meter <= 0.0) {
+        Reject(what + " needs finite positive normal stiffness");
+    }
+    if (!std::isfinite(parameters.normal_damping_newton_seconds_per_meter) ||
+        parameters.normal_damping_newton_seconds_per_meter < 0.0) {
+        Reject(what + " needs finite non-negative normal damping");
+    }
+    if (!std::isfinite(parameters.damping_transition_depth_meters) ||
+        parameters.damping_transition_depth_meters <= 0.0) {
+        Reject(what + " needs a finite positive damping transition depth");
+    }
+    if (!std::isfinite(parameters.friction_coefficient) || parameters.friction_coefficient < 0.0) {
+        Reject(what + " needs a finite non-negative friction coefficient");
+    }
+    if (!std::isfinite(parameters.friction_transition_speed_meters_per_second) ||
+        parameters.friction_transition_speed_meters_per_second <= 0.0) {
+        Reject(what + " needs a finite positive friction transition speed");
+    }
 }
 
 // Each force is given for the reference end. The opposite end receives its negative.
@@ -466,6 +519,10 @@ ForceAndCouple CalcForce(const ReferenceFrameLinearBushing& element, const Relat
         parameters.rotational_damping_newton_meter_seconds_per_radian.cwiseProduct(
             motion.angular_velocity_in_reference_frame_radians_per_second);
     return {force, moment};
+}
+
+ReferenceForce CalcForce(const PointPlaneContact& element, const RelativeMotion& motion) {
+    return {EvaluatePointPlaneContact(element, motion).force_in_reference};
 }
 
 double SteadyForce(const SeriesSpringViscousDamper& element, const RelativeMotion& motion) {
@@ -602,6 +659,31 @@ void VehicleForcePlan::CalcPointToPointHystereticSpringObservations(
         observations[index] = EvaluateHystereticPointToPoint(
             element, nominal_forces[hysteretic_spring_nominal_force_component(static_cast<int>(index))],
             motion);
+    }
+}
+
+std::string_view VehicleForcePlan::point_plane_contact_name(int ordinal) const {
+    if (ordinal < 0 || ordinal >= point_plane_contact_count()) {
+        throw std::out_of_range("point-plane contact ordinal");
+    }
+    return elements_.point_plane_contacts[static_cast<std::size_t>(ordinal)].name;
+}
+
+void VehicleForcePlan::CalcPointPlaneContactObservations(
+    const MultibodyEvaluationContext& context,
+    std::span<PointPlaneContactObservation> observations) const {
+    if (observations.size() != elements_.point_plane_contacts.size()) {
+        Reject("the point-plane contact observation output has the wrong length");
+    }
+    for (std::size_t index = 0; index < observations.size(); ++index) {
+        const auto& element = elements_.point_plane_contacts[index];
+        const RelativeMotion motion =
+            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
+        const auto load = EvaluatePointPlaneContact(element, motion);
+        const auto& force = load.force_in_reference;
+        observations[index] = {load.penetration, load.penetration_rate, load.slip_speed, force.z(),
+                               force.head<2>().norm(),
+                               -(motion.rotation_of_reference_in_world * force)};
     }
 }
 

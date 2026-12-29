@@ -35,7 +35,7 @@ FORCE_ELEMENT_KINDS = (
     "translational_spring_damper", "roll_spring_damper_couple", "series_spring_viscous_damper",
     "point_to_point_series_spring_bilinear_damper", "saturated_piecewise_linear_damper",
     "reference_frame_linear_bushing", "point_to_point_linear_spring_damper",
-    "point_to_point_hysteretic_spring",
+    "point_to_point_hysteretic_spring", "point_plane_contact",
 )
 CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 ELEMENT_KINDS = [
@@ -1189,6 +1189,49 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert service.accepted("check")["result"]["passed"]
     service.finish()
     assert template_path.read_bytes() == template_bytes, "the template was written"
+
+
+def verify_point_plane_contact(service_command, templates):
+    service = Service(service_command)
+    service.accepted("new_project_from_template", directory=str(templates), name="single_body")
+    body = {"element": {"kind": "rigid_body", "name": "body"}}
+    service.accepted("set_property", subject=body, property=POSITION, value=[1, 2, 0.001])
+    contact = {"kind": "point_plane_contact", "name": "ground"}
+    subject = {"element": contact}
+    service.accepted("add_element", **contact, properties={
+        "reference_frame_name": "world", "opposite_frame_name": "body",
+        "normal_stiffness_newtons_per_meter": 100000,
+        "normal_damping_newton_seconds_per_meter": 5000,
+        "damping_transition_depth_meters": 0.0001, "friction_coefficient": 1,
+        "friction_transition_speed_meters_per_second": 0.004})
+
+    def properties():
+        reading = service.accepted("get_properties", subject=subject)["result"]
+        return {prop["name"]: prop for prop in reading["properties"]}
+
+    fields = properties()
+    assert "+z 指向实体" in fields["reference_frame_name"]["title"]["zh"]
+    assert "取原点" in fields["opposite_frame_name"]["title"]["zh"]
+    assert "零速时无静摩擦" in fields["friction_transition_speed_meters_per_second"]["title"]["zh"]
+    assert service.accepted("check")["result"]["passed"]
+    drawing, = service.accepted("get_preview")["result"]["preview"]["force_elements"]
+    assert near(drawing["reference_end_in_drawing_frame_meters"], [1, 2, 0])
+    assert near(drawing["opposite_end_in_drawing_frame_meters"], [1, 2, 0.001])
+    service.accepted("set_property", subject=body, property="name", value="foot")
+    assert properties()["opposite_frame_name"]["value"] == "foot"
+    service.accepted("undo")
+    assert properties()["opposite_frame_name"]["value"] == "body"
+    for field, value, english, chinese in (
+            ("normal_stiffness_newtons_per_meter", 0, "normal stiffness", "法向刚度"),
+            ("normal_damping_newton_seconds_per_meter", -1, "normal damping", "法向阻尼"),
+            ("damping_transition_depth_meters", 0, "damping transition depth", "阻尼过渡深度"),
+            ("friction_coefficient", -1, "finite non-negative friction coefficient", "摩擦系数"),
+            ("friction_transition_speed_meters_per_second", 0,
+             "friction transition speed", "摩擦过渡速度")):
+        service.accepted("set_property", subject=subject, property=field, value=value)
+        require_check_refusal(service, subject, english, chinese=chinese)
+        service.accepted("undo")
+    service.finish()
 
 
 def verify_couplings(service_command, mechanisms, directory):
@@ -2767,6 +2810,7 @@ def main():
     verify_free_body_properties(service_command, gz18, work_directory)
     verify_project_track(service_command, gz18, work_directory)
     verify_new_project_from_template(service_command, templates, work_directory)
+    verify_point_plane_contact(service_command, templates)
     verify_orientations(service_command, irw, templates)
     verify_saving_and_reopening(service_command, gz18, irw, work_directory)
     verify_constraints(service_command, vehicle_library.parent / "mechanism_library", work_directory)

@@ -152,6 +152,56 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
     assert "$.run.outputs" in failure.stderr and "unknown key" in failure.stderr, failure
 
 
+def verify_point_plane_contact(command, reader, template, root, scratch):
+    project = read_json(template)
+    model = project["model"]
+    mechanics = model["vehicle_definition"]
+    mechanics["rigid_bodies"][0].update(
+        mass_kilograms=10,
+        inertia_moments_about_center_of_mass_kilogram_square_meters=dict(x=1, y=1, z=1))
+    body = model["initial_state"]["free_bodies"][0]
+    body["position_meters"]["z"] = 0.001
+    body["rotation_reference_from_body"] = dict(w=math.sqrt(0.5), x=-math.sqrt(0.5), y=0, z=0)
+    mechanics["force_elements"] = [{
+        "kind": "point_plane_contact", "name": "ground",
+        "reference_frame_name": "world", "opposite_frame_name": "body",
+        "normal_stiffness_newtons_per_meter": 100000,
+        "normal_damping_newton_seconds_per_meter": 5000,
+        "damping_transition_depth_meters": 0.0001, "friction_coefficient": 1,
+        "friction_transition_speed_meters_per_second": 0.004}]
+    simulation = project["run"]["simulation"]
+    simulation.update(duration_nanoseconds=5_000_000, sample_period_nanoseconds=5_000_000,
+                      frame_period_nanoseconds=5_000_000)
+    simulation["integration"].update(method="cvode_bdf5", relative_tolerance=1e-9,
+                                     generalized_position_absolute_tolerance=1e-11,
+                                     generalized_velocity_absolute_tolerance=1e-10)
+    source = scratch / "point_plane.vehicle_project.json"
+    write_json(source, project)
+    result = scratch / "point_plane"
+    simulate(command, source, root, result)
+    table = "point_plane_contacts.tsv"
+    with (result / table).open() as stream:
+        start, end = csv.DictReader(stream, delimiter="\t")
+    assert int(start["time_nanoseconds"]) == 0 and int(end["time_nanoseconds"]) == 5_000_000
+    assert float(start["force_on_point_in_world_z_newtons"]) == -100
+    # The point stays beyond the transition depth. Here 10 p'' + 5000 p' + 100000 p = 98.1.
+    assert abs(float(end["penetration_meters"]) - 0.000998817936544) < 1e-10
+    assert abs(float(end["penetration_rate_meters_per_second"]) + 0.000335750455) < 1e-8
+    assert abs(float(end["normal_force_newtons"]) - 98.20304138) < 1e-4
+    assert float(end["force_on_point_in_world_z_newtons"]) == -float(end["normal_force_newtons"])
+    with result_reader(reader, result) as query:
+        channels = query("list_channels", table=table)["channels"]
+        titles = {channel["quantity"]: channel["title"] for channel in channels}
+        assert len(titles) == 8
+        assert titles["penetration_meters"] == {"en": "Penetration", "zh": "压入量"}
+        assert titles["tangential_force_newtons"] == {
+            "en": "Tangential force magnitude", "zh": "切向力大小"}
+        for axis in "xyz":
+            assert titles[f"force_on_point_in_world_{axis}_newtons"] == {
+                "en": f"Force on point {axis.upper()} (world)",
+                "zh": f"点端受力 {axis.upper()} 分量（世界系）"}
+
+
 def verify_hanging_spring(command, reader, template, root, scratch):
     # The template has a 1 kg body with its centre of mass at its origin. World +z is down.
     linear = "point_to_point_linear_spring_dampers"
@@ -918,6 +968,7 @@ def main():
         simulate(command, template, root, scratch / "free-fall")
         check_free_fall_result(scratch / "free-fall", read_json(template))
         verify_hanging_spring(command, reader, template, root, scratch)
+        verify_point_plane_contact(command, reader, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
         verify_constraints(command, root, scratch)

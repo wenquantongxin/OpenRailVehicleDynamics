@@ -21,6 +21,7 @@ inline constexpr char kContactPatchesFile[] = "contact_patches.tsv";
 inline constexpr char kContactSolverPatchesFile[] = "contact_solver_patches.tsv";
 inline constexpr char kLinearDampersFile[] = "point_to_point_linear_spring_dampers.tsv";
 inline constexpr char kHystereticSpringsFile[] = "point_to_point_hysteretic_springs.tsv";
+inline constexpr char kPointPlaneContactsFile[] = "point_plane_contacts.tsv";
 
 inline constexpr std::array kObservationJoinKey{"sample_index", "time_nanoseconds"};
 inline constexpr char kTimeSecondsColumn[] = "time_seconds";
@@ -129,6 +130,15 @@ inline constexpr ResultColumn kLinearDamperColumns[]{
     kElementLength, kElementLengthRate, kSpringForce, {"damping_force_newtons", "N"}, kElementForce};
 inline constexpr ResultColumn kHystereticSpringColumns[]{
     kElementLength, kElementLengthRate, kSpringForce, {"hysteresis_force_newtons", "N"}, kElementForce};
+inline constexpr ResultColumn kPointPlaneContactColumns[]{
+    {"penetration_meters", "m"},
+    {"penetration_rate_meters_per_second", "m/s"},
+    {"slip_speed_meters_per_second", "m/s"},
+    kNormalForceColumn,
+    {"tangential_force_newtons", "N"},
+    {"force_on_point_in_world_x_newtons", "N", ResultColumnFrame::kWorld},
+    {"force_on_point_in_world_y_newtons", "N", ResultColumnFrame::kWorld},
+    {"force_on_point_in_world_z_newtons", "N", ResultColumnFrame::kWorld}};
 
 inline void WriteWorldBodyState(std::ostream& output, const scene_observation::BodyState& body) {
     for (double value : body.position_meters)

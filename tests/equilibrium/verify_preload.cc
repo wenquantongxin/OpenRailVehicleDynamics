@@ -157,6 +157,16 @@ void CheckGivenForce() {
     ExpectNear(Lift(solution, "spring0"), weight, 1e-9 * weight, "the spring carries the block");
 }
 
+void CheckPointPlaneContact() {
+    auto input = EmptyInput();
+    auto& block = AddInstance(input);
+    block.mechanics.rigid_bodies.push_back(Body("point", 10.0, Vector3d::Zero()));
+    block.free_bodies.push_back(AtWorld("point", {0, 0, 0.001}));
+    block.mechanics.force_elements.point_plane_contacts.push_back(
+        {"ground", "world", "point", {1e5, 5000, 1e-4, 1, 0.004}});
+    ExpectAcceleration(SolvePreload(input), "point", {0, 0, -0.19}, Vector3d::Zero());
+}
+
 // A block hangs on two point-to-point springs, each 0.5 m longer than its nominal length.
 void CheckHystereticSprings() {
     constexpr double mass = 100.0, weight = mass * kGravity, stretched = 0.5 * 600.0;
@@ -595,6 +605,7 @@ int main(int argc, char** argv) {
     CheckKeptComponents();
     CheckGivenForce();
     CheckHystereticSprings();
+    CheckPointPlaneContact();
     CheckUnbalancedBlock();
     CheckFallingBlocks();
     CheckSystemWithoutUnknowns();

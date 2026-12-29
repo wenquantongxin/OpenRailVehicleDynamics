@@ -76,6 +76,9 @@ void WriteFixture(const fs::path& directory) {
     auto hysteresis = OpenSimulationResultFile(directory / "point_to_point_hysteretic_springs.tsv");
     linear << clock << "element_name\tdamping_force_newtons\n";
     hysteresis << clock << "element_name\thysteresis_force_newtons\n";
+    auto contacts = OpenSimulationResultFile(directory / "point_plane_contacts.tsv");
+    contacts << clock << "element_name\tpenetration_meters\tslip_speed_meters_per_second\t"
+                      << "normal_force_newtons\tforce_on_point_in_world_z_newtons\n";
     auto torques = OpenSimulationResultFile(directory / "coupling_torques.tsv");
     auto forces = OpenSimulationResultFile(directory / "coupling_forces.tsv");
     torques << clock << "element_name\tjoint_name\ttorque_newton_metres\tis_unique\n";
@@ -97,12 +100,14 @@ void WriteFixture(const fs::path& directory) {
         states << keys << "1\t0\t0\t0\t0\t0\t2\t3\t0\t8\t0\t0\t0\t4\t0\t0\t5\t6\t0\t9\t0\t7\n";
         linear << keys << "member.A\t1\n" << keys << "member.B\t2\n";
         hysteresis << keys << "member.A\t9\n";
+        contacts << keys << "ground\t0.001\t0\t100\t-100\n";
     }
     observations.close();
     patches.close();
     states.close();
     linear.close();
     hysteresis.close();
+    contacts.close();
     torques.close();
     forces.close();
 }
@@ -126,7 +131,7 @@ void CheckSegment(const std::vector<ResultCurvePoint>& points, std::initializer_
 void VerifyCurves(const fs::path& directory) {
     SimulationResultCurves result(directory);
     Require(result.start_time_nanoseconds() == 0 && result.terminal_time_nanoseconds() == kLastSample * kPeriod &&
-            result.tables().size() == 7, "wrong result time range or set of available tables");
+            result.tables().size() == 8, "wrong result time range or set of available tables");
     const auto& observed = result.channels("observations.tsv");
     const auto lateral = Channel(observed, "car.1.wheel.lateral_meters", "car.1.wheel", "m");
     const auto yaw = Channel(observed, "car.1.wheel.yaw_radians", "car.1.wheel", "rad");
@@ -222,6 +227,15 @@ void VerifyCurves(const fs::path& directory) {
     };
     check_element("point_to_point_linear_spring_dampers.tsv", "damping_force_newtons", "member.B", 2);
     check_element("point_to_point_hysteretic_springs.tsv", "hysteresis_force_newtons", "member.A", 9);
+    const auto& point_plane = result.channels("point_plane_contacts.tsv");
+    Channel(point_plane, "penetration_meters", "ground", "m");
+    Channel(point_plane, "slip_speed_meters_per_second", "ground", "m/s");
+    const auto normal = Channel(point_plane, "normal_force_newtons", "ground", "N");
+    const auto vertical = Channel(point_plane, "force_on_point_in_world_z_newtons", "ground", "N");
+    Require(point_plane[normal].reference_frame.empty() &&
+                point_plane[vertical].reference_frame == "world",
+            "the normal force is a magnitude and the force on the point is in world axes");
+    check_element("point_plane_contacts.tsv", "force_on_point_in_world_z_newtons", "ground", -100);
 }
 
 }  // namespace

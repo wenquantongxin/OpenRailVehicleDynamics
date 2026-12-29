@@ -409,6 +409,15 @@ constexpr auto PropertiesOfRecord(
     });
 }
 
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::ForceElementDefinition<forces::PointPlaneContactParameters>>
+        record) {
+    auto properties = PropertiesOfRecord<forces::PointPlaneContactParameters>(record);
+    properties[1].title = {"Plane frame (+z into the solid)", "平面坐标系（+z 指向实体）"};
+    properties[2].title = {"Contact point frame (origin)", "接触点坐标系（取原点）"};
+    return properties;
+}
+
 template <class Parameters>
 constexpr auto PropertiesOfRecord(
     std::type_identity<configuration::SingleAxisForceElementDefinition<Parameters>>) {
@@ -582,6 +591,28 @@ constexpr auto PropertiesOfRecord(
         {"hysteresis_transition_speed_meters_per_second",
          {"Transition speed", "过渡速度"},
          &Record::hysteresis_transition_speed_meters_per_second},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<forces::PointPlaneContactParameters>) {
+    using Record = forces::PointPlaneContactParameters;
+    return std::to_array<RecordProperty<Record>>({
+        {"normal_stiffness_newtons_per_meter",
+         {"Normal stiffness (N/m)", "法向刚度 (N/m)"},
+         &Record::normal_stiffness_newtons_per_meter},
+        {"normal_damping_newton_seconds_per_meter",
+         {"Normal damping (N·s/m)", "法向阻尼 (N·s/m)"},
+         &Record::normal_damping_newton_seconds_per_meter},
+        {"damping_transition_depth_meters",
+         {"Damping transition depth (m)", "阻尼过渡深度 (m)"},
+         &Record::damping_transition_depth_meters},
+        {"friction_coefficient",
+         {"Friction coefficient", "摩擦系数"},
+         &Record::friction_coefficient},
+        {"friction_transition_speed_meters_per_second",
+         {"Friction transition speed (m/s, no static friction at rest)",
+          "摩擦过渡速度（零速时无静摩擦）(m/s)"},
+         &Record::friction_transition_speed_meters_per_second},
     });
 }
 

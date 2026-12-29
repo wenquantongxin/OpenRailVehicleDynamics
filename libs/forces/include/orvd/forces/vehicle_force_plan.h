@@ -59,6 +59,15 @@ struct PointToPointHystereticSpringObservation {
     double force_newtons{0.0};
 };
 
+struct PointPlaneContactObservation {
+    double penetration_meters{0.0};
+    double penetration_rate_meters_per_second{0.0};
+    double slip_speed_meters_per_second{0.0};
+    double normal_force_newtons{0.0};
+    double tangential_force_newtons{0.0};
+    Eigen::Vector3d force_on_point_in_world_newtons{Eigen::Vector3d::Zero()};
+};
+
 class VehicleForcePlan {
    public:
      // Builds the plan against `model`, which must be finalized and must outlive
@@ -81,6 +90,9 @@ class VehicleForcePlan {
      // length and finite non-negative stiffness and damping.
      // A hysteretic spring requires finite positive nominal length and
      // transition speed, finite non-negative stiffness, and ratio in [0, 1].
+     // Point-plane contact requires positive normal stiffness, damping transition
+     // depth and friction transition speed, and non-negative normal damping and
+     // friction coefficient. All five parameters must be finite.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
                       VehicleForceElementCollection elements);
@@ -122,6 +134,9 @@ class VehicleForcePlan {
         return static_cast<int>(
             elements_.reference_frame_linear_bushings.size());
     }
+    [[nodiscard]] int point_plane_contact_count() const {
+        return static_cast<int>(elements_.point_plane_contacts.size());
+    }
 
     /// One force component of continuous state per series element, and none for
     /// any other family. The number of state components is therefore a property
@@ -136,11 +151,12 @@ class VehicleForcePlan {
     [[nodiscard]] Eigen::VectorXd CalcSteadySeriesForces(
         const multibody_model::MultibodyEvaluationContext& context) const;
 
-    /// Maps generalized velocities to elastic deformation rates at the current
-    /// pose, one row per positive stiffness. Rows follow translational elements,
-    /// bushings, linear and hysteretic line springs, then roll couples, in input
-    /// and axis order.
+    /// Maps generalized velocities to rates of bilateral elastic deformation
+    /// at the current pose. Each positive stiffness contributes one row.
+    /// Rows follow translational elements, bushings, linear and hysteretic
+    /// line springs, then roll couples, in input and axis order.
     /// Series elements use force states (see CalcSteadySeriesForces).
+    /// Unilateral contacts contribute no rows. They may open or penetrate further.
     /// Throws std::runtime_error for zero or non-finite length of a line spring
     /// with positive stiffness.
     [[nodiscard]] Eigen::MatrixXd CalcElasticDeformationJacobian(
@@ -202,6 +218,11 @@ class VehicleForcePlan {
         const multibody_model::MultibodyEvaluationContext& context,
         const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
         std::span<PointToPointHystereticSpringObservation> observations) const;
+
+    [[nodiscard]] std::string_view point_plane_contact_name(int ordinal) const;
+    void CalcPointPlaneContactObservations(
+        const multibody_model::MultibodyEvaluationContext& context,
+        std::span<PointPlaneContactObservation> observations) const;
 
     /// The force a saturated piecewise linear damper produces at one finite
     /// relative velocity. Exposed because it is the whole constitutive content
