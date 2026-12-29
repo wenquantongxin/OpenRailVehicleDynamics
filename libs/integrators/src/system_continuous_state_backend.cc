@@ -332,7 +332,8 @@ struct CvodeRuntime final {
         advancer = std::make_unique<CvodeContinuousStateAdvancer>(
             rhs, accepted.time_seconds(), initial,
             std::move(configuration.tolerances),
-            Order == 2 ? MaximumBdfOrder::kSecond : MaximumBdfOrder::kFifth);
+            Order == 2 ? MaximumBdfOrder::kSecond : MaximumBdfOrder::kFifth,
+            configuration.jacobian_increment_rule);
         if (jacobian) {
             DenseFiniteDifferenceJacobianRegistration::Attach(*advancer, *jacobian);
         }

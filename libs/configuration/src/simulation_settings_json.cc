@@ -1,5 +1,6 @@
 #include "simulation_settings_json.h"
 
+#include <format>
 #include <utility>
 #include <vector>
 
@@ -44,6 +45,9 @@ void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
           static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
     std::visit([&](const auto& method) {
         if constexpr (requires { method.relative_tolerance; }) {
+            if (internal::IsBdf(method.method))
+                write({internal::kJacobianIncrementRule.name},
+                      internal::JacobianIncrementRuleWord(method.jacobian_increment_rule));
             write({internal::kRelativeTolerance.name}, method.relative_tolerance);
             for (const auto& field : internal::kAbsoluteTolerances) {
                 if (states && !field.applies(*states)) continue;
@@ -74,9 +78,27 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
     if (!object.contains("method"))
         ThrowExpected(path + ".method", "present");
     const auto word = RequireString(object.at("method"), path + ".method");
+    const bool newmark = word == integrators::method_words::kNewmark;
+    const bool zhai = word == integrators::method_words::kZhai;
     IntegrationParameters result{};
-    if (word == integrators::method_words::kNewmark || word == integrators::method_words::kZhai) {
-        if (word == integrators::method_words::kNewmark)
+    bool bdf = false;
+    if (!newmark && !zhai) {
+        auto& method = std::get<OdeIntegrationParameters>(result.method);
+        try {
+            method.method = OdeMethodFromWord(word);
+        } catch (const std::invalid_argument& error) {
+            throw std::invalid_argument(path + ".method: " + error.what());
+        }
+        bdf = IsBdf(method.method);
+    }
+    const auto* name = kJacobianIncrementRule.name;
+    const auto entry = object.find(name);
+    if (!bdf && entry != object.end())
+        throw std::invalid_argument(std::format(
+            "{}.{} is only allowed with '{}' or '{}'", path, name,
+            integrators::method_words::kCvodeBdf2, integrators::method_words::kCvodeBdf5));
+    if (newmark || zhai) {
+        if (newmark)
             RequireExactKeys(object, path,
                              {"method", "step_size_nanoseconds", "newton",
                               "maximum_internal_steps_per_advance"});
@@ -86,7 +108,7 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
                 {"method", "step_size_nanoseconds", "maximum_internal_steps_per_advance"});
         const auto step = ReadInteger<std::uint64_t>(object.at("step_size_nanoseconds"),
                                                      path + ".step_size_nanoseconds");
-        if (word == integrators::method_words::kZhai) {
+        if (zhai) {
             result.method = ZhaiIntegrationParameters{step};
         } else {
             auto& method = result.method.emplace<NewmarkIntegrationParameters>();
@@ -109,13 +131,16 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
         }
     } else {
         auto& method = std::get<OdeIntegrationParameters>(result.method);
-        try {
-            method.method = OdeMethodFromWord(word);
-        } catch (const std::invalid_argument& error) {
-            throw std::invalid_argument(path + ".method: " + error.what());
+        std::vector<std::string_view> keys{
+            "method", "maximum_internal_steps_per_advance", kRelativeTolerance.name};
+        if (bdf) {
+            const auto* rule =
+                entry == object.end() ? nullptr : entry->get_ptr<const std::string*>();
+            method.jacobian_increment_rule =
+                JacobianIncrementRuleFromWord(rule ? *rule : std::string_view{}, path + "." + name);
+            keys.push_back(name);
         }
-        DecodeOptionalNumbers(object, path, method, kAbsoluteTolerances,
-                              {"method", "maximum_internal_steps_per_advance", kRelativeTolerance.name});
+        DecodeOptionalNumbers(object, path, method, kAbsoluteTolerances, std::move(keys));
         method.relative_tolerance = RequireFiniteNumber(object.at(kRelativeTolerance.name),
                                                        path + "." + kRelativeTolerance.name);
     }
@@ -165,7 +190,7 @@ void detail::VisitIntegrationMethodReport(const IntegrationParameters& parameter
     std::visit([&](const auto& method) {
         if constexpr (requires { method.step_size_nanoseconds; }) {
             write({"step_size_seconds"}, IntegrationStepSeconds(method.step_size_nanoseconds));
-        } else if (method.method != OdeIntegrationMethod::kRadau5) {
+        } else if (internal::IsBdf(method.method)) {
             write({"maximum_bdf_order"}, method.method == OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5);
         }
     }, parameters.method);

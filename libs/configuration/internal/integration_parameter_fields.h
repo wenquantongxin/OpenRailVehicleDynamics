@@ -19,6 +19,16 @@ inline constexpr auto kHasCoordinates = [](const IntegrationStateFamilies& s) { 
 inline constexpr auto kHasSeriesForce = [](const IntegrationStateFamilies& s) { return s.series_force != 0; };
 inline constexpr auto kHasTyreLateralForce = [](const IntegrationStateFamilies& s) { return s.tyre_lateral_force != 0; };
 
+inline constexpr integrators::IntegrationParameterField kJacobianIncrementRule{
+    "jacobian_increment_rule", &OdeIntegrationParameters::jacobian_increment_rule};
+[[nodiscard]] constexpr bool IsBdf(OdeIntegrationMethod method) {
+    return method == OdeIntegrationMethod::kCvodeBdf2 || method == OdeIntegrationMethod::kCvodeBdf5;
+}
+[[nodiscard]] std::string_view JacobianIncrementRuleWord(
+    integrators::BdfJacobianIncrementRule rule);
+[[nodiscard]] integrators::BdfJacobianIncrementRule JacobianIncrementRuleFromWord(
+    std::string_view word, std::string_view field = kJacobianIncrementRule.name);
+
 inline constexpr integrators::IntegrationParameterField kRelativeTolerance{
     "relative_tolerance", &OdeIntegrationParameters::relative_tolerance};
 inline constexpr StateParameterField kPositionTolerance{

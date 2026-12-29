@@ -2,14 +2,17 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 #include <memory>
 
 #include <Eigen/Dense>
 
 #include "cvode_continuous_state_advancer.h"
+#include "dense_finite_difference_jacobian_provider.h"
 
 namespace {
 
+using orvd::integrators::BdfJacobianIncrementRule;
 using orvd::integrators::ContinuousStateErrorTolerances;
 using orvd::integrators::ContinuousStateRhs;
 using orvd::integrators::CvodeContinuousStateAdvancer;
@@ -98,6 +101,89 @@ int AdvanceFullyAndObserveMaximumOrder(
     return maximum_observed_order;
 }
 
+class SupportedMass final : public ContinuousStateRhs {
+   public:
+    static constexpr double kMass = 10.0;
+    static constexpr double kStiffness = 4.0e5;
+    static constexpr double kDamping = 2.0e4;
+
+    int continuous_state_size() const override { return 2; }
+
+    void CalcTimeDerivatives(
+        double, const Eigen::Ref<const Eigen::VectorXd>& state,
+        Eigen::Ref<Eigen::VectorXd> derivatives) override {
+        // Downward displacement from equilibrium. Keep the two nearly equal forces.
+        const double weight = kMass * 9.81;
+        const double support = weight + kStiffness * state[0] + kDamping * state[1];
+        derivatives[0] = state[1];
+        derivatives[1] = (weight - support) / kMass;
+    }
+};
+
+void CheckNearEquilibrium(MaximumBdfOrder order, double relative, double position) {
+    SupportedMass rhs;
+    constexpr double offset = 1.0e-13;
+    const Eigen::Vector2d absolute(position, relative);
+    CvodeContinuousStateAdvancer advancer(
+        rhs, 0.0, Eigen::Vector2d(offset, 0.0),
+        ContinuousStateErrorTolerances(relative, absolute), order,
+        BdfJacobianIncrementRule::kToleranceRatio);
+    AdvanceFullyAndObserveMaximumOrder(advancer, 1.0);
+    Expect(advancer.integration_statistics().nonlinear_solver_convergence_failure_count == 0,
+           "the supported mass settles without a nonlinear convergence failure");
+
+    // Overdamped response after one second, released from rest.
+    const double decay = rhs.kDamping / (2 * rhs.kMass);
+    const double split = std::sqrt(decay * decay - rhs.kStiffness / rhs.kMass);
+    const double slow = -decay + split;
+    const double fast = -decay - split;
+    const double x = offset * (slow * std::exp(fast) - fast * std::exp(slow)) / (slow - fast);
+    const double v = offset * slow * fast * (std::exp(fast) - std::exp(slow)) / (slow - fast);
+    Eigen::Vector2d state;
+    advancer.CopyCurrentState(state);
+    ExpectNear(state[0], x, absolute[0] + relative * std::abs(x), "supported mass displacement");
+    ExpectNear(state[1], v, absolute[1] + relative * std::abs(v), "supported mass velocity");
+}
+
+class RecordingColumns final
+    : public orvd::integrators::internal::DenseFiniteDifferenceJacobianProvider {
+   public:
+    int continuous_state_size() const noexcept override { return 2; }
+    int requested_worker_count() const noexcept override { return 1; }
+    bool IsRecoverableFailure(const std::exception_ptr&) const noexcept override { return false; }
+
+    orvd::integrators::internal::DenseFiniteDifferenceJacobianBatchResult
+    CalcPerturbedDerivatives(double, const Eigen::Ref<const Eigen::VectorXd>& state,
+                             const Eigen::Ref<const Eigen::VectorXd>& increments,
+                             Eigen::MatrixXd& derivatives) override {
+        observed = increments;
+        // The oscillator at zero frequency has derivatives (v, 0).
+        derivatives << state[1], state[1] + increments[1], 0.0, 0.0;
+        return {2, {}};
+    }
+
+    Eigen::Vector2d observed = Eigen::Vector2d::Zero();
+};
+
+void CheckToleranceRatioIncrements(MaximumBdfOrder order) {
+    const double root = std::sqrt(std::numeric_limits<double>::epsilon());
+    for (double relative : {1.0e-6, 1.0e-8, 0.0}) {
+        LinearOscillatorRhs rhs(0.0);
+        RecordingColumns columns;
+        const double scale = relative == 0.0 ? 1.0e-6 : relative;
+        CvodeContinuousStateAdvancer advancer(
+            rhs, 0.0, Eigen::Vector2d(-128.0, 0.0),
+            ContinuousStateErrorTolerances(relative, Eigen::Vector2d(0.1 * scale, 4.0 * scale)),
+            order, BdfJacobianIncrementRule::kToleranceRatio);
+        orvd::integrators::internal::DenseFiniteDifferenceJacobianRegistration::Attach(
+            advancer, columns);
+        AdvanceFullyAndObserveMaximumOrder(advancer, 1.0);
+        Expect(columns.observed[0] == root * 128.0, "large displacement sets its own scale");
+        Expect(columns.observed[1] == 4.0 * (relative == 0.0 ? scale : root),
+               "zero velocity uses the tolerance ratio or the absolute tolerance");
+    }
+}
+
 void CheckPerInstanceBdfOrderIdentity() {
     constexpr double kInitialTime = 0.0;
     constexpr double kFirstTargetTime = 2.0;
@@ -175,6 +261,11 @@ void CheckPerInstanceBdfOrderIdentity() {
 
 int main() {
     CheckPerInstanceBdfOrderIdentity();
+    for (auto order : {MaximumBdfOrder::kSecond, MaximumBdfOrder::kFifth}) {
+        CheckNearEquilibrium(order, 1.0e-6, 1.0e-7);
+        CheckNearEquilibrium(order, 1.0e-8, 1.0e-9);
+        CheckToleranceRatioIncrements(order);
+    }
     if (failure_count != 0) {
         std::printf("CVODE BDF identity checks failed: %d\n", failure_count);
         return 1;

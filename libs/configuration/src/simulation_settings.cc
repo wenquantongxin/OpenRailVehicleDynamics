@@ -17,6 +17,11 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
     {OdeIntegrationMethod::kRadau5, integrators::method_words::kRadau5},
 };
 
+constexpr std::pair<integrators::BdfJacobianIncrementRule, std::string_view> kIncrementRules[] = {
+    {integrators::BdfJacobianIncrementRule::kCvode, "cvode"},
+    {integrators::BdfJacobianIncrementRule::kToleranceRatio, "tolerance_ratio"},
+};
+
 using AbsoluteTolerances = std::vector<std::pair<std::string_view, double>>;
 
 void RequireValidOdeTolerances(const OdeIntegrationParameters& method, const AbsoluteTolerances& fields) {
@@ -77,6 +82,22 @@ OdeIntegrationMethod OdeMethodFromWord(std::string_view word) {
         if (word == name)
             return value;
     throw std::invalid_argument("unknown integration method '" + std::string(word) + "'");
+}
+
+std::string_view internal::JacobianIncrementRuleWord(integrators::BdfJacobianIncrementRule rule) {
+    for (const auto& [value, word] : kIncrementRules)
+        if (rule == value)
+            return word;
+    std::unreachable();
+}
+
+integrators::BdfJacobianIncrementRule internal::JacobianIncrementRuleFromWord(
+    std::string_view word, std::string_view field) {
+    for (const auto& [value, name] : kIncrementRules)
+        if (word == name)
+            return value;
+    throw std::invalid_argument(std::format("{} must be '{}' or '{}' for BDF", field,
+                                            kIncrementRules[0].second, kIncrementRules[1].second));
 }
 
 std::string internal::NewtonParameterPath(std::string_view family, std::string_view field) {

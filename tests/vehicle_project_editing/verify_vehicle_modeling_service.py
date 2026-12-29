@@ -338,6 +338,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     service = Service(service_command)
     subject = {"settings": "simulation_settings"}
     budget = "maximum_internal_steps_per_advance"
+    rule = "jacobian_increment_rule"
     step = "step_size_seconds"
     duration = "duration_seconds"
     period = "sample_period_seconds"
@@ -372,6 +373,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         service.accepted("open_vehicle", **starting_point)
         start = values()
         assert [start[name] for name in tolerances] == expected
+        assert start[rule] == "cvode"
         assert (start[duration], start[period], start[frame_period], start[budget], start["method"]) == (
             "1", "0.0005", "0.05", "1000000", "cvode_bdf2")
         edit("method", "newmark")
@@ -382,6 +384,35 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     cube = values()
     assert tolerances[-1] not in cube
     assert cube[frame_period] == "0.05"
+    assert cube[rule] == "tolerance_ratio"
+    edit(rule, "cvode")
+    assert values()[rule] == "cvode"
+    service.accepted("undo")
+    assert values() == cube
+    refusal = service.refused("set_property", subject=subject, property=rule, value="unknown")
+    assert "cvode" in refusal["message_zh"] and "tolerance_ratio" in refusal["message_zh"]
+
+    invalid = json.loads((templates / "single_body.vehicle_project.json").read_text())
+    integration = invalid["run"]["simulation"]["integration"]
+    del integration[rule]
+
+    def refuse_integration(change):
+        invalid["run"]["simulation"]["integration"] = {**integration, **change}
+        (work / "invalid_rule.vehicle_project.json").write_text(json.dumps(invalid))
+        return service.refused("open_vehicle_project", directory=str(work), name="invalid_rule")
+
+    for method in ("cvode_bdf3", "Radau5"):
+        refusal = refuse_integration({"method": method})
+        expected = f"run.simulation.integration.method: unknown integration method '{method}'"
+        assert expected in refusal["message"], refusal
+        assert refuse_integration({"method": method, rule: "cvode"}) == refusal
+
+    for change in ({}, {rule: "bad"}, {"method": "radau5", rule: "cvode"}):
+        refusal = refuse_integration(change)
+        for text in [refusal["message"], refusal["message_zh"]]:
+            assert f"run.simulation.integration.{rule}" in text, refusal
+            if change.get("method") != "radau5":
+                assert "cvode" in text and "tolerance_ratio" in text, refusal
 
     body = {"kind": "rigid_body", "name": "body"}
 
@@ -415,6 +446,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     service.accepted("open_vehicle_project", **location)
     edit("method", "cvode_bdf2")
     assert set(tolerances).intersection(values()) == {"relative_tolerance"}
+    assert values()[rule] == "cvode"  # No earlier ODE settings in the reopened session.
     service.refused("set_property", subject=subject, property=tolerances[1], value=1)
     attach("prismatic_joint")
     slider = values()
@@ -432,6 +464,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     check()
 
     service.accepted("open_vehicle", **gz18)
+    edit(rule, "tolerance_ratio")
     original = values()
     changed = [2e-7, 3e-8, 4e-6, 0.25]
     for key, value in zip(tolerances, changed):
@@ -439,7 +472,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     for method in ["cvode_bdf5", "radau5", "cvode_bdf2"]:
         revision = edit("method", method)["revision"]
         current = values()
-        assert set(current) == set(original) and [current[name] for name in tolerances] == changed
+        assert set(current) == set(original) - ({rule} if method == "radau5" else set())
+        assert [current[name] for name in tolerances] == changed
         assert edit("method", method)["revision"] == revision
     rows = service.accepted("get_properties", subject=subject)["result"]["properties"]
     assert not next(row for row in rows if row["name"] == period)["editable"]
@@ -544,6 +578,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     assert stored["run"]["simulation"]["integration"]["step_size_nanoseconds"] == 12500
     edit("method", "cvode_bdf2")
     assert values()["relative_tolerance"] == -0.125  # Save As keeps the session history.
+    assert values()[rule] == "tolerance_ratio"
     service.accepted("open_vehicle_project", **location)
     assert values() == draft
     check(duration)
@@ -554,6 +589,10 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     # Round-trip the active fields of each method, including its edited numerical parameters.
     for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
         select_for_run(method)
+        if method.startswith("cvode_"):
+            edit(rule, "tolerance_ratio")
+        else:
+            assert rule not in values()
         if method == "newmark":
             for key in [key for key in values() if key.startswith("newton.scales.")]:
                 edit(key, 2 * values()[key])

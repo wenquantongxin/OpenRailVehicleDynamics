@@ -24,6 +24,9 @@ struct OdeIntegrationParameters {
     std::optional<double> generalized_velocity_absolute_tolerance{};
     std::optional<double> series_force_absolute_tolerance_newtons{};
     std::optional<double> tyre_lateral_force_absolute_tolerance_newtons{};
+    // C++ recipes default to CVODE's formula. BDF files must name the rule.
+    integrators::BdfJacobianIncrementRule jacobian_increment_rule{
+        integrators::BdfJacobianIncrementRule::kCvode};
     bool operator==(const OdeIntegrationParameters&) const = default;
 };
 

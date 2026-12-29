@@ -70,6 +70,7 @@ const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsPropert
     {ProjectSettings::kSimulationSettings, "duration_seconds"},
     {ProjectSettings::kSimulationSettings, "frame_period_seconds"},
     {ProjectSettings::kSimulationSettings, "method"},
+    {ProjectSettings::kSimulationSettings, "jacobian_increment_rule"},
     {ProjectSettings::kSimulationSettings, "maximum_internal_steps_per_advance"},
     {ProjectSettings::kSimulationSettings, "relative_tolerance"},
     {ProjectSettings::kSimulationSettings, "generalized_position_absolute_tolerance"},

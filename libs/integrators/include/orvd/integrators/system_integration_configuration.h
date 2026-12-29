@@ -21,11 +21,20 @@ inline constexpr std::string_view kZhai = "zhai";
 
 inline constexpr std::size_t kDefaultMaximumInternalStepsPerAdvance = 1'000'000;
 
+// Sets the perturbation of each state component for the finite-difference Jacobian.
+// CVODE's lower bound depends on the step size and derivative. Near equilibrium
+// it can be so small that roundoff masks the response and distorts the Jacobian.
+// The alternative uses the absolute-to-relative tolerance ratio as the scale near zero.
+// C++ defaults to CVODE's formula to preserve existing vehicle step sequences.
+enum class BdfJacobianIncrementRule { kCvode, kToleranceRatio };
+
 struct CvodeBdf2Configuration final {
     ContinuousStateErrorTolerances tolerances;
+    BdfJacobianIncrementRule jacobian_increment_rule{BdfJacobianIncrementRule::kCvode};
 };
 struct CvodeBdf5Configuration final {
     ContinuousStateErrorTolerances tolerances;
+    BdfJacobianIncrementRule jacobian_increment_rule{BdfJacobianIncrementRule::kCvode};
 };
 struct Radau5Configuration final {
     ContinuousStateErrorTolerances tolerances;

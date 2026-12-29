@@ -190,8 +190,20 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     Write(path, altered.dump());
     Reject([&] { static_cast<void>(cfg::ReadIntegrationConfiguration(path)); },
            "standalone integration file accepted a missing step budget");
+    constexpr auto rule = "jacobian_increment_rule";
+    for (auto document : {good, Read(zhai_path), ExplicitOdeDocument("radau5")}) {
+        document[rule] = "cvode";
+        bad(document);
+    }
     for (const char* method : {"cvode_bdf2", "cvode_bdf5", "radau5"}) {
-        const auto ode_json = ExplicitOdeDocument(method);
+        auto ode_json = ExplicitOdeDocument(method);
+        const bool bdf = std::string_view(method) != "radau5";
+        if (bdf) {
+            bad(ode_json);
+            ode_json[rule] = "unknown";
+            bad(ode_json);
+            ode_json[rule] = "tolerance_ratio";
+        }
         Write(path, ode_json.dump());
         const auto ode_request = dq::ReadIntegrationConfiguration(path);
         const auto& ode =
@@ -203,6 +215,8 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
                     ode_request.maximum_internal_steps_per_advance == 5000000,
                 "explicit ODE payload changed during parsing");
         const auto metadata = dq::RequestMetadata(ode_request, series);
+        Require(bdf ? metadata.at(rule) == "tolerance_ratio" : !metadata.contains(rule),
+                "the run report must identify the selected BDF perturbation rule");
         const char* tyre_field = "tyre_lateral_force_absolute_tolerance_newtons";
         auto with_tyre = ode_json;
         with_tyre[tyre_field] = 1e-8;
@@ -493,6 +507,9 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
         check_series_field(trial, defaults, "series_force_absolute_tolerance_newtons");
         const auto explicit_result = dq::ResolveIntegrationConfiguration(
             explicit_request, *assembled, initial, defaults);
+        if (method != cfg::OdeIntegrationMethod::kRadau5)
+            Require(explicit_result.metadata.at("jacobian_increment_rule") == "cvode",
+                    "C++ BDF recipes default to the CVODE formula");
         Require(explicit_result.configuration.maximum_internal_steps_per_advance == 5000000 &&
                     explicit_result.metadata.at("coordinate_layout") == layout &&
                     explicit_result.metadata.at("step_size_seconds").is_null() &&

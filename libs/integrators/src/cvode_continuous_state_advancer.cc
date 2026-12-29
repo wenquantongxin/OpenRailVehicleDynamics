@@ -29,7 +29,6 @@ static_assert(std::is_same_v<sunindextype, std::int32_t>);
 
 constexpr long int kJacobianEvaluationFrequency = 51;
 constexpr long int kLinearSetupFrequency = 30;
-constexpr double kMinimumDifferenceIncrementMultiplier = 1000.0;
 
 int RequireSupportedMaximumBdfOrder(internal::MaximumBdfOrder order) {
     switch (order) {
@@ -194,11 +193,16 @@ class CvodeContinuousStateAdvancer::Implementation final {
                    double initial_time_seconds,
                    Eigen::VectorXd initial_continuous_state,
                    ContinuousStateErrorTolerances tolerances,
-                   internal::MaximumBdfOrder maximum_bdf_order)
+                   internal::MaximumBdfOrder maximum_bdf_order,
+                   BdfJacobianIncrementRule increment_rule)
         : rhs_(&rhs),
           state_size_(rhs.continuous_state_size()),
           maximum_bdf_order_(
               RequireSupportedMaximumBdfOrder(maximum_bdf_order)),
+          relative_tolerance_(tolerances.relative_tolerance()),
+          calc_increments_(increment_rule == BdfJacobianIncrementRule::kCvode
+                               ? CalcCvodeIncrements
+                               : CalcToleranceRatioIncrements),
           public_time_seconds_(initial_time_seconds),
           public_state_(std::move(initial_continuous_state)),
           serial_jacobian_(rhs, public_state_.size()) {
@@ -496,6 +500,92 @@ class CvodeContinuousStateAdvancer::Implementation final {
         }
     }
 
+    static void CalcCvodeIncrements(Implementation& self, double time_seconds,
+                                    N_Vector state, N_Vector state_derivatives,
+                                    N_Vector error_weights) {
+        constexpr double kMinimumDifferenceIncrementMultiplier = 1000.0;
+        RequireCvodeSuccess(
+            CVodeGetErrWeights(self.resources_.memory, error_weights),
+            "CVodeGetErrWeights");
+        sunrealtype nonlinear_system_time_seconds{};
+        N_Vector predicted_state{nullptr};
+        N_Vector current_state{nullptr};
+        N_Vector current_state_derivatives{nullptr};
+        sunrealtype gamma{};
+        sunrealtype inverse_method_coefficient{};
+        N_Vector scaled_correction{nullptr};
+        void* nonlinear_system_user_data{nullptr};
+        RequireCvodeSuccess(
+            CVodeGetNonlinearSystemData(
+                self.resources_.memory, &nonlinear_system_time_seconds,
+                &predicted_state, &current_state,
+                &current_state_derivatives, &gamma,
+                &inverse_method_coefficient, &scaled_correction,
+                &nonlinear_system_user_data),
+            "CVodeGetNonlinearSystemData");
+        if (inverse_method_coefficient == 0.0) {
+            throw std::runtime_error(
+                "CVODE continuous-state advancer: the nonlinear-system "
+                "method coefficient is zero while constructing a dense "
+                "Jacobian");
+        }
+
+        // SUNDIALS' built-in dense finite-difference Jacobian uses the
+        // active internal step cv_h. gamma = cv_h * rl1 normally recovers
+        // it by division. If the product has adjacent floating-point
+        // preimages, the current-step query retains the original value
+        // while that value remains consistent with this trial endpoint.
+        double current_step_seconds =
+            gamma / inverse_method_coefficient;
+        sunrealtype proposed_step_seconds{};
+        RequireCvodeSuccess(
+            CVodeGetCurrentStep(self.resources_.memory,
+                                &proposed_step_seconds),
+            "CVodeGetCurrentStep");
+        if (proposed_step_seconds * inverse_method_coefficient == gamma &&
+            self.public_time_seconds_ + proposed_step_seconds ==
+                time_seconds) {
+            current_step_seconds = proposed_step_seconds;
+        }
+
+        const double derivative_norm =
+            N_VWrmsNorm(state_derivatives, error_weights);
+        const double minimum_increment =
+            derivative_norm != 0.0
+                ? kMinimumDifferenceIncrementMultiplier *
+                      std::abs(current_step_seconds) * SUN_UNIT_ROUNDOFF *
+                      static_cast<double>(self.state_size_) *
+                      derivative_norm
+                : 1.0;
+        const double square_root_roundoff =
+            std::sqrt(SUN_UNIT_ROUNDOFF);
+        const double* const state_data = N_VGetArrayPointer(state);
+        const double* const error_weight_data =
+            N_VGetArrayPointer(error_weights);
+        for (int column = 0; column < self.state_size_; ++column) {
+            self.jacobian_increments_[column] = std::max(
+                square_root_roundoff * std::abs(state_data[column]),
+                minimum_increment / error_weight_data[column]);
+        }
+    }
+
+    // With fixed absolute tolerances, lowering a positive relative tolerance raises the floor.
+    static void CalcToleranceRatioIncrements(Implementation& self, double,
+                                             N_Vector state, N_Vector, N_Vector) {
+        const Eigen::Map<const Eigen::ArrayXd> values(
+            N_VGetArrayPointer(state), self.state_size_);
+        const Eigen::Map<const Eigen::ArrayXd> absolute(
+            N_VGetArrayPointer(self.resources_.absolute_tolerances), self.state_size_);
+        const double square_root_roundoff = std::sqrt(SUN_UNIT_ROUNDOFF);
+        if (self.relative_tolerance_ > 0.0) {
+            self.jacobian_increments_.array() =
+                square_root_roundoff * values.abs().max(absolute / self.relative_tolerance_);
+        } else {
+            self.jacobian_increments_.array() =
+                (square_root_roundoff * values.abs()).max(absolute);
+        }
+    }
+
     static int EvaluateDenseJacobian(
         sunrealtype time_seconds, N_Vector state, N_Vector state_derivatives,
         SUNMatrix jacobian, void* user_data, N_Vector error_weights,
@@ -511,72 +601,9 @@ class CvodeContinuousStateAdvancer::Implementation final {
                     "Jacobian callback received incompatible storage");
             }
 
-            RequireCvodeSuccess(
-                CVodeGetErrWeights(self.resources_.memory, error_weights),
-                "CVodeGetErrWeights");
-            sunrealtype nonlinear_system_time_seconds{};
-            N_Vector predicted_state{nullptr};
-            N_Vector current_state{nullptr};
-            N_Vector current_state_derivatives{nullptr};
-            sunrealtype gamma{};
-            sunrealtype inverse_method_coefficient{};
-            N_Vector scaled_correction{nullptr};
-            void* nonlinear_system_user_data{nullptr};
-            RequireCvodeSuccess(
-                CVodeGetNonlinearSystemData(
-                    self.resources_.memory, &nonlinear_system_time_seconds,
-                    &predicted_state, &current_state,
-                    &current_state_derivatives, &gamma,
-                    &inverse_method_coefficient, &scaled_correction,
-                    &nonlinear_system_user_data),
-                "CVodeGetNonlinearSystemData");
-            if (inverse_method_coefficient == 0.0) {
-                throw std::runtime_error(
-                    "CVODE continuous-state advancer: the nonlinear-system "
-                    "method coefficient is zero while constructing a dense "
-                    "Jacobian");
-            }
-
-            // SUNDIALS' built-in dense finite-difference Jacobian uses the
-            // active internal step cv_h. gamma = cv_h * rl1 normally recovers
-            // it by division. If the product has adjacent floating-point
-            // preimages, the current-step query retains the original value
-            // while that value remains consistent with this trial endpoint.
-            double current_step_seconds =
-                gamma / inverse_method_coefficient;
-            sunrealtype proposed_step_seconds{};
-            RequireCvodeSuccess(
-                CVodeGetCurrentStep(self.resources_.memory,
-                                    &proposed_step_seconds),
-                "CVodeGetCurrentStep");
-            if (proposed_step_seconds * inverse_method_coefficient == gamma &&
-                self.public_time_seconds_ + proposed_step_seconds ==
-                    time_seconds) {
-                current_step_seconds = proposed_step_seconds;
-            }
-
-            const double derivative_norm =
-                N_VWrmsNorm(state_derivatives, error_weights);
-            const double minimum_increment =
-                derivative_norm != 0.0
-                    ? kMinimumDifferenceIncrementMultiplier *
-                          std::abs(current_step_seconds) * SUN_UNIT_ROUNDOFF *
-                          static_cast<double>(self.state_size_) *
-                          derivative_norm
-                    : 1.0;
-            const double square_root_roundoff =
-                std::sqrt(SUN_UNIT_ROUNDOFF);
-            const double* const state_data = N_VGetArrayPointer(state);
-            const double* const error_weight_data =
-                N_VGetArrayPointer(error_weights);
-            for (int column = 0; column < self.state_size_; ++column) {
-                self.jacobian_increments_[column] = std::max(
-                    square_root_roundoff * std::abs(state_data[column]),
-                    minimum_increment / error_weight_data[column]);
-            }
-
+            self.calc_increments_(self, time_seconds, state, state_derivatives, error_weights);
             const Eigen::Map<const Eigen::VectorXd> state_view(
-                state_data, self.state_size_);
+                N_VGetArrayPointer(state), self.state_size_);
             const internal::DenseFiniteDifferenceJacobianBatchResult batch =
                 self.dense_jacobian_provider_->CalcPerturbedDerivatives(
                     time_seconds, state_view, self.jacobian_increments_,
@@ -770,6 +797,8 @@ class CvodeContinuousStateAdvancer::Implementation final {
     ContinuousStateRhs* rhs_;
     int state_size_;
     const int maximum_bdf_order_;
+    const double relative_tolerance_;
+    decltype(&CalcCvodeIncrements) const calc_increments_;
     double public_time_seconds_;
     Eigen::VectorXd public_state_;
     CvodeResources resources_;
@@ -789,10 +818,11 @@ CvodeContinuousStateAdvancer::CvodeContinuousStateAdvancer(
     double initial_time_seconds,
     Eigen::VectorXd initial_continuous_state,
     ContinuousStateErrorTolerances tolerances,
-    internal::MaximumBdfOrder maximum_bdf_order)
+    internal::MaximumBdfOrder maximum_bdf_order,
+    BdfJacobianIncrementRule increment_rule)
     : implementation_(std::make_unique<Implementation>(
           rhs, initial_time_seconds, std::move(initial_continuous_state),
-          std::move(tolerances), maximum_bdf_order)) {}
+          std::move(tolerances), maximum_bdf_order, increment_rule)) {}
 
 CvodeContinuousStateAdvancer::~CvodeContinuousStateAdvancer() = default;
 

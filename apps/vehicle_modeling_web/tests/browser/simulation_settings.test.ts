@@ -31,9 +31,15 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   assert.equal(JSON.parse(await readFile(join(directory, file), 'utf8')).run.simulation.frame_period_nanoseconds, 1_000_000_001);
   const method = page.locator('[data-property="method"] select');
   await method.waitFor();
+  const rule = page.locator('[data-property="jacobian_increment_rule"] select');
+  assert.equal(await rule.inputValue(), 'tolerance_ratio');
+  assert.deepEqual(await rule.locator('option').allTextContents(), [
+    'Original CVODE formula CVODE 原公式', 'Scale by tolerance ratio 按容差比定尺度',
+  ]);
   assert.equal(await page.locator('[data-property="series_force_absolute_tolerance_newtons"]').count(), 0);
   await method.selectOption('newmark');
   assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
+  assert.equal(await rule.count(), 0);
   for (const family of ['translation', 'quaternion']) {
     assert.equal(await page.locator(`[data-property^="newton.scales.${family}."] input`).count(), 4);
   }
@@ -129,7 +135,13 @@ test('switching from BDF2 to BDF5 preserves the tyre tolerance through the run',
   await method.selectOption('cvode_bdf5');
   await page.locator('[data-property="method"] select:enabled').waitFor();
   assert.equal(await tolerance.inputValue(), '0.1');
-  assert.equal((await runVtt(page, 'cvode_bdf5')).tyre_lateral_force_absolute_tolerance_newtons, 0.1);
+  const rule = page.getByRole('combobox', { name: /Jacobian perturbation rule/ });
+  assert.equal(await rule.inputValue(), 'cvode');
+  await rule.selectOption('tolerance_ratio');
+  await rule.locator('option:checked[value="tolerance_ratio"]').waitFor({ state: 'attached' });
+  const settings = await runVtt(page, 'cvode_bdf5');
+  assert.equal(settings.tyre_lateral_force_absolute_tolerance_newtons, 0.1);
+  assert.equal(settings.jacobian_increment_rule, 'tolerance_ratio');
 });
 
 test('a reopened Newmark draft locates the zero tyre residual scale and runs with the edited value', async t => {

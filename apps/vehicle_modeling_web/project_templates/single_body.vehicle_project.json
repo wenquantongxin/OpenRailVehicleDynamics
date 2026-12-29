@@ -112,6 +112,7 @@
       "integration": {
         "generalized_position_absolute_tolerance": 1e-07,
         "generalized_velocity_absolute_tolerance": 1e-06,
+        "jacobian_increment_rule": "tolerance_ratio",
         "maximum_internal_steps_per_advance": 1000000,
         "method": "cvode_bdf2",
         "relative_tolerance": 1e-06

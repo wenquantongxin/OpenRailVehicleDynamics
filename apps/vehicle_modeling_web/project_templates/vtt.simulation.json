@@ -4,6 +4,7 @@
   "frame_period_nanoseconds": 50000000,
   "integration": {
     "method": "cvode_bdf2",
+    "jacobian_increment_rule": "cvode",
     "relative_tolerance": 1e-06,
     "generalized_position_absolute_tolerance": 1e-07,
     "generalized_velocity_absolute_tolerance": 1e-06,

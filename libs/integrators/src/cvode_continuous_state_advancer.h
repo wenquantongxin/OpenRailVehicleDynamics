@@ -8,6 +8,7 @@
 #include <Eigen/Dense>
 
 #include "orvd/integrators/continuous_state_advancer.h"
+#include "orvd/integrators/system_integration_configuration.h"
 
 namespace orvd::integrators {
 
@@ -32,7 +33,8 @@ class CvodeContinuousStateAdvancer final : public ContinuousStateAdvancer {
         double initial_time_seconds,
         Eigen::VectorXd initial_continuous_state,
         ContinuousStateErrorTolerances tolerances,
-        internal::MaximumBdfOrder maximum_bdf_order);
+        internal::MaximumBdfOrder maximum_bdf_order,
+        BdfJacobianIncrementRule increment_rule = BdfJacobianIncrementRule::kCvode);
     ~CvodeContinuousStateAdvancer() override;
 
     CvodeContinuousStateAdvancer(const CvodeContinuousStateAdvancer&) = delete;

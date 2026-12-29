@@ -1,5 +1,6 @@
 #include <charconv>
 #include <limits>
+#include <utility>
 
 #include "integration_parameter_fields.h"
 #include "simulation_settings_editing.h"
@@ -199,6 +200,12 @@ SimulationSettingsProperties() {
             return method->step_size_nanoseconds;
         return std::get<Zhai>(project.simulation.integration.method).step_size_nanoseconds;
     };
+    using Rule = integrators::BdfJacobianIncrementRule;
+    static const auto rules = TokenChoices(std::to_array<TitledChoice>({
+        {JacobianIncrementRuleWord(Rule::kCvode), {"Original CVODE formula", "CVODE 原公式"}},
+        {JacobianIncrementRuleWord(Rule::kToleranceRatio),
+         {"Scale by tolerance ratio", "按容差比定尺度"}},
+    }));
     static const auto iterations = NewtonParameterPath({}, kMaximumIterations.name);
     static const auto properties = std::to_array<Property>({
         {SimulationPropertyForField("duration_nanoseconds"),
@@ -226,6 +233,23 @@ SimulationSettingsProperties() {
              kMethods.tokens,
              kMethods.titles,
              kMethods.tokens})},
+        {kJacobianIncrementRule.name,
+         {"Jacobian perturbation rule", "雅可比矩阵差分增量规则"},
+         Member(SettingsTokenMember<Record, std::string_view, Selection>{
+             {[](const Record& project) {
+                  return JacobianIncrementRuleWord(
+                      MethodMember<kJacobianIncrementRule.member>(project));
+              },
+              [](Record& project, const std::string_view& word) {
+                  auto& rule = MethodMember<kJacobianIncrementRule.member>(project);
+                  const auto selected = JacobianIncrementRuleFromWord(word);
+                  return std::exchange(rule, selected) != selected;
+              }},
+             rules.tokens, rules.titles, rules.tokens}),
+         [](const Record& project) {
+             const auto* ode = std::get_if<Ode>(&project.simulation.integration.method);
+             return ode && IsBdf(ode->method);
+         }},
         {"maximum_internal_steps_per_advance",
          {"Internal step budget per run", "每次运行的内部步数预算"},
          Member(IntegerProperty<[](auto& project) -> auto& {

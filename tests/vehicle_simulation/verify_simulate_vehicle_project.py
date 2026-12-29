@@ -385,6 +385,8 @@ def verify_integration_methods(command, template, root, scratch):
         else:
             integration = settings["integration"]
             integration["method"] = method
+            if method == "radau5":
+                del integration["jacobian_increment_rule"]
             integration["series_force_absolute_tolerance_newtons"] = -1
         settings["duration_nanoseconds"] = 10_000_000
         settings["sample_period_nanoseconds"] = 500_000
@@ -719,6 +721,7 @@ def verify_constraints(command, root, scratch):
         settings = project["run"]["simulation"]
         if method == "radau5":
             settings["integration"]["method"] = method
+            del settings["integration"]["jacobian_increment_rule"]
         else:
             settings["duration_nanoseconds"] = 50_000_000
             settings["integration"] = coordinate_parameters(root, method)

@@ -10,14 +10,16 @@
 namespace orvd::vehicle_simulation {
 namespace {
 
-auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
+auto MakeOdeMethodConfiguration(const configuration::OdeIntegrationParameters& ode,
                                 integrators::ContinuousStateErrorTolerances tolerances)
     -> integrators::SystemIntegrationMethodConfiguration {
-    switch (recipe) {
+    switch (ode.method) {
         case configuration::OdeIntegrationMethod::kCvodeBdf2:
-            return integrators::CvodeBdf2Configuration{std::move(tolerances)};
+            return integrators::CvodeBdf2Configuration{
+                std::move(tolerances), ode.jacobian_increment_rule};
         case configuration::OdeIntegrationMethod::kCvodeBdf5:
-            return integrators::CvodeBdf5Configuration{std::move(tolerances)};
+            return integrators::CvodeBdf5Configuration{
+                std::move(tolerances), ode.jacobian_increment_rule};
         case configuration::OdeIntegrationMethod::kRadau5:
             return integrators::Radau5Configuration{std::move(tolerances)};
     }
@@ -78,7 +80,7 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     fill(system.series_spring_damper_force_state_range(), ode.series_force_absolute_tolerance_newtons);
     fill(system.tyre_lateral_force_state_range(), ode.tyre_lateral_force_absolute_tolerance_newtons);
     return integrators::SystemIntegrationConfiguration{
-        MakeOdeMethodConfiguration(ode.method, {ode.relative_tolerance, std::move(absolute)}), budget};
+        MakeOdeMethodConfiguration(ode, {ode.relative_tolerance, std::move(absolute)}), budget};
 }
 
 VehicleIntegration::VehicleIntegration(
