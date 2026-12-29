@@ -27,83 +27,6 @@ internal::SystemIdentity NextSystemIdentity() {
 
 }  // namespace
 
-SystemRuntimeContext::SystemRuntimeContext(
-    internal::SystemIdentity issuer,
-    const multibody_model::MultibodyModel& model, double initial_time_seconds,
-    SystemInternalStateLayout internal_state_layout,
-    int nominal_force_component_count, int held_active_torque_count,
-    int body_wrench_count,
-    const forces::WheelRailContactForcePlan* contact_force_plan,
-    std::unique_ptr<forces::WheelRailContactForceWorkspace>
-        contact_force_workspace,
-    const multibody_constraints::MultibodyConstraints* constraints)
-    : issuer_(issuer),
-      time_seconds_(initial_time_seconds),
-      multibody_context_(model.CreateDefaultContext()),
-      forward_dynamics_workspace_(model.CreateForwardDynamicsWorkspace()),
-      constraint_workspace_(
-          constraints != nullptr
-              ? std::make_unique<multibody_constraints::ConstraintWorkspace>(*constraints)
-              : nullptr),
-      internal_state_layout_(internal_state_layout),
-      internal_state_(Eigen::VectorXd::Zero(internal_state_layout.size())),
-      nominal_forces_(Eigen::VectorXd::Zero(nominal_force_component_count)),
-      nominal_rail_offsets_meters_(
-          contact_force_plan != nullptr
-              ? static_cast<std::size_t>(contact_force_plan->interface_count())
-              : 0U),
-      held_inputs_{Eigen::VectorXd::Zero(static_cast<Eigen::Index>(model.angle_parameter_names().size())),
-                   Eigen::VectorXd::Zero(held_active_torque_count)},
-      body_wrenches_(static_cast<std::size_t>(body_wrench_count)),
-      contact_force_workspace_(std::move(contact_force_workspace)),
-      wheel_rail_projection_station_hints_meters_(
-          contact_force_plan != nullptr
-              ? static_cast<std::size_t>(contact_force_plan->carrier_count())
-              : 0U),
-      internal_state_derivatives_(Eigen::VectorXd::Zero(internal_state_layout.size())),
-      multibody_state_time_derivatives_(
-          model.num_generalized_positions() +
-          model.num_generalized_velocities()) {
-    if (contact_force_plan != nullptr) {
-        for (int ordinal = 0; ordinal < contact_force_plan->carrier_count();
-             ++ordinal) {
-            wheel_rail_projection_station_hints_meters_[
-                static_cast<std::size_t>(ordinal)] =
-                contact_force_plan->initial_projection_station_meters(ordinal);
-        }
-    }
-}
-
-SystemRuntimeContext::~SystemRuntimeContext() = default;
-
-void internal::SeedExactWheelRailContactEvaluationCaches(
-    const SystemRuntimeContext& source, SystemRuntimeContext& destination) {
-    if (source.issuer_ != destination.issuer_) {
-        Reject("exact wheel-rail cache seed contexts belong to different "
-               "system instances");
-    }
-    if (source.contact_force_workspace_ == nullptr ||
-        destination.contact_force_workspace_ == nullptr) {
-        if (source.contact_force_workspace_ == nullptr &&
-            destination.contact_force_workspace_ == nullptr) {
-            return;
-        }
-        Reject("exact wheel-rail cache seed contexts disagree about contact "
-               "workspace ownership");
-    }
-    forces::internal::SeedExactWheelRailContactEvaluationCaches(
-        *source.contact_force_workspace_,
-        *destination.contact_force_workspace_);
-}
-
-const Eigen::VectorXd& SystemRuntimeContext::generalized_positions() const {
-    return multibody_context_->generalized_positions();
-}
-
-const Eigen::VectorXd& SystemRuntimeContext::generalized_velocities() const {
-    return multibody_context_->generalized_velocities();
-}
-
 const multibody_model::MultibodyModel& MultibodyComponentView::model() const {
     return *model_;
 }
@@ -342,10 +265,7 @@ void SystemInstance::SetTimeContinuousStateAndWheelRailProjectionHints(
     if (context.issuer_ != identity_) {
         Reject("the runtime context belongs to a different system");
     }
-    const std::size_t expected_count =
-        force_plans_.wheel_rail != nullptr
-            ? static_cast<std::size_t>(force_plans_.wheel_rail->carrier_count())
-            : 0U;
+    const std::size_t expected_count = context.wheel_rail_projection_station_hints_meters().size();
     if (projection_station_hints_meters.size() != expected_count) {
         Reject("the wheel-rail projection history has " +
                std::to_string(projection_station_hints_meters.size()) +
@@ -361,9 +281,10 @@ void SystemInstance::SetTimeContinuousStateAndWheelRailProjectionHints(
     }
 
     SetTimeAndContinuousState(context, time_seconds, continuous_state);
-    std::copy(projection_station_hints_meters.begin(),
-              projection_station_hints_meters.end(),
-              context.wheel_rail_projection_station_hints_meters_.begin());
+    if (context.contact_force_workspace_) {
+        context.contact_force_workspace_->SetProjectionStationHints(
+            projection_station_hints_meters);
+    }
 }
 
 void SystemInstance::UpdateWheelRailProjectionStationHints(
@@ -371,13 +292,9 @@ void SystemInstance::UpdateWheelRailProjectionStationHints(
     if (context.issuer_ != identity_) {
         Reject("the runtime context belongs to a different system");
     }
-    if (force_plans_.wheel_rail == nullptr) {
-        return;
+    if (context.contact_force_workspace_) {
+        context.contact_force_workspace_->UpdateProjectionStationHints(*context.multibody_context_);
     }
-    force_plans_.wheel_rail->CalcProjectionStationHints(
-        *context.multibody_context_, *context.contact_force_workspace_,
-        context.wheel_rail_projection_station_hints_meters_,
-        context.wheel_rail_projection_station_hints_meters_);
 }
 
 void SystemInstance::RequireNominalForceOfThisSystem(
@@ -446,7 +363,7 @@ void SystemInstance::CalibrateNominalRailOffsets(
     }
     const auto offsets = force_plans_.wheel_rail->CalcNominalRailOffsets(
         *context.multibody_context_, *context.contact_force_workspace_,
-        context.wheel_rail_projection_station_hints_meters_,
+        context.wheel_rail_projection_station_hints_meters(),
         target_vertical_support_forces_newtons);
     SetNominalRailOffsets(context, offsets);
 }
@@ -464,7 +381,7 @@ void SystemInstance::CalcWheelRailContactObservations(
     const BodyWrenchSlice slice = body_wrench_layout_.wheel_rail;
     force_plans_.wheel_rail->CalcAppliedForcesAndObservations(
         *context.multibody_context_, *context.contact_force_workspace_,
-        context.wheel_rail_projection_station_hints_meters_,
+        context.wheel_rail_projection_station_hints_meters(),
         context.nominal_rail_offsets_meters_,
         std::span(context.body_wrenches_)
             .subspan(static_cast<std::size_t>(slice.start), static_cast<std::size_t>(slice.size)),

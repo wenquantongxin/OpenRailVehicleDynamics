@@ -38,7 +38,6 @@ target_link_libraries(orvd_integrators
 # ORVD header; static-library consumers receive only the link edge needed to
 # resolve this object's private implementation.
 target_link_libraries(orvd_integrators PRIVATE
-    orvd_track_geometry
     OpenMP::OpenMP_CXX
     SUNDIALS::cvode
     SUNDIALS::nvecserial

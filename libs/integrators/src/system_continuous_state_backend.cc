@@ -67,7 +67,7 @@ using Clock = std::chrono::steady_clock;
 }
 
 // Zero leaves the columns to the advancer on the candidate context.
-// A distinct contact method for differencing needs its own context
+// A distinct method for differencing needs its own context
 // even when only one worker evaluates the columns.
 [[nodiscard]] int ResolveParallelJacobianWorkerCount(
     const system_assembly::SystemInstance& system) {
@@ -93,6 +93,7 @@ class SystemDenseFiniteDifferenceJacobian final
         int worker_count,
         NoCallTimeAppliedForces no_call_time_applied_forces)
         : system_(&system),
+          plan_(&plan),
           source_context_(&source_context),
           state_size_(system.continuous_state_size()),
           worker_count_(worker_count),
@@ -114,11 +115,8 @@ class SystemDenseFiniteDifferenceJacobian final
             auto worker = std::make_unique<Worker>();
             worker->context = system_->CreateFiniteDifferenceRuntimeContext(
                 source_context_->time_seconds());
-            system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-                *worker->context, source_context_->time_seconds(),
-                initial_state,
-                source_context_
-                    ->wheel_rail_projection_station_hints_meters());
+            plan_->SetStateWithHistory(*worker->context, source_context_->time_seconds(),
+                                       initial_state, *source_context_);
             worker->rhs = std::make_unique<SystemRhsBridge>(
                 *system_, plan, *worker->context,
                 no_call_time_applied_forces);
@@ -161,22 +159,15 @@ class SystemDenseFiniteDifferenceJacobian final
 
         // The workers are timed as the context they work for is.
         const bool timed = source_context_->wheel_rail_contact_is_timed();
-        const auto projection_hints =
-            source_context_
-                ->wheel_rail_projection_station_hints_meters();
 
-        // A column takes the loads of the wheels it leaves alone from the
-        // unperturbed state. Where the contact theory solves for finite
-        // differences as it solves for loads, that is the context the
-        // integrator evaluated, and its derivative is the baseline. Otherwise
-        // the baseline is evaluated here first, by the method of the columns.
+        // Both ends of a difference must use the same evaluation method.
+        // Recompute the baseline only when the columns use a distinct method.
         DenseFiniteDifferenceJacobianBatchResult result;
         const system_assembly::SystemRuntimeContext* unperturbed =
             source_context_;
         const auto place_at_unperturbed_state = [&](Worker& worker) {
-            system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-                *worker.context, time_seconds, continuous_state,
-                projection_hints);
+            plan_->SetStateWithHistory(*worker.context, time_seconds, continuous_state,
+                                       *source_context_);
             system_->TimeWheelRailContact(*worker.context, timed);
         };
         if (baseline_) {
@@ -221,9 +212,7 @@ class SystemDenseFiniteDifferenceJacobian final
                 try {
                     worker.state = continuous_state;
                     worker.state[column] += increments[column];
-                    system_assembly::internal::
-                        SeedExactWheelRailContactEvaluationCaches(
-                            *unperturbed, *worker.context);
+                    plan_->SeedEvaluationCachesFrom(*unperturbed, *worker.context);
                     attempted_[static_cast<std::size_t>(column)] = 1U;
                     worker.rhs->CalcTimeDerivatives(
                         time_seconds, worker.state, worker.derivatives);
@@ -299,12 +288,12 @@ class SystemDenseFiniteDifferenceJacobian final
     };
 
     const system_assembly::SystemInstance* system_;
+    const system_assembly::CompiledSystemPlan* plan_;
     system_assembly::SystemRuntimeContext* source_context_;
     int state_size_;
     int worker_count_;
     std::vector<std::unique_ptr<Worker>> workers_;
-    // Evaluates the unperturbed state for the columns, where the contact theory
-    // solves for finite differences by a method of its own.
+    // Present only when the columns require their own baseline.
     std::unique_ptr<Worker> baseline_;
     std::vector<std::exception_ptr> failures_;
     std::vector<unsigned char> attempted_;
@@ -347,7 +336,7 @@ struct CvodeRuntime final {
         rhs.SynchronizeContextLocalDataFrom(accepted);
         if (jacobian) jacobian->SynchronizeContextLocalDataFrom(accepted);
     }
-    void NotifyAcceptedProjectionHistoryChange() noexcept {}
+    void NotifyStepHistoryUpdate() noexcept {}
 
     // Borrowers are destroyed first; the enclosing object never moves.
     SystemRhsBridge rhs;
@@ -374,7 +363,7 @@ struct Radau5Runtime final {
         const system_assembly::SystemRuntimeContext& accepted) {
         rhs.SynchronizeContextLocalDataFrom(accepted);
     }
-    void NotifyAcceptedProjectionHistoryChange() noexcept {
+    void NotifyStepHistoryUpdate() noexcept {
         advancer->InvalidateLinearizationAfterNumericalRhsHistoryChange();
     }
     SystemRhsBridge rhs;
@@ -401,10 +390,9 @@ struct CoordinateRuntime final {
         const system_assembly::SystemRuntimeContext& accepted) {
         problem.SynchronizeContextLocalDataFrom(accepted);
     }
-    void NotifyAcceptedProjectionHistoryChange() noexcept {
-        // At the same accepted physical endpoint the returned projection is an
-        // idempotent seed. B/G remain valid; do not restart the Zhai history.
-        // External state/input/branch changes require explicit synchronization.
+    void NotifyStepHistoryUpdate() noexcept {
+        // At the same endpoint B/G remain valid. Keep the Zhai history.
+        // External changes require explicit synchronization.
     }
     SystemCoordinateProblem problem;
     std::unique_ptr<Advancer> advancer;
@@ -484,8 +472,8 @@ class SystemContinuousStateBackend::Implementation final {
         const system_assembly::SystemRuntimeContext& accepted) {
         std::visit([&](auto& runtime) { runtime->SynchronizeContextLocalDataFrom(accepted); }, runtime_);
     }
-    void NotifyAcceptedProjectionHistoryChange() {
-        std::visit([](auto& runtime) { runtime->NotifyAcceptedProjectionHistoryChange(); }, runtime_);
+    void NotifyStepHistoryUpdate() {
+        std::visit([](auto& runtime) { runtime->NotifyStepHistoryUpdate(); }, runtime_);
     }
 
    private:
@@ -529,8 +517,8 @@ void SystemContinuousStateBackend::SynchronizeContextLocalDataFrom(
     implementation_->SynchronizeContextLocalDataFrom(accepted_context);
 }
 
-void SystemContinuousStateBackend::NotifyAcceptedProjectionHistoryChange() {
-    implementation_->NotifyAcceptedProjectionHistoryChange();
+void SystemContinuousStateBackend::NotifyStepHistoryUpdate() {
+    implementation_->NotifyStepHistoryUpdate();
 }
 
 }  // namespace orvd::integrators::internal

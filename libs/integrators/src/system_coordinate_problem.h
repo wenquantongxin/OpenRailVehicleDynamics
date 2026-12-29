@@ -75,7 +75,7 @@ class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
         Eigen::Ref<Eigen::VectorXd> physical_state) const;
 
     // Copies context-local inputs, parameters and the constraint start reference.
-    // The caller manages time, state, projection hints and history.
+    // The caller manages time, continuous state and step history.
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& source_context);
 

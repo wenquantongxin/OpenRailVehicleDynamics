@@ -67,7 +67,7 @@ class SystemRhsBridge final : public ContinuousStateRhs {
 
     /// Copies every currently admitted item of context-local data into the
     /// trial context. The source is borrowed only for this call; time,
-    /// continuous state and projection history are not synchronized here.
+    /// continuous state and step history are not synchronized here.
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& source_context);
 

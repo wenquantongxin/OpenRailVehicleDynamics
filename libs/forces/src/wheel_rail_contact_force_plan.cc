@@ -132,6 +132,7 @@ WheelRailContactForceWorkspace::WheelRailContactForceWorkspace(
     const WheelRailContactForcePlan* issuer, std::size_t carrier_count,
     std::size_t interface_count, std::size_t interfaces_per_solver_call)
     : issuer_(issuer),
+      projection_station_hints_meters_(carrier_count),
       interfaces_per_solver_call_(interfaces_per_solver_call),
       interface_evaluation_caches_(interface_count),
       carriers_(carrier_count),
@@ -140,9 +141,33 @@ WheelRailContactForceWorkspace::WheelRailContactForceWorkspace(
       solver_tasks_(interface_count),
       pending_wrenches_(interface_count),
       pending_interface_observations_(interface_count),
-      pending_failures_(interface_count) {}
+      pending_failures_(interface_count) {
+    for (int i = 0; i < issuer->carrier_count(); ++i) {
+        projection_station_hints_meters_[static_cast<std::size_t>(i)] =
+            issuer->initial_projection_station_meters(i);
+    }
+}
 
 WheelRailContactForceWorkspace::~WheelRailContactForceWorkspace() = default;
+
+void WheelRailContactForceWorkspace::SetProjectionStationHints(
+    std::span<const double> stations_meters) {
+    if (stations_meters.size() != projection_station_hints_meters_.size()) {
+        Reject("the projection-hint span has " + std::to_string(stations_meters.size()) +
+               " entries, but this workspace has " +
+               std::to_string(projection_station_hints_meters_.size()) + " carriers");
+    }
+    if (stations_meters.data() != projection_station_hints_meters_.data()) {
+        std::copy(stations_meters.begin(), stations_meters.end(),
+                  projection_station_hints_meters_.begin());
+    }
+}
+
+void WheelRailContactForceWorkspace::UpdateProjectionStationHints(
+    const MultibodyEvaluationContext& context) {
+    issuer_->CalcProjectionStationHints(context, *this, projection_station_hints_meters_,
+                                        projection_station_hints_meters_);
+}
 
 void internal::SeedExactWheelRailContactEvaluationCaches(
     const WheelRailContactForceWorkspace& source,
@@ -153,6 +178,10 @@ void internal::SeedExactWheelRailContactEvaluationCaches(
         throw std::invalid_argument(
             "wheel-rail contact force plan: exact cache seed workspaces do "
             "not belong to the same frozen plan");
+    }
+    if (source.is_for_distinct_finite_difference_method_ !=
+        destination.is_for_distinct_finite_difference_method_) {
+        return;
     }
     for (std::size_t ordinal = 0;
          ordinal < source.interface_evaluation_caches_.size(); ++ordinal) {
@@ -403,6 +432,8 @@ WheelRailContactForcePlan::CreateWorkspace(bool for_finite_differences) const {
         new WheelRailContactForceWorkspace(this, carriers_.size(),
                                            interfaces_.size(),
                                            interfaces_.size() / call_count));
+    workspace->is_for_distinct_finite_difference_method_ =
+        for_finite_differences && solver.UsesDistinctFiniteDifferenceMethod();
     workspace->solver_workspaces_.reserve(call_count);
     for (std::size_t call = 0; call < call_count; ++call) {
         workspace->solver_workspaces_.push_back(

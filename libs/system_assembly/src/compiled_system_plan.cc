@@ -11,8 +11,10 @@
 #include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
+#include "orvd/track_geometry/track_station_projection.h"
 
 namespace orvd::system_assembly {
 namespace {
@@ -48,6 +50,57 @@ std::span<multibody_model::AppliedBodyWrench> WrenchesIn(
 
 CompiledSystemPlan::CompiledSystemPlan(const SystemInstance& system)
     : system_(&system), derivative_component_(system.multibody_component()) {}
+
+void CompiledSystemPlan::SetStateWithHistory(
+    SystemRuntimeContext& destination, double time_seconds,
+    const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
+    const SystemRuntimeContext& source) const {
+    if (destination.issuer_ != source.issuer_) {
+        throw std::invalid_argument(
+            "system instance: the runtime context belongs to a different system");
+    }
+    system_->SetTimeContinuousStateAndWheelRailProjectionHints(
+        destination, time_seconds, continuous_state,
+        source.wheel_rail_projection_station_hints_meters());
+}
+
+bool CompiledSystemPlan::UpdateStepHistory(SystemRuntimeContext& candidate) const {
+    system_->UpdateWheelRailProjectionStationHints(candidate);
+    return !candidate.wheel_rail_projection_station_hints_meters().empty();
+}
+
+void CompiledSystemPlan::SeedEvaluationCachesFrom(
+    const SystemRuntimeContext& base, SystemRuntimeContext& destination) const {
+    if (base.issuer_ != destination.issuer_) {
+        throw std::invalid_argument(
+            "system instance: exact wheel-rail cache seed contexts belong to different "
+            "system instances");
+    }
+    if (base.contact_force_workspace_ && destination.contact_force_workspace_) {
+        forces::internal::SeedExactWheelRailContactEvaluationCaches(
+            *base.contact_force_workspace_, *destination.contact_force_workspace_);
+    } else if (base.contact_force_workspace_ || destination.contact_force_workspace_) {
+        throw std::invalid_argument(
+            "system instance: exact wheel-rail cache seed contexts disagree about contact "
+            "workspace ownership");
+    }
+}
+
+bool CompiledSystemPlan::IsRecoverableTrialFailure(
+    const std::exception_ptr& failure) const noexcept {
+    if (!failure) {
+        return false;
+    }
+    try {
+        std::rethrow_exception(failure);
+    } catch (const track_geometry::TrackStationProjectionIterationLimit&) {
+        return true;
+    } catch (const multibody_constraints::ConstraintFailure&) {
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 
 void CompiledSystemPlan::CalcStateTimeDerivatives(
     SystemRuntimeContext& context,
@@ -200,7 +253,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
                                   : nullptr);
         wheel_rail->CalcAppliedForces(
             component.context(), *context.contact_force_workspace_,
-            context.wheel_rail_projection_station_hints_meters_,
+            context.wheel_rail_projection_station_hints_meters(),
             context.nominal_rail_offsets_meters_,
             WrenchesIn(layout.wheel_rail, context.body_wrenches_));
     }

@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -23,6 +24,7 @@
 #include "system_coordinate_problem.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "system_integration_test_configuration.h"
+#include "../track_geometry/track_geometry_test_lines.h"
 
 namespace {
 
@@ -315,6 +317,79 @@ void CheckContactIsolation(bool singular_inertia) {
     RequireHints(*trial, expected_trial_hints);
 }
 
+void CheckStepHistory() {
+    MultibodyModel model;
+    RigidBodyInertiaParameters inertia;
+    inertia.mass_kilograms = 100.0;
+    inertia.unit_inertia_moments.setConstant(0.2);
+    const auto first = model.AddRigidBody("first", inertia);
+    const auto second = model.AddRigidBody("second", inertia);
+    model.DeclareFreeBody(first);
+    model.DeclareFreeBody(second);
+    model.Finalize();
+
+    // Both points project to station 200. Only the second seed is too far away
+    // for the two Newton corrections allowed on this curve.
+    const auto line = track::test_lines::MakeLevelCircularLine(150.0, 300.0, 0.5);
+    const auto frame = line.EvaluateTrackFrame(200.0);
+    const Eigen::Vector3d point = frame.pose().origin_in_inertial_meters() +
+                                  0.5 * frame.pose().rotation_inertial_from_track().col(1);
+    const forces::WheelRailContactForcePlan contact_plan(
+        model, line, MakePersonality(), nullptr,
+        {{"front", "first", 198.0}, {"rear", "second", 125.0}},
+        {{"front_right", "front", "first", contact::WheelSide::kRight, std::nullopt},
+         {"rear_right", "rear", "second", contact::WheelSide::kRight, std::nullopt}});
+    const SystemAssemblyDescription description(model, {.wheel_rail = &contact_plan});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto candidate = system.CreateDefaultRuntimeContext(0.0);
+    Eigen::VectorXd state = TakeSnapshot(system, *candidate).physical;
+    for (auto body : {first, second}) {
+        state.segment<3>(model.GetFreeBodyPositionRange(body).start() + 4) = point;
+    }
+    plan.SetStateWithHistory(*candidate, 1.0, state, *candidate);
+    const auto before = TakeSnapshot(system, *candidate);
+    Require(before.time == 1.0 && SameBits(before.physical, state) &&
+                before.hints == std::vector<double>{198.0, 125.0},
+            "self-transfer lost the initial stations");
+    try {
+        (void)plan.UpdateStepHistory(*candidate);
+        throw std::runtime_error("the distant seed did not exhaust the corrections");
+    } catch (const track::TrackStationProjectionIterationLimit&) {
+        Require(plan.IsRecoverableTrialFailure(std::current_exception()),
+                "a projection iteration limit in a trial permits a shorter step");
+    }
+    RequireUnchanged(system, *candidate, before);
+
+    auto source = system.CreateFiniteDifferenceRuntimeContext(0.0);
+    system.SetTimeContinuousStateAndWheelRailProjectionHints(
+        *source, 2.0, state, std::array{198.0, 198.0});
+    const auto rejected = [&](double time, const Eigen::VectorXd& invalid) {
+        try {
+            plan.SetStateWithHistory(*candidate, time, invalid, *source);
+            throw std::runtime_error("invalid transfer was accepted");
+        } catch (const std::invalid_argument&) {
+            RequireUnchanged(system, *candidate, before);
+        }
+    };
+    rejected(std::numeric_limits<double>::infinity(), state);
+    Eigen::VectorXd invalid = state;
+    invalid.segment<4>(model.GetFreeBodyPositionRange(second).start()).setZero();
+    rejected(3.0, invalid);
+
+    plan.SetStateWithHistory(*candidate, 3.0, state, *source);
+    RequireHints(*candidate, {198.0, 198.0});
+    Require(plan.UpdateStepHistory(*candidate), "the endpoint has history");
+    const auto updated = TakeSnapshot(system, *candidate);
+    for (double station : updated.hints) {
+        Require(std::abs(station - 200.0) < 1e-9, "both carriers must reach the endpoint");
+    }
+    Require(plan.UpdateStepHistory(*candidate), "unchanged stations still count as history");
+    plan.SeedEvaluationCachesFrom(*source, *candidate);
+    RequireUnchanged(system, *candidate, updated);
+    RequireHints(*source, {198.0, 198.0});
+}
+
 void CheckHeldInputSynchronization() {
     using namespace orvd::integrators;
     MultibodyModel model;
@@ -411,6 +486,22 @@ void CheckHeldInputSynchronization() {
             Require(work.successful_internal_step_count == 4,
                     "post-synchronization steps lost fixed-step accounting");
         }
+        // Interrupt after an internal endpoint has already updated the candidate history.
+        struct Interrupted {};
+        const std::array times{8.0 * h, 9.0 * h, 10.0 * h};
+        try {
+            (void)advancer.AdvanceToWithDenseStateSamples(
+                times.back(), times, [](double) { throw Interrupted{}; });
+            throw std::runtime_error("the step callback did not run");
+        } catch (const Interrupted&) {
+            RequireUnchanged(system, *accepted, driven);
+            Require(check_inputs(), "interruption changed held inputs");
+        }
+        advancer.SynchronizeAfterAcceptedContextChange();
+        const auto samples = advancer.AdvanceToWithDenseStateSamples(times.back(), times);
+        Require(SameBits(samples.col(0), driven.physical) &&
+                    SameBits(samples.col(2), TakeSnapshot(system, *accepted).physical),
+                "synchronization after interruption resumed from the wrong endpoint");
         return std::pair{driven.physical, work};
     };
 
@@ -436,6 +527,7 @@ void CheckHeldInputSynchronization() {
 }  // namespace
 
 void VerifySystemCoordinateProblemContactIsolation() {
+    CheckStepHistory();
     CheckContactIsolation(false);
     CheckContactIsolation(true);
 }

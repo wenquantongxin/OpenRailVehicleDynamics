@@ -358,6 +358,21 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
     };
     const auto columns = static_cast<std::uint64_t>(state_size);
 
+    const auto check_seed = [&] {
+        const auto& plan = assembled.compiled_plan();
+        auto column = system.CreateFiniteDifferenceRuntimeContext(start);
+        system.CopyContextLocalData(context, *column);
+        Eigen::VectorXd current(state_size);
+        system.CopyContinuousState(context, current);
+        plan.SetStateWithHistory(*column, context.time_seconds(), current, context);
+        (void)plan.CalcJointReactions(context);
+        const int before = solver.calls;
+        plan.SeedEvaluationCachesFrom(context, *column);
+        (void)plan.CalcJointReactions(*column);
+        Expect((solver.calls == before) == !solver.distinct_finite_differences,
+               name + ": identical inputs reuse the base loads only with the same method");
+    };
+    check_seed();
     const Run plain = run(threads);
     Expect(!plain.failed && plain.jacobians > 0 &&
                plain.jacobian_evaluations == plain.jacobians * columns &&
@@ -367,6 +382,7 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
 
     solver.distinct_finite_differences = true;
     solver.finite_difference_support_newtons = kFiniteDifferenceSupport;
+    check_seed();
     const Run more = run(threads);
     Expect(!more.failed && more.jacobians > 0 &&
                more.jacobian_evaluations == more.jacobians * (columns + 1) &&

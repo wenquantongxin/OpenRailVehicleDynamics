@@ -136,14 +136,12 @@ class SystemContinuousStateAdvancer final {
     /// The identity of the concrete configured runtime.
     [[nodiscard]] std::string_view method_identifier() const noexcept;
 
-    /// Copies the accepted state, admitted context-local data and latest
-    /// wheel-rail projection branches into the trial/backend configuration,
-    /// then reinitializes numerical history.
+    /// Copies the accepted state, context-local data and step history into
+    /// the trial context, then reinitializes the integration method.
     ///
     /// Call this after an external change to the accepted state or context-local
     /// physical parameters, or after a failure once the backend was entered.
-    /// Relocating a vehicle to an unrelated track branch requires a newly
-    /// resolved starting context. Local history cannot find a global root.
+    /// The accepted history must correspond to the new state.
     void SynchronizeAfterAcceptedContextChange();
 
    private:

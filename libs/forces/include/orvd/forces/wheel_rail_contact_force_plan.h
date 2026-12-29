@@ -122,21 +122,28 @@ class WheelRailContactForceWorkspace;
 namespace internal {
 
 // Seeds only the exact per-interface input-key/load caches. Solver workspaces
-// and all other evaluation scratch remain context-owned. The keys tell inputs
-// apart and not methods: the two workspaces solve by the same method.
+// and all other evaluation scratch remain context-owned. Workspaces using
+// different solution methods cannot share a cached load.
 void SeedExactWheelRailContactEvaluationCaches(
     const WheelRailContactForceWorkspace& source,
     WheelRailContactForceWorkspace& destination);
 
 }  // namespace internal
 
-// Mutable scratch for one runtime context. Each solver call owns one solver
+// History and scratch for one runtime context. Each solver call owns one solver
 // workspace so the independent calls can run concurrently without
 // thread-indexed storage or shared mutable caches. The carrier, result and
 // failure arrays are sized once with the frozen plan.
 class WheelRailContactForceWorkspace {
    public:
     ~WheelRailContactForceWorkspace();
+
+    [[nodiscard]] std::span<const double> projection_station_hints_meters() const {
+        return projection_station_hints_meters_;
+    }
+    // Supply one finite station per carrier. A wrong count leaves all stations unchanged.
+    void SetProjectionStationHints(std::span<const double> stations_meters);
+    void UpdateProjectionStationHints(const multibody_model::MultibodyEvaluationContext& context);
 
     WheelRailContactForceWorkspace(const WheelRailContactForceWorkspace&) =
         delete;
@@ -218,6 +225,12 @@ class WheelRailContactForceWorkspace {
         std::size_t interface_count, std::size_t interfaces_per_solver_call);
 
     const WheelRailContactForcePlan* issuer_;
+    bool is_for_distinct_finite_difference_method_{false};
+
+    // History changes only on a successful step or a state transfer.
+    std::vector<double> projection_station_hints_meters_;
+
+    // Each evaluation may overwrite the scratch and caches below.
     // Interfaces in plan order go to the solver in calls of this many, each
     // call in a solver workspace of its own.
     std::size_t interfaces_per_solver_call_;

@@ -8,7 +8,8 @@
 add_library(orvd_system_assembly STATIC
     src/compiled_system_plan.cc
     src/system_assembly_description.cc
-    src/system_instance.cc)
+    src/system_instance.cc
+    src/system_runtime_context.cc)
 
 orvd_configure_first_party_target(orvd_system_assembly)
 
@@ -18,7 +19,8 @@ target_include_directories(orvd_system_assembly
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_link_libraries(orvd_system_assembly
-    PUBLIC orvd_forces orvd_multibody_constraints orvd_multibody_model)
+    PUBLIC orvd_forces orvd_multibody_constraints orvd_multibody_model
+    PRIVATE orvd_track_geometry)
 
 set_target_properties(orvd_system_assembly PROPERTIES
     EXPORT_NAME system_assembly)

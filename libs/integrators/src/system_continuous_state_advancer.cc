@@ -160,10 +160,8 @@ class SystemContinuousStateAdvancer::Implementation final {
         if (system.constraints() != nullptr) plan.RequireIndependentConstraints(accepted_context);
         candidate_context_ = system.CreateDefaultRuntimeContext(accepted_context.time_seconds());
         system_->CopyContinuousState(*accepted_context_, candidate_state_);
-        system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-            *candidate_context_, accepted_context_->time_seconds(),
-            candidate_state_,
-            accepted_context_->wheel_rail_projection_station_hints_meters());
+        plan_->SetStateWithHistory(*candidate_context_, accepted_context_->time_seconds(),
+                                   candidate_state_, *accepted_context_);
         backend_ =
             std::make_unique<internal::SystemContinuousStateBackend>(
                 std::move(configuration.method), system, plan, *candidate_context_,
@@ -238,10 +236,8 @@ class SystemContinuousStateAdvancer::Implementation final {
         double expected_step_begin_time_seconds =
             accepted_context_->time_seconds();
         const auto accept_end_of_last_step = [&] {
-            system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-                *accepted_context_, expected_step_begin_time_seconds, candidate_state_,
-                candidate_context_
-                    ->wheel_rail_projection_station_hints_meters());
+            plan_->SetStateWithHistory(*accepted_context_, expected_step_begin_time_seconds,
+                                       candidate_state_, *candidate_context_);
         };
         try {
             bool reached_target = false;
@@ -331,13 +327,8 @@ class SystemContinuousStateAdvancer::Implementation final {
                 system_->SetTimeAndContinuousState(
                     *candidate_context_, step.end_time_seconds,
                     candidate_state_);
-                system_->UpdateWheelRailProjectionStationHints(
-                    *candidate_context_);
-                if (!candidate_context_
-                         ->wheel_rail_projection_station_hints_meters()
-                         .empty()) {
-                    BackendBundle()
-                        .NotifyAcceptedProjectionHistoryChange();
+                if (plan_->UpdateStepHistory(*candidate_context_)) {
+                    BackendBundle().NotifyStepHistoryUpdate();
                 }
                 expected_step_begin_time_seconds = step.end_time_seconds;
                 reached_target = step.reached_stop;
@@ -372,10 +363,8 @@ class SystemContinuousStateAdvancer::Implementation final {
                 "system with constraints, which they might open");
         }
         system_->CopyContinuousState(*accepted_context_, candidate_state_);
-        system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-            *candidate_context_, accepted_context_->time_seconds(),
-            candidate_state_,
-            accepted_context_->wheel_rail_projection_station_hints_meters());
+        plan_->SetStateWithHistory(*candidate_context_, accepted_context_->time_seconds(),
+                                   candidate_state_, *accepted_context_);
         backend_->SynchronizeContextLocalDataFrom(*accepted_context_);
         Backend().ReinitializeAfterExternalChange(
             accepted_context_->time_seconds(), candidate_state_);

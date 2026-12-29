@@ -2,11 +2,9 @@
 
 #include <stdexcept>
 
-#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
-#include "orvd/track_geometry/track_station_projection.h"
 
 namespace orvd::integrators {
 
@@ -73,18 +71,7 @@ void SystemRhsBridge::CalcStepEndCorrection(
 
 bool SystemRhsBridge::IsRecoverableFailure(
     const std::exception_ptr& failure) const noexcept {
-    if (!failure) {
-        return false;
-    }
-    try {
-        std::rethrow_exception(failure);
-    } catch (const track_geometry::TrackStationProjectionIterationLimit&) {
-        return true;
-    } catch (const multibody_constraints::ConstraintFailure&) {
-        return true;
-    } catch (...) {
-        return false;
-    }
+    return plan_->IsRecoverableTrialFailure(failure);
 }
 
 }  // namespace orvd::integrators

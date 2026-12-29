@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -10,6 +11,7 @@
 
 #include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_assembly_description.h"
@@ -386,6 +388,30 @@ void CheckGeneralizedForceBalanceOfASupportedArm() {
            "the static imbalance vanishes under the holding nominal force");
 }
 
+void CheckStateTransferWithoutHistory() {
+    Fixture fixture;
+    const SystemAssemblyDescription description(fixture.model);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto source = system.CreateDefaultRuntimeContext(0.0);
+    auto destination = system.CreateDefaultRuntimeContext(1.0);
+    const Eigen::Vector2d state(0.4, 2.0);
+    plan.SetStateWithHistory(*destination, 3.0, state, *source);
+    plan.SeedEvaluationCachesFrom(*source, *destination);
+    Expect(!plan.UpdateStepHistory(*destination) &&
+               destination->wheel_rail_projection_station_hints_meters().empty() &&
+               destination->time_seconds() == 3.0 &&
+               destination->generalized_positions()[0] == state[0] &&
+               destination->generalized_velocities()[0] == state[1],
+           "without history only the requested state and time are installed");
+    Expect(plan.IsRecoverableTrialFailure(std::make_exception_ptr(
+               orvd::multibody_constraints::ConstraintFailure("closure"))) &&
+               !plan.IsRecoverableTrialFailure(std::make_exception_ptr(
+                   std::invalid_argument("state"))) &&
+               !plan.IsRecoverableTrialFailure(nullptr),
+           "a closure failure permits a shorter trial, an invalid state does not");
+}
+
 void CheckForeignContextRefusal() {
     Fixture fixture;
     const SystemAssemblyDescription first_description(fixture.model);
@@ -394,6 +420,14 @@ void CheckForeignContextRefusal() {
     const SystemInstance second(second_description);
     const CompiledSystemPlan plan(first);
     auto foreign_context = second.CreateDefaultRuntimeContext(0.0);
+    auto own = first.CreateDefaultRuntimeContext(0.0);
+    const Eigen::Vector2d state(0.3, 1.0);
+    ExpectInvalidArgument([&] { plan.SetStateWithHistory(*own, 1.0, state, *foreign_context); },
+                          "the history must come from this system");
+    ExpectInvalidArgument([&] { plan.SetStateWithHistory(*foreign_context, 1.0, state, *own); },
+                          "a foreign destination cannot receive a state");
+    Expect(own->time_seconds() == 0.0 && foreign_context->time_seconds() == 0.0,
+           "a foreign transfer changes neither time");
     Eigen::VectorXd derivatives(2);
     derivatives.setConstant(17.0);
     bool refused = false;
@@ -412,6 +446,7 @@ void CheckForeignContextRefusal() {
 
 int main() {
     CheckStaticEvaluationAndStatePurity();
+    CheckStateTransferWithoutHistory();
     CheckForeignContextRefusal();
     CheckJointReactionAtCurrentSpringForce();
     CheckJointReactionAtCurrentRevoluteSpringTorque();

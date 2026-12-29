@@ -18,6 +18,7 @@
 /// semantics for the first real event-producing consumer are fixed in
 /// ADR-0003; an API appears only when that consumer does.
 
+#include <exception>
 #include <optional>
 #include <string>
 #include <vector>
@@ -67,6 +68,24 @@ class CompiledSystemPlan {
     [[nodiscard]] MultibodyComponentIndex derivative_component() const {
         return derivative_component_;
     }
+
+    /// Initialize, synchronize or commit a context. Only the step history comes from source.
+    /// A rejected transfer leaves the destination's time, state and history unchanged.
+    void SetStateWithHistory(SystemRuntimeContext& destination, double time_seconds,
+                             const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
+                             const SystemRuntimeContext& source) const;
+
+    /// After sampling a successful step, update history at its installed endpoint, all or none.
+    /// Returns true if there is history to account for, even when its values are unchanged.
+    [[nodiscard]] bool UpdateStepHistory(SystemRuntimeContext& candidate) const;
+
+    /// Before evaluating a perturbed column, reuse exact results from the same evaluation
+    /// method. Neither the base nor the destination's step history changes.
+    void SeedEvaluationCachesFrom(const SystemRuntimeContext& base,
+                                  SystemRuntimeContext& destination) const;
+
+    /// Whether a shorter step may resolve a trial failure. Does not apply to history updates.
+    [[nodiscard]] bool IsRecoverableTrialFailure(const std::exception_ptr& failure) const noexcept;
 
     /// Evaluates the state currently installed in `context` without writing q,
     /// v, z or any context-local input.  Whether that context is

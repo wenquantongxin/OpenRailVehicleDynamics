@@ -64,11 +64,9 @@ class SystemContinuousStateBackend final {
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& accepted_context);
 
-    /// Notifies the selected backend that accepted wheel--rail projection
-    /// history changed outside the continuous state.  Backends that retain a
-    /// linearization may invalidate it without resetting accepted numerical
-    /// history.
-    void NotifyAcceptedProjectionHistoryChange();
+    /// Account for a step history update outside the continuous state.
+    /// Invalidate any affected linearization without restarting the method.
+    void NotifyStepHistoryUpdate();
 
    private:
     class Implementation;
