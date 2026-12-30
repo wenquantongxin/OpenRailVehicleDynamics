@@ -13,6 +13,7 @@
 namespace orvd::integrators {
 
 namespace internal {
+class DerivativeBatch;
 class DenseFiniteDifferenceJacobianRegistration;
 enum class MaximumBdfOrder : int { kSecond = 2, kFifth = 5 };
 [[nodiscard]] constexpr int MaximumBdfOrderValue(MaximumBdfOrder order) noexcept {
@@ -71,6 +72,11 @@ class CvodeContinuousStateAdvancer final : public ContinuousStateAdvancer {
 
     class Implementation;
     std::unique_ptr<Implementation> implementation_;
+};
+
+class internal::DenseFiniteDifferenceJacobianRegistration final {
+   public:
+    static void Attach(CvodeContinuousStateAdvancer& advancer, DerivativeBatch& batch);
 };
 
 }  // namespace orvd::integrators

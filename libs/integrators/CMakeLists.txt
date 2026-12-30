@@ -16,6 +16,7 @@ add_library(orvd_integrators STATIC
     src/newmark_coordinate_layout.cc
     src/zhai_continuous_state_advancer.cc
     src/system_continuous_state_backend.cc
+    src/system_derivative_batch.cc
     src/system_continuous_state_advancer.cc
     src/system_coordinate_problem.cc
     src/system_rhs_bridge.cc

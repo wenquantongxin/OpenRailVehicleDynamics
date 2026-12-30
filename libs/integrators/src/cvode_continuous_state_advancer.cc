@@ -18,7 +18,7 @@
 #include <sunlinsol/sunlinsol_dense.h>
 #include <sunmatrix/sunmatrix_dense.h>
 
-#include "dense_finite_difference_jacobian_provider.h"
+#include "derivative_batch.h"
 #include "integrator_limits.h"
 
 namespace orvd::integrators {
@@ -136,55 +136,6 @@ void CopyNVectorToEigen(N_Vector source,
                 destination.data());
 }
 
-// The advancer forms the same differences for any number of workers.
-// A provider only evaluates the right-hand side at the requested states.
-class SerialDenseFiniteDifferenceJacobian final
-    : public internal::DenseFiniteDifferenceJacobianProvider {
-   public:
-    SerialDenseFiniteDifferenceJacobian(ContinuousStateRhs& rhs,
-                                        Eigen::Index state_size)
-        : rhs_(rhs), state_(state_size) {}
-
-    [[nodiscard]] int continuous_state_size() const noexcept override {
-        return static_cast<int>(state_.size());
-    }
-
-    [[nodiscard]] int requested_worker_count() const noexcept override {
-        return 1;
-    }
-
-    [[nodiscard]] internal::DenseFiniteDifferenceJacobianBatchResult
-    CalcPerturbedDerivatives(
-        double time_seconds,
-        const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
-        const Eigen::Ref<const Eigen::VectorXd>& increments,
-        Eigen::MatrixXd& perturbed_derivatives) override {
-        internal::DenseFiniteDifferenceJacobianBatchResult result;
-        state_ = continuous_state;
-        try {
-            for (Eigen::Index column = 0; column < state_.size(); ++column) {
-                state_[column] += increments[column];
-                ++result.attempted_right_hand_side_evaluation_count;
-                rhs_.CalcTimeDerivatives(time_seconds, state_,
-                                         perturbed_derivatives.col(column));
-                state_[column] = continuous_state[column];
-            }
-        } catch (...) {
-            result.first_failure = std::current_exception();
-        }
-        return result;
-    }
-
-    [[nodiscard]] bool IsRecoverableFailure(
-        const std::exception_ptr& failure) const noexcept override {
-        return rhs_.IsRecoverableFailure(failure);
-    }
-
-   private:
-    ContinuousStateRhs& rhs_;
-    Eigen::VectorXd state_;
-};
-
 }  // namespace
 
 class CvodeContinuousStateAdvancer::Implementation final {
@@ -205,7 +156,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
                                : CalcToleranceRatioIncrements),
           public_time_seconds_(initial_time_seconds),
           public_state_(std::move(initial_continuous_state)),
-          serial_jacobian_(rhs, public_state_.size()) {
+          serial_batch_(rhs, public_state_.size()) {
         ValidateConstruction(tolerances);
         InitializeResources(tolerances);
     }
@@ -271,23 +222,22 @@ class CvodeContinuousStateAdvancer::Implementation final {
                                     "CVodeGetNumLinSolvSetups"),
             RequireNonnegativeCount(jacobian_evaluations,
                                     "CVodeGetNumJacEvals"),
-            dense_jacobian_provider_->requested_worker_count()};
+            derivative_batch_->requested_worker_count()};
     }
 
-    void AttachDenseJacobianProvider(
-        internal::DenseFiniteDifferenceJacobianProvider& provider) {
-        if (dense_jacobian_provider_ != &serial_jacobian_) {
+    void AttachDerivativeBatch(internal::DerivativeBatch& batch) {
+        if (derivative_batch_ != &serial_batch_) {
             throw std::logic_error(
-                "CVODE continuous-state advancer: a dense Jacobian provider "
+                "CVODE continuous-state advancer: a derivative batch "
                 "is already attached");
         }
-        if (provider.continuous_state_size() != state_size_ ||
-            provider.requested_worker_count() < 1) {
+        if (batch.point_size() != state_size_ ||
+            batch.requested_worker_count() < 1) {
             throw std::invalid_argument(
-                "CVODE continuous-state advancer: the dense Jacobian provider "
-                "does not match this backend");
+                "CVODE continuous-state advancer: the derivative batch point size "
+                "differs from the state size or the requested worker count is not positive");
         }
-        dense_jacobian_provider_ = &provider;
+        derivative_batch_ = &batch;
     }
 
     void CopyPublicState(Eigen::Ref<Eigen::VectorXd> output) const {
@@ -604,28 +554,31 @@ class CvodeContinuousStateAdvancer::Implementation final {
             self.calc_increments_(self, time_seconds, state, state_derivatives, error_weights);
             const Eigen::Map<const Eigen::VectorXd> state_view(
                 N_VGetArrayPointer(state), self.state_size_);
-            const internal::DenseFiniteDifferenceJacobianBatchResult batch =
-                self.dense_jacobian_provider_->CalcPerturbedDerivatives(
-                    time_seconds, state_view, self.jacobian_increments_,
-                    self.perturbed_derivatives_);
+            for (int column = 0; column < self.state_size_; ++column) {
+                self.trial_states_.col(column) = state_view;
+                self.trial_states_(column, column) += self.jacobian_increments_[column];
+            }
+            const auto batch = self.derivative_batch_->Evaluate(
+                time_seconds, state_view, self.trial_states_, self.perturbed_derivatives_);
             if (batch.attempted_right_hand_side_evaluation_count < 0) {
                 throw std::runtime_error(
-                    "CVODE continuous-state advancer: the dense Jacobian "
-                    "provider returned a negative RHS count");
+                    "CVODE continuous-state advancer: the derivative batch "
+                    "reported a negative count of RHS evaluations");
             }
             self.jacobian_rhs_evaluations_ +=
                 static_cast<std::uint64_t>(
                     batch.attempted_right_hand_side_evaluation_count);
-            if (batch.first_failure != nullptr) {
-                std::rethrow_exception(batch.first_failure);
+            if (batch.baseline_failure) std::rethrow_exception(batch.baseline_failure);
+            for (const auto& failure : batch.failures) {
+                if (failure) std::rethrow_exception(failure);
             }
-            // A provider with a baseline of its own evaluated that too.
+            // A separate baseline adds one RHS evaluation to the derivative batch.
             const bool own_baseline = batch.baseline_derivatives != nullptr;
             if (batch.attempted_right_hand_side_evaluation_count !=
                 self.state_size_ + (own_baseline ? 1 : 0)) {
                 throw std::runtime_error(
-                    "CVODE continuous-state advancer: the dense Jacobian "
-                    "provider did not evaluate every state column");
+                    "CVODE continuous-state advancer: the derivative batch must count "
+                    "one RHS evaluation per state column and one for a separate baseline, if any");
             }
 
             const double* const baseline_derivative_data =
@@ -647,10 +600,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
             return 0;
         } catch (...) {
             self.backend_exception_ = std::current_exception();
-            return self.dense_jacobian_provider_->IsRecoverableFailure(
-                       self.backend_exception_)
-                       ? 1
-                       : -1;
+            return self.rhs_->IsRecoverableFailure(self.backend_exception_) ? 1 : -1;
         }
     }
 
@@ -746,6 +696,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
                                  resources_.matrix),
             "CVodeSetLinearSolver");
         jacobian_increments_.resize(state_size_);
+        trial_states_.resize(state_size_, state_size_);
         perturbed_derivatives_.resize(state_size_, state_size_);
         RequireCvodeSuccess(
             CVodeSetJacFn(resources_.memory,
@@ -802,10 +753,10 @@ class CvodeContinuousStateAdvancer::Implementation final {
     double public_time_seconds_;
     Eigen::VectorXd public_state_;
     CvodeResources resources_;
-    SerialDenseFiniteDifferenceJacobian serial_jacobian_;
-    internal::DenseFiniteDifferenceJacobianProvider*
-        dense_jacobian_provider_{&serial_jacobian_};
+    internal::SerialDerivativeBatch serial_batch_;
+    internal::DerivativeBatch* derivative_batch_{&serial_batch_};
     Eigen::VectorXd jacobian_increments_;
+    Eigen::MatrixXd trial_states_;
     Eigen::MatrixXd perturbed_derivatives_;
     std::uint64_t jacobian_rhs_evaluations_{0};
     std::optional<ContinuousStateDenseOutputInterval> dense_interval_;
@@ -836,8 +787,8 @@ int CvodeContinuousStateAdvancer::last_bdf_order() const {
 
 void internal::DenseFiniteDifferenceJacobianRegistration::Attach(
     CvodeContinuousStateAdvancer& advancer,
-    DenseFiniteDifferenceJacobianProvider& provider) {
-    advancer.implementation_->AttachDenseJacobianProvider(provider);
+    DerivativeBatch& batch) {
+    advancer.implementation_->AttachDerivativeBatch(batch);
 }
 
 int CvodeContinuousStateAdvancer::continuous_state_size() const {

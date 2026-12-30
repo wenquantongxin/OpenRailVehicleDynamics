@@ -27,6 +27,7 @@
 #include <omp.h>
 
 #include "equilibrium/equilibrium_fixtures.h"
+#include "system_derivative_batch.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
@@ -286,9 +287,9 @@ void CheckContactTimings(const cfg::AssembledVehicleSystem& assembled,
            name + ": an evaluation that fails counts for the time it took");
 }
 
-// Where the solver takes finite differences by a method of its own, both ends of every
-// difference in CVODE's Jacobian are solved by it: the provider evaluates a baseline before
-// the columns and loads their unmoved wheels from it, whatever the threads. With springs
+// When the solver uses a distinct method for finite differences, the derivative batch
+// uses it for both sides of each difference in CVODE's Jacobian and reuses the baseline
+// loads for unchanged wheels, regardless of the thread count. With springs
 // that bear more in the workspaces for differences, the run stays within kPairedAgreement of
 // the plain one, which a difference with one end from each method does not, and two threads
 // match the full team. Baselines are timed separately. A solver that takes all wheels at
@@ -385,6 +386,30 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
     solver.distinct_finite_differences = true;
     solver.finite_difference_support_newtons = kFiniteDifferenceSupport;
     check_seed();
+    // One worker sees both points. At each, only the two wheels of the
+    // perturbed wheelset should need solving, even after the other point.
+    const auto& model = assembled.model();
+    Eigen::MatrixXd points = initial.replicate(1, 2);
+    for (int column = 0; column < 2; ++column) {
+        const auto& carrier = assembled.wheel_rail_contact_force_plan()->carrier_definition(column);
+        const auto wheelset = model.GetRigidBodyByName(carrier.body_name);
+        points(model.num_generalized_positions() +
+                   model.GetFreeBodyVelocityRange(wheelset).start(),
+               column) += 0.01;
+    }
+    std::vector<std::unique_ptr<orvd::system_assembly::SystemRuntimeContext>> contexts;
+    contexts.push_back(system.CreateFiniteDifferenceRuntimeContext(start));
+    integrators::internal::SystemDerivativeBatch batch(
+        system, assembled.compiled_plan(), context, std::move(contexts),
+        system.CreateFiniteDifferenceRuntimeContext(start), integrators::NoCallTimeAppliedForces{});
+    Eigen::MatrixXd derivatives(state_size, points.cols());
+    solver.finite_difference_solves = 0;
+    const auto result = batch.Evaluate(start, initial, points, derivatives);
+    Expect(!result.baseline_failure && result.failures.size() == 2 &&
+               !result.failures[0] && !result.failures[1] &&
+               solver.finite_difference_solves == static_cast<int>(wheels) + 4,
+           name + ": each point must reuse the baseline loads on every unchanged wheel");
+
     const Run more = run(threads);
     Expect(!more.failed && more.jacobians > 0 &&
                more.jacobian_evaluations == more.jacobians * (columns + 1) &&

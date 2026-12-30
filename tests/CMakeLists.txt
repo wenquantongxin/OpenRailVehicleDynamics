@@ -1213,7 +1213,8 @@ add_executable(verify_exchanged_contact_solver
     wheel_rail_contact/wheel_rail_contact_solver_header_self_containment.cc
     equilibrium/verify_exchanged_contact_solver.cc)
 orvd_configure_first_party_target(verify_exchanged_contact_solver)
-target_include_directories(verify_exchanged_contact_solver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(verify_exchanged_contact_solver PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/libs/integrators/src)
 target_link_libraries(verify_exchanged_contact_solver
     PRIVATE orvd_equilibrium orvd_vehicle_simulation OpenMP::OpenMP_CXX)
 add_test(NAME verify_exchanged_contact_solver

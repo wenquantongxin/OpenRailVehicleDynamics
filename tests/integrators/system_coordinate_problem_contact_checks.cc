@@ -22,6 +22,7 @@
 #include "orvd/wheel_rail_contact/eec_fastsim_solver.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
 #include "system_coordinate_problem.h"
+#include "system_derivative_batch.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "system_integration_test_configuration.h"
 #include "../track_geometry/track_geometry_test_lines.h"
@@ -361,6 +362,36 @@ void CheckStepHistory() {
     }
     RequireUnchanged(system, *candidate, before);
 
+    // Construct the workers while the rear station is still too far away.
+    using orvd::integrators::internal::SystemDerivativeBatch;
+    const auto workers = [&] {
+        std::vector<std::unique_ptr<SystemRuntimeContext>> contexts;
+        for (int index = 0; index < 2; ++index)
+            contexts.push_back(system.CreateFiniteDifferenceRuntimeContext(0.0));
+        return contexts;
+    };
+    SystemDerivativeBatch batch(system, plan, *candidate, workers(), nullptr,
+                                NoCallTimeAppliedForces{});
+    Eigen::MatrixXd points = state.replicate(1, 2);
+    Eigen::MatrixXd derivatives = Eigen::MatrixXd::Zero(state.size(), points.cols());
+    points.col(1).segment<4>(model.GetFreeBodyPositionRange(second).start()).setZero();
+    for (int projection = 0; projection < 2; ++projection) {
+        const auto result = batch.Evaluate(1.0, state, points, derivatives);
+        Require(result.failures.size() == 2 && result.failures[0] && result.failures[1] &&
+                    plan.IsRecoverableTrialFailure(result.failures[projection]) &&
+                    !plan.IsRecoverableTrialFailure(result.failures[1 - projection]),
+                "projection and invalid quaternion failures must follow their columns");
+        points.col(0).swap(points.col(1));
+    }
+    points.col(1) = state;
+    SystemDerivativeBatch separate(system, plan, *candidate, workers(),
+                                   system.CreateFiniteDifferenceRuntimeContext(0.0),
+                                   NoCallTimeAppliedForces{});
+    const auto failed = separate.Evaluate(1.0, state, points, derivatives);
+    Require(failed.baseline_failure && failed.attempted_right_hand_side_evaluation_count == 1 &&
+                failed.failures.empty() && derivatives.isZero(),
+            "a failed baseline must be the only attempted evaluation");
+
     auto source = system.CreateFiniteDifferenceRuntimeContext(0.0);
     system.SetTimeContinuousStateAndWheelRailProjectionHints(
         *source, 2.0, state, std::array{198.0, 198.0});
@@ -388,6 +419,14 @@ void CheckStepHistory() {
     plan.SeedEvaluationCachesFrom(*source, *candidate);
     RequireUnchanged(system, *candidate, updated);
     RequireHints(*source, {198.0, 198.0});
+
+    const auto result = batch.Evaluate(3.0, state, points, derivatives);
+    Require(result.failures.size() == 2 && !result.failures[0] && !result.failures[1],
+            "every worker must take the current projection stations before a batch");
+    Eigen::VectorXd reference(state.size());
+    plan.CalcStateTimeDerivatives(*candidate, reference);
+    Require(SameBits(reference, derivatives.col(0)) && SameBits(reference, derivatives.col(1)),
+            "both trial points must agree with the unperturbed derivative");
 }
 
 void CheckHeldInputSynchronization() {

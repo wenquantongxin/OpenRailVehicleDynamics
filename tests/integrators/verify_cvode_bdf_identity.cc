@@ -1,14 +1,16 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include <Eigen/Dense>
 
 #include "cvode_continuous_state_advancer.h"
-#include "dense_finite_difference_jacobian_provider.h"
+#include "derivative_batch.h"
 
 namespace {
 
@@ -145,25 +147,65 @@ void CheckNearEquilibrium(MaximumBdfOrder order, double relative, double positio
     ExpectNear(state[1], v, absolute[1] + relative * std::abs(v), "supported mass velocity");
 }
 
-class RecordingColumns final
-    : public orvd::integrators::internal::DenseFiniteDifferenceJacobianProvider {
+class RecordingColumns final : public orvd::integrators::internal::DerivativeBatch {
    public:
-    int continuous_state_size() const noexcept override { return 2; }
+    int point_size() const noexcept override { return 2; }
     int requested_worker_count() const noexcept override { return 1; }
-    bool IsRecoverableFailure(const std::exception_ptr&) const noexcept override { return false; }
 
-    orvd::integrators::internal::DenseFiniteDifferenceJacobianBatchResult
-    CalcPerturbedDerivatives(double, const Eigen::Ref<const Eigen::VectorXd>& state,
-                             const Eigen::Ref<const Eigen::VectorXd>& increments,
-                             Eigen::MatrixXd& derivatives) override {
-        observed = increments;
+    orvd::integrators::internal::DerivativeBatchResult Evaluate(
+        double, const Eigen::Ref<const Eigen::VectorXd>& state,
+        const Eigen::Ref<const Eigen::MatrixXd>& points,
+        Eigen::Ref<Eigen::MatrixXd> derivatives) override {
+        observed = points.diagonal() - state;
         // The oscillator at zero frequency has derivatives (v, 0).
-        derivatives << state[1], state[1] + increments[1], 0.0, 0.0;
-        return {2, {}};
+        derivatives.row(0) = points.row(1);
+        derivatives.row(1).setZero();
+        return {.attempted_right_hand_side_evaluation_count = 2, .failures = failures};
     }
 
     Eigen::Vector2d observed = Eigen::Vector2d::Zero();
+    std::array<std::exception_ptr, 2> failures{};
 };
+
+void CheckSerialFailure() {
+    struct Refusal final : ContinuousStateRhs {
+        int continuous_state_size() const override { return 2; }
+        void CalcTimeDerivatives(double, const Eigen::Ref<const Eigen::VectorXd>&,
+                                 Eigen::Ref<Eigen::VectorXd>) override {
+            throw std::runtime_error("trial refused");
+        }
+    } rhs;
+    orvd::integrators::internal::SerialDerivativeBatch batch(rhs, rhs.continuous_state_size());
+    const Eigen::Matrix2d points = Eigen::Matrix2d::Identity();
+    Eigen::Matrix2d derivatives;
+    const auto result = batch.Evaluate(0.0, Eigen::Vector2d::Zero(), points, derivatives);
+    Expect(result.attempted_right_hand_side_evaluation_count == 1 &&
+               result.failures.size() == 1 && result.failures.front(),
+           "an untried point must have no entry after a serial failure");
+}
+
+void CheckFirstFailedColumn(MaximumBdfOrder order) {
+    struct Failure {
+        int column;
+    };
+    LinearOscillatorRhs rhs(1.0);
+    RecordingColumns columns;
+    columns.failures[1] = std::make_exception_ptr(Failure{1});
+    columns.failures[0] = std::make_exception_ptr(Failure{0});
+    CvodeContinuousStateAdvancer advancer(
+        rhs, 0.0, Eigen::Vector2d(1.0, 0.0), MakeTolerances(), order);
+    orvd::integrators::internal::DenseFiniteDifferenceJacobianRegistration::Attach(
+        advancer, columns);
+    Eigen::VectorXd endpoint(2);
+    try {
+        (void)advancer.AdvanceOneInternalStepToward(1.0, endpoint);
+        Expect(false, "a failed column must stop the advance");
+    } catch (const Failure& failure) {
+        Expect(failure.column == 0, "BDF reports the lowest failed column");
+        Expect(advancer.integration_statistics().linear_solver_right_hand_side_evaluation_count == 2,
+               "BDF counts both attempts before reporting the failure");
+    }
+}
 
 void CheckToleranceRatioIncrements(MaximumBdfOrder order) {
     const double root = std::sqrt(std::numeric_limits<double>::epsilon());
@@ -261,10 +303,12 @@ void CheckPerInstanceBdfOrderIdentity() {
 
 int main() {
     CheckPerInstanceBdfOrderIdentity();
+    CheckSerialFailure();
     for (auto order : {MaximumBdfOrder::kSecond, MaximumBdfOrder::kFifth}) {
         CheckNearEquilibrium(order, 1.0e-6, 1.0e-7);
         CheckNearEquilibrium(order, 1.0e-8, 1.0e-9);
         CheckToleranceRatioIncrements(order);
+        CheckFirstFailedColumn(order);
     }
     if (failure_count != 0) {
         std::printf("CVODE BDF identity checks failed: %d\n", failure_count);
