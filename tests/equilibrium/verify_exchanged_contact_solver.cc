@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -325,15 +326,17 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
         std::size_t largest_load_call{};
         orvd::vehicle_simulation::IntegrationTimings timings;
     };
-    const auto run = [&](int with_threads) {
+    const integrators::ContinuousStateErrorTolerances tolerances{
+        1e-6, Eigen::VectorXd::Constant(state_size, 1e-8)};
+    const integrators::CvodeBdf2Configuration cvode{tolerances};
+    const auto run = [&](int with_threads,
+                         integrators::SystemIntegrationMethodConfiguration method) {
         system.SetTimeContinuousStateAndWheelRailProjectionHints(context, start, initial, hints);
         omp_set_num_threads(with_threads);
         solver.finite_difference_solves = 0;
         solver.largest_finite_difference_call = 0;
         solver.largest_load_call = 0;
-        integrators::SystemIntegrationConfiguration configuration{
-            integrators::CvodeBdf2Configuration{
-                {1e-6, Eigen::VectorXd::Constant(state_size, 1e-8)}}};
+        integrators::SystemIntegrationConfiguration configuration{std::move(method)};
         configuration.times_wheel_rail_contact = true;
         VehicleIntegration integration(std::move(configuration), assembled, context, start + 1.0,
                                        [](const orvd::vehicle_simulation::IntegrationFailure&) {});
@@ -376,7 +379,7 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                name + ": identical inputs reuse the base loads only with the same method");
     };
     check_seed();
-    const Run plain = run(threads);
+    const Run plain = run(threads, cvode);
     Expect(!plain.failed && plain.jacobians > 0 &&
                plain.jacobian_evaluations == plain.jacobians * columns &&
                plain.finite_difference_solves == 0 &&
@@ -410,7 +413,7 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                solver.finite_difference_solves == static_cast<int>(wheels) + 4,
            name + ": each point must reuse the baseline loads on every unchanged wheel");
 
-    const Run more = run(threads);
+    const Run more = run(threads, cvode);
     Expect(!more.failed && more.jacobians > 0 &&
                more.jacobian_evaluations == more.jacobians * (columns + 1) &&
                more.finite_difference_solves >= more.jacobians * wheels &&
@@ -425,7 +428,7 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                    more.timings.advance_wall_seconds,
            name + ": the baselines and the contact within them are timed apart from the columns");
 
-    const Run two = run(2);
+    const Run two = run(2, cvode);
     Expect(!two.failed && two.workers == 2 && two.jacobians > 0 &&
                two.jacobian_evaluations == two.jacobians * (columns + 1) &&
                same(two.end, more.end),
@@ -433,7 +436,7 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
 
     if (solver.TakesAllWheelsAtOnce()) {
         solver.finite_differences_one_by_one = true;
-        const Run apart = run(threads);
+        const Run apart = run(threads, cvode);
         solver.finite_differences_one_by_one = false;
         const int separate = std::min(threads, static_cast<int>(wheels));
         Expect(more.contact_workers == 1 && apart.contact_workers == separate &&
@@ -444,7 +447,18 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                       "where the run did");
     }
 
+    // Both methods now give the same loads, so only the call count distinguishes them.
     solver.finite_difference_support_newtons = 0.0;
+    const integrators::Radau5Configuration radau5{tolerances};
+    const Run serial = run(1, radau5);
+    const Run parallel = run(threads, radau5);
+    Expect(serial.finite_difference_solves == 0 && parallel.finite_difference_solves == 0,
+           name + ": Radau5 must use the ordinary contact method for every column");
+    const auto bytes = static_cast<std::size_t>(state_size) * sizeof(double);
+    Expect(!serial.failed && !parallel.failed && serial.workers == 1 && parallel.workers > 1 &&
+               std::memcmp(serial.end.data(), parallel.end.data(), bytes) == 0,
+           name + ": serial and parallel Radau5 must reach bitwise identical endpoints");
+
     solver.distinct_finite_differences = false;
     omp_set_num_threads(threads);
     system.SetTimeContinuousStateAndWheelRailProjectionHints(context, start, initial, hints);

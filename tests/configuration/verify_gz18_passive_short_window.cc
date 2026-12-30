@@ -367,6 +367,7 @@ int main(int argc, char** argv) {
     Eigen::VectorXd initial_state(109);
     scenario.vehicle_system->system().CopyContinuousState(accepted,
                                                             initial_state);
+    accepted.SetCoreCount(1);
     const auto sample_times = MakeSampleTimes();
     auto advancer = std::make_unique<orvd::integrators::SystemContinuousStateAdvancer>(
         scenario.vehicle_system->system(), scenario.vehicle_system->compiled_plan(), accepted,
@@ -381,6 +382,10 @@ int main(int argc, char** argv) {
     const Eigen::MatrixXd dense_states =
         advancer->AdvanceToWithDenseStateSamples(sample_times.back(),
                                                  sample_times);
+    const auto work = advancer->integration_statistics();
+    Require(work.successful_internal_step_count > 1 &&
+                work.jacobian_evaluation_count >= work.successful_internal_step_count,
+            "Radau5 must invalidate the Jacobian after each update of contact history");
     Eigen::VectorXd final_state(109);
     scenario.vehicle_system->system().CopyContinuousState(accepted,
                                                             final_state);

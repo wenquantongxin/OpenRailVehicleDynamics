@@ -9,17 +9,23 @@
 
 namespace orvd::integrators {
 
+namespace internal {
+class DerivativeBatch;
+}
+
 /// Research adapter for the pure-C++ Radau5 numerical core.
 ///
 /// This declaration deliberately remains below `src/`; it is not installed and
 /// does not create a public backend-selection commitment.
 class Radau5ContinuousStateAdvancer final : public ContinuousStateAdvancer {
    public:
+    /// The borrowed batch must outlive the advancer. Without it, rhs evaluates columns one by one.
     Radau5ContinuousStateAdvancer(
         ContinuousStateRhs& rhs,
         double initial_time_seconds,
         Eigen::VectorXd initial_continuous_state,
-        ContinuousStateErrorTolerances tolerances);
+        ContinuousStateErrorTolerances tolerances,
+        internal::DerivativeBatch* batch = nullptr);
     ~Radau5ContinuousStateAdvancer() override;
 
     Radau5ContinuousStateAdvancer(const Radau5ContinuousStateAdvancer&) =

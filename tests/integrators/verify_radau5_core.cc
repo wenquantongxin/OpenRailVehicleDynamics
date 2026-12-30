@@ -11,6 +11,8 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -1378,6 +1380,124 @@ void VerifyMultiColumnSerialJacobianBaseline() {
            "published a partial endpoint");
 }
 
+struct BatchProbe final : RhsEvaluator {
+    Eigen::Vector4d initial{1.0, -2.0, 0.5, 3.0};
+    bool finish_batch{};
+    int retries_on_one{};
+    bool retry_three{};
+    std::optional<Failure::Reason> failure_on_two;
+    std::vector<int> columns;
+    std::array<std::vector<double>, 4> points;
+    std::vector<Eigen::Vector4d> stages;
+
+    int continuous_state_size() const noexcept override { return 4; }
+
+    RhsEvaluationStatus Evaluate(
+        double time, const Eigen::Ref<const Eigen::VectorXd>& state,
+        Eigen::Ref<Eigen::VectorXd> derivatives) noexcept override {
+        derivatives = -state;
+        derivatives[1] *= 2;
+        derivatives[2] *= 4;
+        derivatives[3] *= 8;
+        if (time != 0.0) stages.push_back(state);
+        if (time == 0.0 && state != initial) {
+            Eigen::Index column;
+            (state - initial).cwiseAbs().maxCoeff(&column);
+            columns.push_back(static_cast<int>(column));
+            points[column].push_back(state[column]);
+            const int attempt = static_cast<int>(points[column].size());
+            if ((column == 1 && attempt <= retries_on_one) ||
+                (column == 3 && retry_three && attempt == 1)) {
+                return RhsEvaluationStatus::kRecoverableFailure;
+            }
+            if (column == 2 && failure_on_two) {
+                if (*failure_on_two == Failure::Reason::kFatalRhs) {
+                    return RhsEvaluationStatus::kFatalFailure;
+                }
+                derivatives[0] = std::numeric_limits<double>::quiet_NaN();
+            }
+        }
+        return RhsEvaluationStatus::kSuccess;
+    }
+
+    std::size_t EvaluateBatch(
+        double time, const Eigen::Ref<const Eigen::VectorXd>& baseline,
+        const Eigen::Ref<const Eigen::MatrixXd>& states,
+        Eigen::Ref<Eigen::MatrixXd> derivatives,
+        std::span<RhsEvaluationStatus> statuses) noexcept override {
+        if (!finish_batch) {
+            return RhsEvaluator::EvaluateBatch(time, baseline, states, derivatives, statuses);
+        }
+        for (std::size_t index = 0; index < statuses.size(); ++index) {
+            statuses[index] = Evaluate(time, states.col(index), derivatives.col(index));
+        }
+        return statuses.size();
+    }
+};
+
+void VerifyJacobianBatches() {
+    using Reason = Failure::Reason;
+    const auto advance = [](BatchProbe& rhs, std::optional<Reason> expected) {
+        Core core(rhs, 0.0, rhs.initial, 1.0e-8, Eigen::Vector4d::Constant(1.0e-10));
+        core.SetSuggestedStepSizeForTesting(1.0e-4);
+        std::optional<Reason> failure;
+        try {
+            (void)core.AdvanceOneAcceptedStepToward(1.0e-4);
+        } catch (const Failure& error) {
+            failure = error.reason();
+        }
+        Expect(failure == expected, "the earliest unresolved column must decide the failure");
+        const auto work = core.statistics();
+        Expect(work.jacobian_evaluation_count == 1 &&
+                   work.linear_solver_right_hand_side_evaluation_count == rhs.columns.size(),
+               "count every attempted column, including those after a fatal error");
+        for (int column = 0; column < 4; ++column) {
+            double increment = std::sqrt(1.0e-16 * std::abs(rhs.initial[column]));
+            for (double value : rhs.points[column]) {
+                Expect(value == rhs.initial[column] + increment,
+                       "only the retried column may shrink its perturbation");
+                increment *= 0.1;
+            }
+        }
+        Eigen::Vector4d endpoint;
+        core.CopyCurrentState(endpoint);
+        Expect(expected ? endpoint == rhs.initial : core.current_time_seconds() == 1.0e-4,
+               "a failed batch must not publish an endpoint");
+        return endpoint;
+    };
+    BatchProbe reference;
+    const auto endpoint = advance(reference, std::nullopt);
+    for (bool full : {false, true}) {
+        for (bool multiple : {false, true}) {
+            BatchProbe rhs;
+            rhs.finish_batch = full;
+            rhs.retries_on_one = 2;
+            rhs.retry_three = multiple;
+            auto expected = full ? std::vector{0, 1, 2, 3, 1} : std::vector{0, 1, 1, 1, 2, 3};
+            if (multiple) expected.push_back(3);
+            if (full) expected.push_back(1);
+            Expect(advance(rhs, std::nullopt) == endpoint && rhs.stages == reference.stages,
+                   "a retried response must fill its original Jacobian column");
+            Expect(rhs.columns == expected, "retry only failed or untried points in column order");
+        }
+        for (auto reason : {Reason::kFatalRhs, Reason::kNonFiniteRhs}) {
+            BatchProbe rhs;
+            rhs.finish_batch = full;
+            rhs.retries_on_one = 1;
+            rhs.failure_on_two = reason;
+            advance(rhs, reason);
+            Expect(rhs.columns == (full ? std::vector{0, 1, 2, 3, 1} : std::vector{0, 1, 1, 2}),
+                   "a terminal column must wait for earlier retries without being retried");
+        }
+        BatchProbe exhausted;
+        exhausted.finish_batch = full;
+        exhausted.retries_on_one = 5;
+        exhausted.failure_on_two = Reason::kFatalRhs;
+        advance(exhausted, Reason::kRecoverableRhsExhausted);
+        Expect(exhausted.points[1].size() == 5, "exhaust the earlier column before reporting");
+    }
+}
+
 void VerifyRecoverableRhsPolicies() {
     // Baseline and the single Jacobian column are attempts 1 and 2. Attempt 3
     // is therefore the first Newton-stage RHS and must reduce the trial.
@@ -2389,6 +2509,7 @@ int main() {
             VerifySixthNewtonPredictionBoundary);
         run("multi-column serial Jacobian baseline",
             VerifyMultiColumnSerialJacobianBaseline);
+        run("Jacobian batches", VerifyJacobianBatches);
         run("recoverable RHS", VerifyRecoverableRhsPolicies);
         run("endpoint/nonfinite RHS",
             VerifyEndpointAndNonFiniteRhsClassification);

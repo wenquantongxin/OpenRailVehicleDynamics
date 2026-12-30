@@ -319,6 +319,7 @@ void CheckSystemIntegrationRecipeIdentity() {
         std::make_unique<SystemContinuousStateAdvancer>(
             system, plan, *fifth_order_context, SystemIntegrationConfiguration{orvd::integrators::CvodeBdf5Configuration{MakeTolerances(2)}},
             NoCallTimeAppliedForces{});
+    radau5_context->SetCoreCount(1);
     std::unique_ptr<SystemContinuousStateAdvancer> radau5_advancer =
         std::make_unique<SystemContinuousStateAdvancer>(
             system, plan, *radau5_context, SystemIntegrationConfiguration{orvd::integrators::Radau5Configuration{MakeTolerances(2)}},

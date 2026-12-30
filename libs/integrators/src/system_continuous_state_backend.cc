@@ -22,6 +22,22 @@
 namespace orvd::integrators::internal {
 namespace {
 
+std::unique_ptr<SystemDerivativeBatch> MakeDerivativeBatch(
+    const system_assembly::SystemInstance& system,
+    const system_assembly::CompiledSystemPlan& plan,
+    const system_assembly::SystemRuntimeContext& candidate,
+    NoCallTimeAppliedForces forces, auto make_context,
+    std::unique_ptr<system_assembly::SystemRuntimeContext> baseline = nullptr) {
+    const int workers = multibody_runtime::internal::EvaluationWorkerCount(
+        candidate.core_count(), system.continuous_state_size());
+    if (workers == 1 && !baseline) return nullptr;
+    std::vector<std::unique_ptr<system_assembly::SystemRuntimeContext>> contexts;
+    contexts.reserve(static_cast<std::size_t>(workers));
+    for (int index = 0; index < workers; ++index) contexts.push_back(make_context());
+    return std::make_unique<SystemDerivativeBatch>(
+        system, plan, candidate, std::move(contexts), std::move(baseline), forces);
+}
+
 template <class Configuration, int Order>
 struct CvodeRuntime final {
     static constexpr auto kIdentifier =
@@ -35,22 +51,13 @@ struct CvodeRuntime final {
                  NoCallTimeAppliedForces forces)
         : rhs(system, plan, candidate, forces) {
         rhs.SynchronizeContextLocalDataFrom(accepted);
-        const int workers = multibody_runtime::internal::EvaluationWorkerCount(
-            candidate.core_count(), system.continuous_state_size());
-        // Even with one worker, a distinct method must also evaluate the baseline
-        // so both sides of the difference use that method.
+        const auto make_context = [&] {
+            return system.CreateFiniteDifferenceRuntimeContext(candidate.time_seconds());
+        };
+        // Both sides of the difference must use the same method, even with one worker.
         const bool distinct = system.uses_distinct_finite_difference_method();
-        if (workers > 1 || distinct) {
-            const auto make_context = [&] {
-                return system.CreateFiniteDifferenceRuntimeContext(candidate.time_seconds());
-            };
-            std::vector<std::unique_ptr<system_assembly::SystemRuntimeContext>> contexts;
-            contexts.reserve(static_cast<std::size_t>(workers));
-            for (int index = 0; index < workers; ++index) contexts.push_back(make_context());
-            batch = std::make_unique<SystemDerivativeBatch>(
-                system, plan, candidate, std::move(contexts),
-                distinct ? make_context() : nullptr, forces);
-        }
+        batch = MakeDerivativeBatch(system, plan, candidate, forces, make_context,
+                                    distinct ? make_context() : nullptr);
         advancer = std::make_unique<CvodeContinuousStateAdvancer>(
             rhs, accepted.time_seconds(), initial,
             std::move(configuration.tolerances),
@@ -89,17 +96,23 @@ struct Radau5Runtime final {
                   NoCallTimeAppliedForces forces)
         : rhs(system, plan, candidate, forces) {
         rhs.SynchronizeContextLocalDataFrom(accepted);
+        batch = MakeDerivativeBatch(system, plan, candidate, forces, [&] {
+            return system.CreateDefaultRuntimeContext(candidate.time_seconds());
+        });
         advancer = std::make_unique<Radau5ContinuousStateAdvancer>(
-            rhs, accepted.time_seconds(), initial, std::move(configuration.tolerances));
+            rhs, accepted.time_seconds(), initial, std::move(configuration.tolerances),
+            batch.get());
     }
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& accepted) {
         rhs.SynchronizeContextLocalDataFrom(accepted);
+        if (batch) batch->SynchronizeContextLocalDataFrom(accepted);
     }
     void NotifyStepHistoryUpdate() noexcept {
         advancer->InvalidateLinearizationAfterNumericalRhsHistoryChange();
     }
     SystemRhsBridge rhs;
+    std::unique_ptr<SystemDerivativeBatch> batch;
     std::unique_ptr<Radau5ContinuousStateAdvancer> advancer;
 };
 

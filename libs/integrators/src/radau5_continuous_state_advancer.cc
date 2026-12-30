@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "derivative_batch.h"
 #include "orvd/integrators/system_integration_configuration.h"
 #include "orvd/radau5/radau5_core.h"
 
@@ -57,8 +58,12 @@ class Radau5ContinuousStateAdvancer::Implementation final {
     class Callback final : public radau5::RhsEvaluator,
                            public radau5::StepEndCorrector {
        public:
-        Callback(ContinuousStateRhs& rhs, int state_size)
-            : rhs_(&rhs), state_size_(state_size) {}
+        Callback(ContinuousStateRhs& rhs, internal::DerivativeBatch* batch)
+            : rhs_(&rhs), state_size_(rhs.continuous_state_size()), batch_(batch) {}
+
+        [[nodiscard]] int requested_worker_count() const noexcept {
+            return batch_ ? batch_->requested_worker_count() : 1;
+        }
 
         [[nodiscard]] int continuous_state_size() const noexcept override {
             return state_size_;
@@ -73,6 +78,41 @@ class Radau5ContinuousStateAdvancer::Implementation final {
             });
         }
 
+        [[nodiscard]] std::size_t EvaluateBatch(
+            double time_seconds,
+            const Eigen::Ref<const Eigen::VectorXd>& baseline_state,
+            const Eigen::Ref<const Eigen::MatrixXd>& trial_states,
+            Eigen::Ref<Eigen::MatrixXd> derivatives,
+            std::span<radau5::RhsEvaluationStatus> statuses) noexcept override {
+            if (!batch_) {
+                return RhsEvaluator::EvaluateBatch(
+                    time_seconds, baseline_state, trial_states, derivatives, statuses);
+            }
+            try {
+                const auto result = batch_->Evaluate(
+                    time_seconds, baseline_state, trial_states, derivatives);
+                recoverable_exception_ = nullptr;
+                bool found_fatal = false;
+                for (std::size_t index = 0; index < result.failures.size(); ++index) {
+                    const auto& error = result.failures[index];
+                    if (!error) {
+                        statuses[index] = radau5::RhsEvaluationStatus::kSuccess;
+                    } else if (rhs_->IsRecoverableFailure(error)) {
+                        statuses[index] = radau5::RhsEvaluationStatus::kRecoverableFailure;
+                        if (!recoverable_exception_) recoverable_exception_ = error;
+                    } else {
+                        statuses[index] = radau5::RhsEvaluationStatus::kFatalFailure;
+                        if (!found_fatal) fatal_exception_ = error;
+                        found_fatal = true;
+                    }
+                }
+                return result.failures.size();
+            } catch (...) {
+                fatal_exception_ = std::current_exception();
+                return 0;
+            }
+        }
+
         [[nodiscard]] radau5::RhsEvaluationStatus CalcStepEndCorrection(
             const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
             double end_time_seconds,
@@ -84,36 +124,52 @@ class Radau5ContinuousStateAdvancer::Implementation final {
             });
         }
 
-        [[nodiscard]] const std::exception_ptr& exception() const noexcept {
-            return exception_;
+        [[nodiscard]] std::exception_ptr ExceptionFor(
+            radau5::Failure::Reason reason) const noexcept {
+            if (reason == radau5::Failure::Reason::kFatalRhs) return fatal_exception_;
+            if (reason == radau5::Failure::Reason::kRecoverableRhsExhausted) {
+                return recoverable_exception_;
+            }
+            return nullptr;
         }
 
-        void ClearException() noexcept { exception_ = nullptr; }
+        void ClearExceptions() noexcept {
+            fatal_exception_ = nullptr;
+            recoverable_exception_ = nullptr;
+        }
 
        private:
         radau5::RhsEvaluationStatus EvaluateTrial(auto evaluate) noexcept {
             try {
                 evaluate();
-                exception_ = nullptr;
+                recoverable_exception_ = nullptr;
                 return radau5::RhsEvaluationStatus::kSuccess;
             } catch (...) {
-                exception_ = std::current_exception();
-                return rhs_->IsRecoverableFailure(exception_)
-                           ? radau5::RhsEvaluationStatus::kRecoverableFailure
-                           : radau5::RhsEvaluationStatus::kFatalFailure;
+                const auto error = std::current_exception();
+                if (rhs_->IsRecoverableFailure(error)) {
+                    recoverable_exception_ = error;
+                    return radau5::RhsEvaluationStatus::kRecoverableFailure;
+                }
+                fatal_exception_ = error;
+                return radau5::RhsEvaluationStatus::kFatalFailure;
             }
         }
 
         ContinuousStateRhs* rhs_;
         int state_size_;
-        std::exception_ptr exception_;
+        internal::DerivativeBatch* batch_;
+        // Keep the first recoverable error of the current trial for exhausted retries.
+        std::exception_ptr recoverable_exception_;
+        // Retain the first fatal error across retries until an earlier column supersedes it.
+        std::exception_ptr fatal_exception_;
     };
 
     Implementation(ContinuousStateRhs& rhs,
                    double initial_time_seconds,
                    Eigen::VectorXd initial_continuous_state,
-                   ContinuousStateErrorTolerances tolerances)
-        : callback_(rhs, rhs.continuous_state_size()),
+                   ContinuousStateErrorTolerances tolerances,
+                   internal::DerivativeBatch* batch)
+        : callback_(rhs, batch),
           core_(callback_, initial_time_seconds,
                 std::move(initial_continuous_state),
                 tolerances.relative_tolerance(),
@@ -140,7 +196,7 @@ class Radau5ContinuousStateAdvancer::Implementation final {
             value.nonlinear_solver_convergence_failure_count,
             value.linear_solver_setup_count,
             value.jacobian_evaluation_count,
-            1};
+            callback_.requested_worker_count()};
     }
 
     void CopyCurrentState(Eigen::Ref<Eigen::VectorXd> output) const {
@@ -169,12 +225,8 @@ class Radau5ContinuousStateAdvancer::Implementation final {
         try {
             step = core_.AdvanceOneAcceptedStepToward(stop_time_seconds);
         } catch (const radau5::Failure& failure) {
-            const bool rhs_failure =
-                failure.reason() == radau5::Failure::Reason::kFatalRhs ||
-                failure.reason() ==
-                    radau5::Failure::Reason::kRecoverableRhsExhausted;
-            if (rhs_failure && callback_.exception() != nullptr) {
-                std::rethrow_exception(callback_.exception());
+            if (auto error = callback_.ExceptionFor(failure.reason())) {
+                std::rethrow_exception(error);
             }
             const auto reason =
                 ClassifyRadau5AdvanceFailure(failure.reason());
@@ -194,7 +246,7 @@ class Radau5ContinuousStateAdvancer::Implementation final {
         double committed_time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& committed_continuous_state) {
         core_.Reinitialize(committed_time_seconds, committed_continuous_state);
-        callback_.ClearException();
+        callback_.ClearExceptions();
     }
 
     void InvalidateLinearizationAfterNumericalRhsHistoryChange() noexcept {
@@ -224,10 +276,11 @@ Radau5ContinuousStateAdvancer::Radau5ContinuousStateAdvancer(
     ContinuousStateRhs& rhs,
     double initial_time_seconds,
     Eigen::VectorXd initial_continuous_state,
-    ContinuousStateErrorTolerances tolerances)
+    ContinuousStateErrorTolerances tolerances,
+    internal::DerivativeBatch* batch)
     : implementation_(std::make_unique<Implementation>(
           rhs, initial_time_seconds, std::move(initial_continuous_state),
-          std::move(tolerances))) {}
+          std::move(tolerances), batch)) {}
 
 Radau5ContinuousStateAdvancer::~Radau5ContinuousStateAdvancer() = default;
 

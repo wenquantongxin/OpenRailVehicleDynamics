@@ -1,10 +1,12 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -221,6 +223,7 @@ void Run(const std::filesystem::path& vehicle_path,
                 session.next_periodic_event_time_seconds() == 0.01,
             "U0 did not advance the integer event session exactly once");
 
+    accepted.SetCoreCount(1);
     // The backend is constructed only after U0 is in the accepted context, so
     // no artificial t=0 reinitialization is introduced.
     auto advancer = std::make_unique<orvd::integrators::SystemContinuousStateAdvancer>(
@@ -237,7 +240,41 @@ void Run(const std::filesystem::path& vehicle_path,
     session.ConfirmBackendSynchronized();
     session.RequireReadyToAdvance();
 
-    advancer->AdvanceTo(session.next_periodic_event_time_seconds());
+    const auto& system = assembled.system();
+    auto parallel = system.CreateDefaultRuntimeContext(accepted.time_seconds());
+    assembled.compiled_plan().SetStateWithHistory(
+        *parallel, accepted.time_seconds(), startup_state, accepted);
+    system.CopyContextLocalData(accepted, *parallel);
+    parallel->SetCoreCount(4);
+    orvd::integrators::SystemContinuousStateAdvancer parallel_advancer(
+        system, assembled.compiled_plan(), *parallel,
+        orvd::integrators::SystemIntegrationConfiguration{
+            orvd::integrators::Radau5Configuration{MakeTolerances(assembled)}},
+        orvd::integrators::NoCallTimeAppliedForces{});
+    const auto advance_to_event = [&] {
+        const double time = session.next_periodic_event_time_seconds();
+        const std::array times{accepted.time_seconds(), time};
+        std::vector<double> steps;
+        const auto expected = advancer->AdvanceToWithDenseStateSamples(
+            time, times, [&](double end) { steps.push_back(end); });
+        std::size_t index = 0;
+        const auto actual = parallel_advancer.AdvanceToWithDenseStateSamples(
+            time, times, [&](double end) {
+                if (index == steps.size() || steps[index++] != end) {
+                    throw std::runtime_error(
+                        "parallel Radau5 took a different step with held torques");
+                }
+            });
+        const auto work = parallel_advancer.integration_statistics();
+        const auto serial_work = advancer->integration_statistics();
+        const auto bytes = static_cast<std::size_t>(actual.size()) * sizeof(double);
+        Require(index == steps.size() &&
+                    work.peak_jacobian_worker_count == static_cast<int>(*parallel->core_count()) &&
+                    work.jacobian_evaluation_count == serial_work.jacobian_evaluation_count &&
+                    std::memcmp(expected.data(), actual.data(), bytes) == 0,
+                "Radau5 workers must use the same held torques as the serial advance");
+    };
+    advance_to_event();
     const auto u1 = session.ApplyPeriodicUpdate(accepted);
     Require(u1.periodic_event_ordinal == 1 &&
                 u1.event_time_seconds == 0.01 &&
@@ -245,11 +282,18 @@ void Run(const std::filesystem::path& vehicle_path,
             "U1 is not the first positive-time integer-grid event");
     Require(Throws([&] { session.RequireReadyToAdvance(); }),
             "advance was admitted before U1 backend synchronization");
+    Require(!Equal(accepted.held_inputs().torques_newton_metres,
+                   parallel->held_inputs().torques_newton_metres),
+            "U1 must change the held torques for the synchronization check");
+    system.SetHeldInputs(
+        *parallel,
+        {.torques_newton_metres = u1.conditioning_result.actual_wheel_torques_newton_metres});
+    parallel_advancer.SynchronizeAfterAcceptedContextChange();
     advancer->SynchronizeAfterAcceptedContextChange();
     session.ConfirmBackendSynchronized();
     session.RequireReadyToAdvance();
 
-    advancer->AdvanceTo(session.next_periodic_event_time_seconds());
+    advance_to_event();
     const auto u2 = session.ApplyPeriodicUpdate(accepted);
     Require(u2.periodic_event_ordinal == 2 &&
                 u2.event_time_seconds == 0.02 &&

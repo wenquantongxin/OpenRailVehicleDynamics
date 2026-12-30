@@ -11,6 +11,7 @@
 #include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <Eigen/LU>
 
@@ -304,6 +305,22 @@ double ToleranceTransformation::Absolute(double absolute_tolerance) const {
     return transformed;
 }
 
+std::size_t RhsEvaluator::EvaluateBatch(
+    double time_seconds, const Eigen::Ref<const Eigen::VectorXd>&,
+    const Eigen::Ref<const Eigen::MatrixXd>& trial_states,
+    Eigen::Ref<Eigen::MatrixXd> derivatives,
+    std::span<RhsEvaluationStatus> statuses) noexcept {
+    for (std::size_t index = 0; index < statuses.size(); ++index) {
+        statuses[index] = Evaluate(time_seconds, trial_states.col(index),
+                                   derivatives.col(index));
+        if (statuses[index] != RhsEvaluationStatus::kSuccess ||
+            !derivatives.col(index).allFinite()) {
+            return index + 1;
+        }
+    }
+    return statuses.size();
+}
+
 Failure::Failure(Reason reason, const char* message)
     : std::runtime_error(message), reason_(reason) {}
 
@@ -406,8 +423,10 @@ class Core::Implementation final {
           absolute_tolerances_(
               std::move(component_absolute_tolerances)),
           baseline_derivatives_(state_size_),
-          perturbed_state_(state_size_),
-          perturbed_derivatives_(state_size_),
+          trial_states_(state_size_, state_size_),
+          perturbed_derivatives_(state_size_, state_size_),
+          pending_columns_(static_cast<std::size_t>(state_size_)),
+          trial_statuses_(static_cast<std::size_t>(state_size_)),
           stage_state_(state_size_),
           stage_rhs_1_(state_size_),
           stage_rhs_2_(state_size_),
@@ -591,7 +610,12 @@ class Core::Implementation final {
     }
 
    private:
-    enum class RhsPurpose { kOrdinary, kJacobian };
+    struct JacobianColumn final {
+        int column;
+        double nominal_increment;
+        double actual_increment{};
+        int retries{};
+    };
 
     enum class RetryCause {
         kNone,
@@ -683,30 +707,27 @@ class Core::Implementation final {
         poisoned_ = false;
     }
 
+    void RecordSuccessfulRhs() noexcept {
+        if (IsRecoverableRetryCause(pending_retry_cause_)) {
+            pending_retry_cause_ = RetryCause::kNone;
+        }
+    }
+
     [[nodiscard]] RhsEvaluationStatus EvaluateRhs(
         double time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& state,
-        Eigen::Ref<Eigen::VectorXd> derivatives,
-        RhsPurpose purpose) {
-        if (purpose == RhsPurpose::kOrdinary) {
-            CheckedIncrement(
-                statistics_.right_hand_side_evaluation_count,
-                "Radau5 core: ordinary RHS evaluation count overflowed");
-        } else {
-            CheckedIncrement(
-                statistics_.linear_solver_right_hand_side_evaluation_count,
-                "Radau5 core: Jacobian RHS evaluation count overflowed");
-        }
+        Eigen::Ref<Eigen::VectorXd> derivatives) {
+        CheckedIncrement(
+            statistics_.right_hand_side_evaluation_count,
+            "Radau5 core: ordinary RHS evaluation count overflowed");
         const RhsEvaluationStatus status =
             rhs_->Evaluate(time_seconds, state, derivatives);
-        if (status == RhsEvaluationStatus::kSuccess &&
-            IsRecoverableRetryCause(pending_retry_cause_)) {
-            pending_retry_cause_ = RetryCause::kNone;
-        }
-        if (status == RhsEvaluationStatus::kSuccess &&
-            !derivatives.allFinite()) {
-            throw Failure(Failure::Reason::kNonFiniteRhs,
-                          "Radau5 core: RHS returned a non-finite value");
+        if (status == RhsEvaluationStatus::kSuccess) {
+            RecordSuccessfulRhs();
+            if (!derivatives.allFinite()) {
+                throw Failure(Failure::Reason::kNonFiniteRhs,
+                              "Radau5 core: RHS returned a non-finite value");
+            }
         }
         return status;
     }
@@ -735,8 +756,7 @@ class Core::Implementation final {
 
     void EvaluateAcceptedEndpointRhs() {
         const RhsEvaluationStatus status =
-            EvaluateRhs(time_seconds_, state_, baseline_derivatives_,
-                        RhsPurpose::kOrdinary);
+            EvaluateRhs(time_seconds_, state_, baseline_derivatives_);
         if (status != RhsEvaluationStatus::kSuccess) {
             ThrowRhsFailure(
                 status,
@@ -749,48 +769,79 @@ class Core::Implementation final {
     void ComputeJacobian() {
         CheckedIncrement(statistics_.jacobian_evaluation_count,
                          "Radau5 core: Jacobian evaluation count overflowed");
-        perturbed_state_ = state_;
         for (int column = 0; column < state_size_; ++column) {
-            const double baseline_value = state_[column];
-            double nominal_increment = std::sqrt(
-                kRoundingUnit * std::max(1.0e-5, std::abs(baseline_value)));
-            bool column_complete = false;
-            for (int attempt = 0;
-                 attempt <= kMaximumJacobianPerturbationRetries; ++attempt) {
-                const RepresentablePerturbation perturbation =
-                    SelectRepresentablePerturbation(baseline_value,
-                                                    nominal_increment);
-                perturbed_state_[column] = perturbation.value;
-                const RhsEvaluationStatus status = EvaluateRhs(
-                    time_seconds_, perturbed_state_, perturbed_derivatives_,
-                    RhsPurpose::kJacobian);
-                perturbed_state_[column] = baseline_value;
+            const double increment = std::sqrt(
+                kRoundingUnit * std::max(1.0e-5, std::abs(state_[column])));
+            pending_columns_[column] = {column, increment};
+        }
+
+        std::optional<Failure::Reason> failure;
+        std::size_t count = pending_columns_.size();
+        while (count != 0) {
+            for (std::size_t index = 0; index < count; ++index) {
+                auto& point = pending_columns_[index];
+                const auto perturbation = SelectRepresentablePerturbation(
+                    state_[point.column], point.nominal_increment);
+                trial_states_.col(index) = state_;
+                trial_states_(point.column, index) = perturbation.value;
+                point.actual_increment = perturbation.increment;
+            }
+            const auto attempted = rhs_->EvaluateBatch(
+                time_seconds_, state_, trial_states_.leftCols(count),
+                perturbed_derivatives_.leftCols(count),
+                std::span(trial_statuses_).first(count));
+            for (std::size_t index = 0; index < attempted; ++index) {
+                CheckedIncrement(
+                    statistics_.linear_solver_right_hand_side_evaluation_count,
+                    "Radau5 core: Jacobian RHS evaluation count overflowed");
+            }
+            if (attempted == 0) {
+                throw Failure(Failure::Reason::kFatalRhs,
+                              "Radau5 core: Jacobian RHS failed fatally");
+            }
+
+            // Keep retries and untried columns in order. A terminal failure
+            // discards its entire suffix; only earlier columns can supersede it.
+            std::size_t next = 0;
+            for (std::size_t index = 0; index < count; ++index) {
+                auto point = pending_columns_[index];
+                if (index >= attempted) {
+                    pending_columns_[next++] = point;
+                    continue;
+                }
+                const auto status = trial_statuses_[index];
                 if (status == RhsEvaluationStatus::kSuccess) {
-                    jacobian_.col(column) =
-                        (perturbed_derivatives_ - baseline_derivatives_) /
-                        perturbation.increment;
-                    column_complete = true;
+                    const auto response = perturbed_derivatives_.col(index);
+                    if (!response.allFinite()) {
+                        failure = Failure::Reason::kNonFiniteRhs;
+                        break;
+                    }
+                    RecordSuccessfulRhs();
+                    jacobian_.col(point.column) =
+                        (response - baseline_derivatives_) / point.actual_increment;
+                } else if (status == RhsEvaluationStatus::kFatalFailure) {
+                    failure = Failure::Reason::kFatalRhs;
                     break;
+                } else if (point.retries == kMaximumJacobianPerturbationRetries) {
+                    failure = Failure::Reason::kRecoverableRhsExhausted;
+                    break;
+                } else {
+                    point.nominal_increment *= 0.1;
+                    ++point.retries;
+                    pending_columns_[next++] = point;
                 }
-                if (status == RhsEvaluationStatus::kFatalFailure) {
-                    ThrowRhsFailure(
-                        status, "",
-                        "Radau5 core: Jacobian RHS failed fatally");
-                }
-                if (attempt == kMaximumJacobianPerturbationRetries) {
-                    ThrowRhsFailure(
-                        status,
-                        "Radau5 core: Jacobian perturbation retries were "
-                        "exhausted",
-                        "");
-                }
-                nominal_increment *= 0.1;
             }
-            if (!column_complete) {
-                throw Failure(
-                    Failure::Reason::kNonFiniteInternalState,
-                    "Radau5 core: Jacobian column was not completed");
-            }
+            count = next;
+        }
+        if (failure == Failure::Reason::kNonFiniteRhs) {
+            throw Failure(*failure, "Radau5 core: RHS returned a non-finite value");
+        }
+        if (failure == Failure::Reason::kFatalRhs) {
+            throw Failure(*failure, "Radau5 core: Jacobian RHS failed fatally");
+        }
+        if (failure == Failure::Reason::kRecoverableRhsExhausted) {
+            throw Failure(*failure,
+                          "Radau5 core: Jacobian perturbation retries were exhausted");
         }
         if (!jacobian_.allFinite()) {
             throw Failure(Failure::Reason::kNonFiniteInternalState,
@@ -900,7 +951,7 @@ class Core::Implementation final {
             stage_state_ = state_ + stage_increment_1_;
             RhsEvaluationStatus status = EvaluateRhs(
                 time_seconds_ + kC1 * step_size_seconds, stage_state_,
-                stage_rhs_1_, RhsPurpose::kOrdinary);
+                stage_rhs_1_);
             if (status == RhsEvaluationStatus::kRecoverableFailure) {
                 return NewtonResult{false,
                                     RetryCause::kRecoverableStageRhs,
@@ -915,7 +966,7 @@ class Core::Implementation final {
             stage_state_ = state_ + stage_increment_2_;
             status = EvaluateRhs(
                 time_seconds_ + kC2 * step_size_seconds, stage_state_,
-                stage_rhs_2_, RhsPurpose::kOrdinary);
+                stage_rhs_2_);
             if (status == RhsEvaluationStatus::kRecoverableFailure) {
                 return NewtonResult{false,
                                     RetryCause::kRecoverableStageRhs,
@@ -929,7 +980,7 @@ class Core::Implementation final {
 
             stage_state_ = state_ + stage_increment_3_;
             status = EvaluateRhs(trial_end_time_seconds, stage_state_,
-                                 stage_rhs_3_, RhsPurpose::kOrdinary);
+                                 stage_rhs_3_);
             if (status == RhsEvaluationStatus::kRecoverableFailure) {
                 return NewtonResult{false,
                                     RetryCause::kRecoverableStageRhs,
@@ -1073,8 +1124,7 @@ class Core::Implementation final {
 
         stage_state_ = state_ + error_vector_;
         const RhsEvaluationStatus status =
-            EvaluateRhs(time_seconds_, stage_state_, stage_rhs_1_,
-                        RhsPurpose::kOrdinary);
+            EvaluateRhs(time_seconds_, stage_state_, stage_rhs_1_);
         if (status == RhsEvaluationStatus::kRecoverableFailure) {
             return ErrorEstimateResult{
                 RetryCause::kRecoverableErrorCorrectionRhs, error};
@@ -1385,8 +1435,10 @@ class Core::Implementation final {
     double newton_tolerance_{};
 
     Eigen::VectorXd baseline_derivatives_;
-    Eigen::VectorXd perturbed_state_;
-    Eigen::VectorXd perturbed_derivatives_;
+    Eigen::MatrixXd trial_states_;
+    Eigen::MatrixXd perturbed_derivatives_;
+    std::vector<JacobianColumn> pending_columns_;
+    std::vector<RhsEvaluationStatus> trial_statuses_;
     Eigen::VectorXd stage_state_;
     Eigen::VectorXd stage_rhs_1_;
     Eigen::VectorXd stage_rhs_2_;

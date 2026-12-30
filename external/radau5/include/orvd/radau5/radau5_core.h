@@ -3,9 +3,11 @@
 /// @file
 /// Narrow, stateful Radau IIA order-five numerical core.
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 #include <Eigen/Dense>
@@ -44,6 +46,16 @@ class RhsEvaluator {
         double time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
         Eigen::Ref<Eigen::VectorXd> state_time_derivatives) noexcept = 0;
+
+    /// One trial state per column, all perturbed from baseline_state. Return the
+    /// number attempted, with statuses in that prefix. Zero denotes failure of
+    /// the batch itself. The default stops on the first failure or nonfinite RHS.
+    [[nodiscard]] virtual std::size_t EvaluateBatch(
+        double time_seconds,
+        const Eigen::Ref<const Eigen::VectorXd>& baseline_state,
+        const Eigen::Ref<const Eigen::MatrixXd>& trial_states,
+        Eigen::Ref<Eigen::MatrixXd> derivatives,
+        std::span<RhsEvaluationStatus> statuses) noexcept;
 };
 
 /// Borrowed by the core. After the error test passes, write the increment
