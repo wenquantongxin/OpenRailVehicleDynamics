@@ -14,8 +14,8 @@ class MultibodyModel;
 namespace orvd::integrators::internal {
 
 // Source-private coordinate view of the same compiled physics as SystemRhsBridge.
-// The caller owns system, plan and a dedicated physics trial context; all must
-// outlive this object. No accepted context is retained. A separate geometry context
+// The caller owns system, plan, the physics trial context and the optional batch.
+// All must outlive this object. No accepted context is retained. A separate geometry context
 // isolates validation, conversion and quaternion normalization from physical trials.
 // Like a runtime context, one instance is for sequential use, not concurrent calls.
 class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
@@ -24,24 +24,24 @@ class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
         const system_assembly::SystemInstance& system,
         const system_assembly::CompiledSystemPlan& plan,
         system_assembly::SystemRuntimeContext& trial_context,
-        NoCallTimeAppliedForces);
+        NoCallTimeAppliedForces, DerivativeBatch* batch = nullptr);
     ~SystemCoordinateProblem() override;
     SystemCoordinateProblem(system_assembly::SystemInstance&&,
                             const system_assembly::CompiledSystemPlan&,
                             system_assembly::SystemRuntimeContext&,
-                            NoCallTimeAppliedForces) = delete;
+                            NoCallTimeAppliedForces, DerivativeBatch* = nullptr) = delete;
     SystemCoordinateProblem(const system_assembly::SystemInstance&&,
                             const system_assembly::CompiledSystemPlan&,
                             system_assembly::SystemRuntimeContext&,
-                            NoCallTimeAppliedForces) = delete;
+                            NoCallTimeAppliedForces, DerivativeBatch* = nullptr) = delete;
     SystemCoordinateProblem(const system_assembly::SystemInstance&,
                             system_assembly::CompiledSystemPlan&&,
                             system_assembly::SystemRuntimeContext&,
-                            NoCallTimeAppliedForces) = delete;
+                            NoCallTimeAppliedForces, DerivativeBatch* = nullptr) = delete;
     SystemCoordinateProblem(const system_assembly::SystemInstance&,
                             const system_assembly::CompiledSystemPlan&&,
                             system_assembly::SystemRuntimeContext&,
-                            NoCallTimeAppliedForces) = delete;
+                            NoCallTimeAppliedForces, DerivativeBatch* = nullptr) = delete;
     SystemCoordinateProblem(const SystemCoordinateProblem&) = delete;
     SystemCoordinateProblem& operator=(const SystemCoordinateProblem&) = delete;
     SystemCoordinateProblem(SystemCoordinateProblem&&) = delete;
@@ -51,6 +51,8 @@ class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
     [[nodiscard]] int coordinate_size() const override;
     [[nodiscard]] int internal_state_size() const override;
     [[nodiscard]] int physical_state_size() const;
+
+    [[nodiscard]] DerivativeBatch* derivative_batch() const noexcept override { return batch_; }
 
     // Neither conversion evaluates forces or changes the physics trial context.
     // q and z are preserved; s=N(q)v on import and v=N+(q)s on export. Export
@@ -106,6 +108,7 @@ class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
    private:
     class Implementation;
     std::unique_ptr<Implementation> implementation_;
+    DerivativeBatch* batch_;
 };
 
 }  // namespace orvd::integrators::internal

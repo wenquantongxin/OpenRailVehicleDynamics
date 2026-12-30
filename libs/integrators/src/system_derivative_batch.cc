@@ -25,59 +25,32 @@ using Clock = std::chrono::steady_clock;
 
 }  // namespace
 
-struct SystemDerivativeBatch::Worker final {
-    Worker(const system_assembly::SystemInstance& system,
-           const system_assembly::CompiledSystemPlan& plan,
-           std::unique_ptr<system_assembly::SystemRuntimeContext> trial,
-           NoCallTimeAppliedForces forces)
-        : context(std::move(trial)), rhs(system, plan, *context, forces) {}
-
-    // Declare context before rhs because the bridge borrows it.
-    std::unique_ptr<system_assembly::SystemRuntimeContext> context;
-    SystemRhsBridge rhs;
-    double timed_seconds{0.0};
-};
-
 SystemDerivativeBatch::SystemDerivativeBatch(
     const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan,
     const system_assembly::SystemRuntimeContext& source_context,
-    std::vector<std::unique_ptr<system_assembly::SystemRuntimeContext>> contexts,
-    std::unique_ptr<system_assembly::SystemRuntimeContext> baseline,
-    NoCallTimeAppliedForces no_call_time_applied_forces)
+    std::vector<Worker> workers, std::optional<Worker> baseline)
     : system_(&system),
       plan_(&plan),
       source_context_(&source_context),
-      state_size_(system.continuous_state_size()),
+      state_size_(workers.front().rhs->continuous_state_size()),
+      workers_(std::move(workers)),
+      baseline_(std::move(baseline)),
+      source_state_(system.continuous_state_size()),
       failures_(static_cast<std::size_t>(state_size_)),
       attempted_(static_cast<std::size_t>(state_size_)) {
-    Eigen::VectorXd initial_state(state_size_);
-    system_->CopyContinuousState(*source_context_, initial_state);
-    const auto make_worker = [&](auto& context) {
-        plan_->SetStateWithHistory(*context, source_context_->time_seconds(),
-                                   initial_state, *source_context_);
-        auto worker = std::make_unique<Worker>(system, plan, std::move(context),
-                                                no_call_time_applied_forces);
-        worker->rhs.SynchronizeContextLocalDataFrom(source_context);
-        return worker;
-    };
-    workers_.reserve(contexts.size());
-    for (auto& context : contexts) workers_.push_back(make_worker(context));
-    if (baseline) {
-        baseline_ = make_worker(baseline);
-        baseline_derivatives_.resize(state_size_);
-    }
+    SynchronizeContextLocalDataFrom(source_context);
+    if (baseline_) baseline_derivatives_.resize(state_size_);
 }
-
-SystemDerivativeBatch::~SystemDerivativeBatch() = default;
 
 DerivativeBatchResult SystemDerivativeBatch::Evaluate(
     double time_seconds,
     const Eigen::Ref<const Eigen::VectorXd>& baseline_state,
     const Eigen::Ref<const Eigen::MatrixXd>& trial_states,
     Eigen::Ref<Eigen::MatrixXd> derivatives) {
-    if (baseline_state.size() != state_size_ || trial_states.rows() != state_size_ ||
-        trial_states.cols() == 0 || trial_states.cols() > state_size_ ||
+    if ((baseline_ && baseline_state.size() != state_size_) ||
+        trial_states.rows() != state_size_ || trial_states.cols() == 0 ||
+        trial_states.cols() > state_size_ ||
         derivatives.rows() != state_size_ || derivatives.cols() != trial_states.cols()) {
         throw std::invalid_argument("system derivative batch: incompatible matrix dimensions");
     }
@@ -85,18 +58,21 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
     const bool timed = source_context_->wheel_rail_contact_is_timed();
     DerivativeBatchResult result;
     const auto* unperturbed = source_context_;
-    const auto place_at_unperturbed_state = [&](Worker& worker) {
-        plan_->SetStateWithHistory(*worker.context, time_seconds, baseline_state,
-                                   *source_context_);
+    // The trial points may use different coordinates. Copy the physical state
+    // with its step history; each RHS then sets its own trial time and state.
+    system_->CopyContinuousState(*source_context_, source_state_);
+    const auto prepare = [&](Worker& worker) {
+        plan_->SetStateWithHistory(*worker.context, source_context_->time_seconds(),
+                                   source_state_, *source_context_);
         system_->TimeWheelRailContact(*worker.context, timed);
     };
     if (baseline_) {
         Worker& baseline = *baseline_;
-        place_at_unperturbed_state(baseline);
+        prepare(baseline);
         const auto baseline_begin = timed ? Clock::now() : Clock::time_point{};
         result.attempted_right_hand_side_evaluation_count = 1;
         try {
-            baseline.rhs.CalcTimeDerivatives(
+            baseline.rhs->CalcTimeDerivatives(
                 time_seconds, baseline_state, baseline_derivatives_);
         } catch (...) {
             result.baseline_failure = std::current_exception();
@@ -115,7 +91,7 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
     const int point_count = static_cast<int>(trial_states.cols());
     const int worker_count = std::min(requested_worker_count(), point_count);
     for (int index = 0; index < worker_count; ++index) {
-        place_at_unperturbed_state(*workers_[static_cast<std::size_t>(index)]);
+        prepare(workers_[static_cast<std::size_t>(index)]);
     }
     std::fill_n(failures_.begin(), point_count, nullptr);
     std::fill_n(attempted_.begin(), point_count, 0U);
@@ -124,7 +100,7 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
     {
         if (omp_get_thread_num() == 0)
             peak_worker_count_ = std::max(peak_worker_count_, omp_get_num_threads());
-        Worker& worker = *workers_[static_cast<std::size_t>(omp_get_thread_num())];
+        Worker& worker = workers_[static_cast<std::size_t>(omp_get_thread_num())];
 #pragma omp for schedule(dynamic, 1)
         for (int column = 0; column < point_count; ++column) {
             const auto column_begin = timed ? Clock::now() : Clock::time_point{};
@@ -132,8 +108,8 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
             try {
                 plan_->SeedEvaluationCachesFrom(*unperturbed, *worker.context);
                 attempted_[index] = 1U;
-                worker.rhs.CalcTimeDerivatives(time_seconds, trial_states.col(column),
-                                               derivatives.col(column));
+                worker.rhs->CalcTimeDerivatives(time_seconds, trial_states.col(column),
+                                                derivatives.col(column));
             } catch (...) {
                 failures_[index] = std::current_exception();
             }
@@ -169,9 +145,9 @@ WheelRailContactTimings::ParallelJacobian SystemDerivativeBatch::timings() const
     WheelRailContactTimings::ParallelJacobian total{
         .columns_wall_seconds = timed_columns_wall_seconds_};
     for (const auto& worker : workers_) {
-        total.columns_worker_seconds += worker->timed_seconds;
+        total.columns_worker_seconds += worker.timed_seconds;
         total.wheel_rail_contact_worker_seconds +=
-            worker->context->timed_wheel_rail_contact_seconds();
+            worker.context->timed_wheel_rail_contact_seconds();
     }
     if (baseline_) {
         total.baseline = {
@@ -185,10 +161,10 @@ WheelRailContactTimings::ParallelJacobian SystemDerivativeBatch::timings() const
 void SystemDerivativeBatch::SynchronizeContextLocalDataFrom(
     const system_assembly::SystemRuntimeContext& source_context) {
     for (const auto& worker : workers_) {
-        worker->rhs.SynchronizeContextLocalDataFrom(source_context);
+        system_->CopyContextLocalData(source_context, *worker.context);
     }
     if (baseline_) {
-        baseline_->rhs.SynchronizeContextLocalDataFrom(source_context);
+        system_->CopyContextLocalData(source_context, *baseline_->context);
     }
 }
 

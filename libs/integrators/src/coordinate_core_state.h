@@ -121,29 +121,43 @@ class CoordinateCoreState final {
         }
     }
 
-    void Evaluate(const CoordinateState& state,
-                  Eigen::Ref<Eigen::VectorXd> b,
-                  Eigen::Ref<Eigen::VectorXd> g, bool jacobian_evaluation) {
+    static void CheckTrial(const CoordinateState& state) {
         if (!state.q.allFinite() || !state.s.allFinite() ||
             !state.z.allFinite() || !std::isfinite(state.time_seconds)) {
             throw CoordinateIntegrationFailure(
                 CoordinateIntegrationFailure::Reason::kNonFiniteState,
                 "coordinate core: non-finite trial state");
         }
-        if (jacobian_evaluation) {
-            ++statistics_.linear_solver_right_hand_side_evaluation_count;
-        } else {
-            ++statistics_.right_hand_side_evaluation_count;
-        }
+    }
+
+    static void PrepareOutputs(Eigen::Ref<Eigen::VectorXd> b,
+                               Eigen::Ref<Eigen::VectorXd> g) {
         // Detect incomplete output as well as an explicitly non-finite RHS.
         b.setConstant(std::numeric_limits<double>::quiet_NaN());
         g.setConstant(std::numeric_limits<double>::quiet_NaN());
-        problem_.Evaluate(state.time_seconds, state.q, state.s, state.z, b, g);
+    }
+
+    static void CheckOutputs(const Eigen::Ref<const Eigen::VectorXd>& b,
+                             const Eigen::Ref<const Eigen::VectorXd>& g) {
         if (!b.allFinite() || !g.allFinite()) {
             throw CoordinateIntegrationFailure(
                 CoordinateIntegrationFailure::Reason::kNonFiniteEvaluation,
                 "coordinate core: non-finite acceleration or internal derivative");
         }
+    }
+
+    void Evaluate(const CoordinateState& state,
+                  Eigen::Ref<Eigen::VectorXd> b,
+                  Eigen::Ref<Eigen::VectorXd> g, bool jacobian_evaluation) {
+        CheckTrial(state);
+        if (jacobian_evaluation) {
+            ++statistics_.linear_solver_right_hand_side_evaluation_count;
+        } else {
+            ++statistics_.right_hand_side_evaluation_count;
+        }
+        PrepareOutputs(b, g);
+        problem_.Evaluate(state.time_seconds, state.q, state.s, state.z, b, g);
+        CheckOutputs(b, g);
     }
 
     [[nodiscard]] bool ProjectCandidate() {

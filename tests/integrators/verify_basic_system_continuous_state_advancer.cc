@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -306,6 +307,31 @@ void CheckColumnCountLimitsWorkers() {
            "the three independent columns must give the serial result");
 }
 
+void CheckNewmarkWorkers(const auto& fixture) {
+    const int columns = fixture.model.num_generalized_positions() +
+                        fixture.system->internal_state_range().size();
+    const auto run = [&](int cores) {
+        auto context = fixture.system->CreateDefaultRuntimeContext(0.0);
+        fixture.system->SetContinuousState(*context, fixture.ExactPhysicalState(0.0));
+        context->SetCoreCount(cores);
+        auto advancer = Make(fixture, *context, Settings(Recipe::kNewmark, fixture, 0.125));
+        advancer->AdvanceTo(0.25);
+        const auto work = advancer->integration_statistics();
+        const int expected = std::min({columns, cores, omp_get_num_procs()});
+        Expect(work.requested_dense_finite_difference_jacobian_worker_count == expected &&
+                   work.peak_jacobian_worker_count == expected &&
+                   work.linear_solver_right_hand_side_evaluation_count ==
+                       work.jacobian_evaluation_count * static_cast<std::uint64_t>(columns),
+               "Newmark must use one column per coordinate and internal state");
+        return Physical(fixture, *context);
+    };
+    const auto serial = run(1);
+    const auto parallel = run(columns + 1);
+    Expect(std::memcmp(serial.data(), parallel.data(),
+                       static_cast<std::size_t>(serial.size()) * sizeof(double)) == 0,
+           "parallel Newmark changed the physical state");
+}
+
 void CheckResetStatistics(const SystemContinuousStateAdvancer& advancer) {
     const auto statistics = advancer.integration_statistics();
     Expect(statistics.successful_internal_step_count == 0 &&
@@ -321,6 +347,7 @@ void CheckResetStatistics(const SystemContinuousStateAdvancer& advancer) {
 void CheckIdentityAndStepHistory(Recipe recipe) {
     SliderMaxwellFixture fixture;
     auto accepted = fixture.system->CreateDefaultRuntimeContext(0.0);
+    if (recipe == Recipe::kNewmark) accepted->SetCoreCount(1);
     const auto initial = fixture.ExactPhysicalState(0.0);
     fixture.system->SetContinuousState(*accepted, initial);
     auto advancer = Make(fixture, *accepted, Settings(recipe, fixture, 0.125));
@@ -814,6 +841,8 @@ void CheckReplacedQuaternionReference(Recipe recipe) {
 int main() {
     try {
         CheckColumnCountLimitsWorkers();
+        CheckNewmarkWorkers(FreeTopFixture{});
+        CheckNewmarkWorkers(SliderMaxwellFixture{});
         for (const auto recipe : {Recipe::kNewmark, Recipe::kZhai}) {
             const std::string name = recipe == Recipe::kNewmark ? "Newmark" : "Zhai";
             CheckIdentityAndStepHistory(recipe);

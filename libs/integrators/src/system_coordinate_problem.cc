@@ -323,8 +323,10 @@ class SystemCoordinateProblem::Implementation final {
 SystemCoordinateProblem::SystemCoordinateProblem(
     const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan,
-    system_assembly::SystemRuntimeContext& trial_context, NoCallTimeAppliedForces forces)
-    : implementation_(std::make_unique<Implementation>(system, plan, trial_context, forces)) {}
+    system_assembly::SystemRuntimeContext& trial_context, NoCallTimeAppliedForces forces,
+    DerivativeBatch* batch)
+    : implementation_(std::make_unique<Implementation>(system, plan, trial_context, forces)),
+      batch_(batch) {}
 
 SystemCoordinateProblem::~SystemCoordinateProblem() = default;
 

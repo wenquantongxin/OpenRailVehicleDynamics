@@ -10,6 +10,8 @@
 
 namespace orvd::integrators::internal {
 
+class DerivativeBatch;
+
 // Source-private coordinates. s is qdot, not a multibody generalized velocity.
 struct CoordinateState final {
     double time_seconds{};
@@ -70,6 +72,10 @@ class CoordinateSecondOrderProblem {
         const Eigen::Ref<const Eigen::VectorXd>& s,
         const Eigen::Ref<const Eigen::VectorXd>& z,
         Eigen::Ref<Eigen::VectorXd> b, Eigen::Ref<Eigen::VectorXd> g) = 0;
+
+    // Optional borrowed evaluator for columns [q,s,z] -> [s,b,g]. Without it,
+    // the caller evaluates and checks each column before starting the next.
+    [[nodiscard]] virtual DerivativeBatch* derivative_batch() const noexcept { return nullptr; }
 
     // A method that supports step rejection may retry a failed evaluation or projection
     // from the same accepted state with a shorter step.

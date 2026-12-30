@@ -28,7 +28,9 @@
 #include <omp.h>
 
 #include "equilibrium/equilibrium_fixtures.h"
+#include "integrators/system_integration_test_configuration.h"
 #include "system_derivative_batch.h"
+#include "orvd/integrators/system_rhs_bridge.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
@@ -400,11 +402,17 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                    model.GetFreeBodyVelocityRange(wheelset).start(),
                column) += 0.01;
     }
-    std::vector<std::unique_ptr<orvd::system_assembly::SystemRuntimeContext>> contexts;
-    contexts.push_back(system.CreateFiniteDifferenceRuntimeContext(start));
-    integrators::internal::SystemDerivativeBatch batch(
-        system, assembled.compiled_plan(), context, std::move(contexts),
-        system.CreateFiniteDifferenceRuntimeContext(start), integrators::NoCallTimeAppliedForces{});
+    using integrators::internal::SystemDerivativeBatch;
+    const auto worker = [&] {
+        auto trial = system.CreateFiniteDifferenceRuntimeContext(start);
+        auto rhs = std::make_unique<integrators::SystemRhsBridge>(
+            system, assembled.compiled_plan(), *trial, integrators::NoCallTimeAppliedForces{});
+        return SystemDerivativeBatch::Worker{std::move(trial), std::move(rhs)};
+    };
+    std::vector<SystemDerivativeBatch::Worker> workers;
+    workers.push_back(worker());
+    SystemDerivativeBatch batch(
+        system, assembled.compiled_plan(), context, std::move(workers), worker());
     Eigen::MatrixXd derivatives(state_size, points.cols());
     solver.finite_difference_solves = 0;
     const auto result = batch.Evaluate(start, initial, points, derivatives);
@@ -458,6 +466,16 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
     Expect(!serial.failed && !parallel.failed && serial.workers == 1 && parallel.workers > 1 &&
                std::memcmp(serial.end.data(), parallel.end.data(), bytes) == 0,
            name + ": serial and parallel Radau5 must reach bitwise identical endpoints");
+
+    const auto newmark = integrators::test::NewmarkSettings(
+        kPairedRunSeconds, system.internal_state_range().size());
+    const Run one = run(1, newmark);
+    const Run many = run(threads, newmark);
+    Expect(one.finite_difference_solves == 0 && many.finite_difference_solves == 0,
+           name + ": Newmark must use the ordinary contact method for every column");
+    Expect(!one.failed && !many.failed && one.workers == 1 && many.workers > 1 &&
+               std::memcmp(one.end.data(), many.end.data(), bytes) == 0,
+           name + ": serial and parallel Newmark must reach bitwise identical endpoints");
 
     solver.distinct_finite_differences = false;
     omp_set_num_threads(threads);

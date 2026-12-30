@@ -13,12 +13,15 @@
 #include <vector>
 
 #include "basic_coordinate_problem_fixtures.h"
+#include "derivative_batch.h"
 
 namespace {
 
 using orvd::integrators::internal::CoordinateIntegrationFailure;
 using orvd::integrators::internal::CoordinateSecondOrderProblem;
 using orvd::integrators::internal::CoordinateState;
+using orvd::integrators::internal::DerivativeBatch;
+using orvd::integrators::internal::DerivativeBatchResult;
 using orvd::integrators::internal::NewmarkCoreConfiguration;
 using orvd::integrators::internal::NewmarkCore;
 using namespace orvd::integrators::internal::testing;
@@ -135,6 +138,9 @@ class CallbackProblem final : public CoordinateSecondOrderProblem {
         return allow_retry;
     }
 
+    DerivativeBatch* derivative_batch() const noexcept override { return batch; }
+
+    DerivativeBatch* batch{};
     bool allow_retry{};
     Evaluation evaluate_;
     Projection project;
@@ -148,6 +154,119 @@ class CallbackProblem final : public CoordinateSecondOrderProblem {
     int nq_;
     int nz_;
 };
+
+// Finish every point even when an earlier one failed, as the parallel workers do.
+class CompleteBatch final : public DerivativeBatch {
+   public:
+    explicit CompleteBatch(CallbackProblem& problem)
+        : problem_(problem), failures_(problem.coordinate_size() + problem.internal_state_size()) {}
+
+    int point_size() const noexcept override {
+        return 2 * problem_.coordinate_size() + problem_.internal_state_size();
+    }
+    int requested_worker_count() const noexcept override {
+        return static_cast<int>(failures_.size());
+    }
+
+    DerivativeBatchResult Evaluate(double time, ConstVector,
+                                   const Eigen::Ref<const Eigen::MatrixXd>& points,
+                                   Eigen::Ref<Eigen::MatrixXd> derivatives) override {
+        const int nq = problem_.coordinate_size();
+        const int nz = problem_.internal_state_size();
+        for (Eigen::Index j = 0; j < points.cols(); ++j) {
+            auto& failure = failures_[static_cast<std::size_t>(j)];
+            const auto point = points.col(j);
+            auto output = derivatives.col(j);
+            try {
+                output.head(nq) = point.segment(nq, nq);
+                problem_.Evaluate(time, point.head(nq), output.head(nq), point.tail(nz),
+                                  output.segment(nq, nq), output.tail(nz));
+                failure = nullptr;
+            } catch (...) {
+                failure = std::current_exception();
+            }
+        }
+        return {.attempted_right_hand_side_evaluation_count = points.cols(),
+                .failures = failures_};
+    }
+
+   private:
+    CallbackProblem& problem_;
+    std::vector<std::exception_ptr> failures_;
+};
+
+void VerifyBatchedJacobian() {
+    const auto compare = [](auto fixture) {
+        CallbackProblem problem(fixture.coordinate_size(), fixture.internal_state_size(),
+            [&](double time, ConstVector q, ConstVector s, ConstVector z,
+                MutableVector b, MutableVector g) { fixture.Evaluate(time, q, s, z, b, g); });
+        const auto run = [&] {
+            NewmarkCore core(problem, Configuration(problem, 0.05), fixture.InitialState());
+            Expect(core.AdvanceOneStep() == NewmarkCore::StepResult::kAccepted,
+                   "the coupled step must converge");
+            return std::pair{ReadState(core, problem), core.integration_statistics()};
+        };
+        const auto [serial, first] = run();
+        CompleteBatch batch(problem);
+        problem.batch = &batch;
+        const auto [parallel, second] = run();
+        ExpectStateUnchanged(parallel, serial, "batch changed the Newton solution");
+        Expect(first.jacobian_evaluation_count > 0 &&
+                   second.requested_dense_finite_difference_jacobian_worker_count ==
+                       batch.requested_worker_count() &&
+                   first.linear_solver_right_hand_side_evaluation_count ==
+                       second.linear_solver_right_hand_side_evaluation_count,
+               "batch changed the number of perturbed evaluations");
+    };
+    compare(MaxwellCoupledProblem{});
+    compare(QuaternionRotationProblem{});
+
+    // With constant endpoint acceleration the residual slope is exactly one.
+    // At 1.1 the representable increment differs from the nominal one.
+    CallbackProblem unit(1, 0, [](double t, ConstVector, ConstVector, ConstVector,
+                                  MutableVector b, MutableVector) { b[0] = t == 0.0 ? 1.1 : 0.0; });
+    CompleteBatch batch(unit);
+    for (bool parallel : {false, true}) {
+        unit.batch = parallel ? &batch : nullptr;
+        NewmarkCore core(unit, Configuration(unit, 1.0, 1.0), unit.InitialState());
+        Expect(core.AdvanceOneStep() == NewmarkCore::StepResult::kAccepted &&
+                   core.integration_statistics().nonlinear_solver_iteration_count == 1 &&
+                   ReadState(core, unit).s[0] == 0.55,
+               "the difference quotient must use the actual acceleration increment");
+    }
+}
+
+void VerifyBatchFailureOrder() {
+    // Column zero either omits g or overflows the residual with finite b.
+    // Column one throws during evaluation. Its exception must not take precedence.
+    for (bool omit : {false, true}) {
+        const double initial = std::numeric_limits<double>::max() / 4.0;
+        CallbackProblem problem(1, 1, [&](double t, ConstVector, ConstVector s, ConstVector z,
+                                          MutableVector b, MutableVector g) {
+            if (z[0] != 0.0) throw std::runtime_error("later evaluation failed");
+            b[0] = t == 0.0 ? initial : 0.0;
+            if (s[0] > initial) {
+                if (omit) return;
+                b[0] = -std::numeric_limits<double>::max();
+            }
+            g[0] = 0.0;
+        });
+        CompleteBatch batch(problem);
+        for (bool parallel : {false, true}) {
+            problem.batch = parallel ? &batch : nullptr;
+            NewmarkCore core(problem, Configuration(problem, 1.0), problem.InitialState());
+            using Reason = CoordinateIntegrationFailure::Reason;
+            ExpectFailure([&] { (void)core.AdvanceOneStep(); },
+                          omit ? Reason::kNonFiniteEvaluation : Reason::kNonFiniteLinearSystem,
+                          "the first column's error must be reported");
+            Expect(core.integration_statistics().linear_solver_right_hand_side_evaluation_count ==
+                       (parallel ? 2U : 1U),
+                   "only the batch may try the column after the failure");
+            ExpectStateUnchanged(ReadState(core, problem), problem.InitialState(),
+                                 "a failed column must not commit an endpoint");
+        }
+    }
+}
 
 void CheckOrders(const std::vector<double>& errors, const std::string& name) {
     Expect(errors.size() == 4, "four convergence levels are required");
@@ -811,6 +930,8 @@ void VerifyValidationAndQuaternionRestart() {
 
 int main() {
     try {
+        VerifyBatchedJacobian();
+        VerifyBatchFailureOrder();
         VerifyBasicFormulasAndConvergence();
         VerifyTrapezoidalInternalState();
         VerifyRelaxationPredictor();

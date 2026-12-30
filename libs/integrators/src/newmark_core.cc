@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "coordinate_core_state.h"
+#include "derivative_batch.h"
 
 namespace orvd::integrators::internal {
 namespace {
@@ -88,7 +89,9 @@ class NewmarkCore::Implementation final {
                    NewmarkCoreConfiguration configuration,
                    const CoordinateState& initial)
         : configuration_(ValidateConfiguration(problem, std::move(configuration))),
-          state_(problem, configuration_.step_size_seconds, initial, 1),
+          batch_(problem.derivative_batch()),
+          state_(problem, configuration_.step_size_seconds, initial,
+                 batch_ ? batch_->requested_worker_count() : 1),
           unknown_(state_.nq_ + state_.nz_),
           perturbed_unknown_(unknown_.size()),
           residual_(unknown_.size()),
@@ -103,6 +106,11 @@ class NewmarkCore::Implementation final {
           perturbed_state_(initial),
           perturbed_b_(state_.nq_),
           perturbed_g_(state_.nz_) {
+        if (batch_) {
+            perturbed_values_.resize(unknown_.size());
+            trial_states_.resize(batch_->point_size(), unknown_.size());
+            derivatives_.resize(batch_->point_size(), unknown_.size());
+        }
         residual_scales_.head(state_.nq_) =
             configuration_.nonlinear_solver.acceleration_residual_scales;
         residual_scales_.tail(state_.nz_) =
@@ -148,10 +156,8 @@ class NewmarkCore::Implementation final {
         }
     }
 
-    void Residual(const Eigen::VectorXd& unknown, double h, double end,
-                  CoordinateState& trial, Eigen::VectorXd& b,
-                  Eigen::VectorXd& g, Eigen::VectorXd& residual,
-                  bool jacobian_evaluation) {
+    void ComposeEndpoint(const Eigen::VectorXd& unknown, double h, double end,
+                         CoordinateState& trial) const {
         const auto& accepted = state_.accepted_;
         trial.time_seconds = end;
         trial.q = accepted.q + h * accepted.s +
@@ -159,13 +165,80 @@ class NewmarkCore::Implementation final {
         trial.s = accepted.s +
                   (0.5 * h) * (state_.b_ + unknown.head(state_.nq_));
         trial.z = unknown.tail(state_.nz_);
-        state_.Evaluate(trial, b, g, jacobian_evaluation);
+    }
+
+    void CalcResidual(const Eigen::VectorXd& unknown, double h,
+                      const Eigen::Ref<const Eigen::VectorXd>& b,
+                      const Eigen::Ref<const Eigen::VectorXd>& g,
+                      Eigen::VectorXd& residual) {
+        const auto& accepted = state_.accepted_;
         residual.head(state_.nq_) = unknown.head(state_.nq_) - b;
         residual.tail(state_.nz_) =
-            trial.z - accepted.z - (0.5 * h) * (state_.g_ + g);
+            unknown.tail(state_.nz_) - accepted.z - (0.5 * h) * (state_.g_ + g);
         if (!residual.allFinite()) {
             Fail(CoordinateIntegrationFailure::Reason::kNonFiniteLinearSystem,
                  "Newmark: non-finite endpoint residual");
+        }
+    }
+
+    void EvaluateEndpoint(double h, double end) {
+        ComposeEndpoint(unknown_, h, end, state_.candidate_);
+        state_.Evaluate(state_.candidate_, state_.candidate_b_, state_.candidate_g_, false);
+        CalcResidual(unknown_, h, state_.candidate_b_, state_.candidate_g_, residual_);
+    }
+
+    void ComposeColumn(Eigen::Index j, double h, double end) {
+        perturbed_unknown_ = unknown_;
+        perturbed_unknown_[j] = PerturbedValue(
+            unknown_[j], configuration_.nonlinear_solver.unknown_reference_scales[j]);
+        ComposeEndpoint(perturbed_unknown_, h, end, perturbed_state_);
+    }
+
+    void FillColumn(Eigen::Index j, double h, const Eigen::Ref<const Eigen::VectorXd>& b,
+                    const Eigen::Ref<const Eigen::VectorXd>& g) {
+        const double increment = perturbed_unknown_[j] - unknown_[j];
+        CalcResidual(perturbed_unknown_, h, b, g, perturbed_residual_);
+        jacobian_.col(j) = (perturbed_residual_ - residual_) / increment;
+    }
+
+    void CalcJacobian(double h, double end) {
+        if (!batch_) {
+            for (Eigen::Index j = 0; j < unknown_.size(); ++j) {
+                ComposeColumn(j, h, end);
+                state_.Evaluate(perturbed_state_, perturbed_b_, perturbed_g_, true);
+                FillColumn(j, h, perturbed_b_, perturbed_g_);
+            }
+            return;
+        }
+
+        const int nq = state_.nq_;
+        const int nz = state_.nz_;
+        for (Eigen::Index j = 0; j < unknown_.size(); ++j) {
+            ComposeColumn(j, h, end);
+            state_.CheckTrial(perturbed_state_);
+            perturbed_values_[j] = perturbed_unknown_[j];
+            auto point = trial_states_.col(j);
+            point.head(nq) = perturbed_state_.q;
+            point.segment(nq, nq) = perturbed_state_.s;
+            point.tail(nz) = perturbed_state_.z;
+            auto output = derivatives_.col(j);
+            state_.PrepareOutputs(output.segment(nq, nq), output.tail(nz));
+        }
+        const auto result = batch_->Evaluate(end, Eigen::VectorXd{}, trial_states_, derivatives_);
+        state_.statistics_.linear_solver_right_hand_side_evaluation_count +=
+            result.attempted_right_hand_side_evaluation_count;
+
+        // A residual may fail before a later column's evaluation error.
+        perturbed_unknown_ = unknown_;
+        for (Eigen::Index j = 0; j < unknown_.size(); ++j) {
+            const auto& failure = result.failures[static_cast<std::size_t>(j)];
+            if (failure) std::rethrow_exception(failure);
+            const auto b = derivatives_.col(j).segment(nq, nq);
+            const auto g = derivatives_.col(j).tail(nz);
+            state_.CheckOutputs(b, g);
+            perturbed_unknown_[j] = perturbed_values_[j];
+            FillColumn(j, h, b, g);
+            perturbed_unknown_[j] = unknown_[j];
         }
     }
 
@@ -195,8 +268,7 @@ class NewmarkCore::Implementation final {
         const auto& solver = configuration_.nonlinear_solver;
         unknown_.head(state_.nq_) = state_.b_;
         unknown_.tail(state_.nz_) = state_.accepted_.z + h * state_.g_;
-        Residual(unknown_, h, end, state_.candidate_, state_.candidate_b_,
-                 state_.candidate_g_, residual_, false);
+        EvaluateEndpoint(h, end);
         // The unchanged initial guess has zero correction.
         if (ScaledMaximum(residual_, residual_scales_) <= 1.0) {
             return true;
@@ -206,15 +278,7 @@ class NewmarkCore::Implementation final {
              ++iteration) {
             ++state_.statistics_.nonlinear_solver_iteration_count;
             ++state_.statistics_.jacobian_evaluation_count;
-            for (Eigen::Index j = 0; j < unknown_.size(); ++j) {
-                perturbed_unknown_ = unknown_;
-                perturbed_unknown_[j] =
-                    PerturbedValue(unknown_[j], solver.unknown_reference_scales[j]);
-                const double increment = perturbed_unknown_[j] - unknown_[j];
-                Residual(perturbed_unknown_, h, end, perturbed_state_,
-                         perturbed_b_, perturbed_g_, perturbed_residual_, true);
-                jacobian_.col(j) = (perturbed_residual_ - residual_) / increment;
-            }
+            CalcJacobian(h, end);
             for (Eigen::Index i = 0; i < unknown_.size(); ++i) {
                 scaled_right_hand_side_[i] = -residual_[i] / residual_scales_[i];
                 for (Eigen::Index j = 0; j < unknown_.size(); ++j) {
@@ -246,8 +310,7 @@ class NewmarkCore::Implementation final {
                      "Newmark: non-finite Newton correction");
             }
             unknown_ += correction_;
-            Residual(unknown_, h, end, state_.candidate_, state_.candidate_b_,
-                     state_.candidate_g_, residual_, false);
+            EvaluateEndpoint(h, end);
             if (ScaledMaximum(residual_, residual_scales_) <= 1.0 &&
                 CorrectionNorm(h) <= 1.0) {
                 return true;
@@ -258,6 +321,7 @@ class NewmarkCore::Implementation final {
     }
 
     NewmarkCoreConfiguration configuration_;
+    DerivativeBatch* batch_;
     CoordinateCoreState state_;
     Eigen::VectorXd unknown_;
     Eigen::VectorXd perturbed_unknown_;
@@ -273,6 +337,9 @@ class NewmarkCore::Implementation final {
     CoordinateState perturbed_state_;
     Eigen::VectorXd perturbed_b_;
     Eigen::VectorXd perturbed_g_;
+    Eigen::VectorXd perturbed_values_;
+    Eigen::MatrixXd trial_states_;
+    Eigen::MatrixXd derivatives_;
 };
 
 NewmarkCore::NewmarkCore(CoordinateSecondOrderProblem& problem,

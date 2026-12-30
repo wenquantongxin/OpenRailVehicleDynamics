@@ -364,14 +364,18 @@ void CheckStepHistory() {
 
     // Construct the workers while the rear station is still too far away.
     using orvd::integrators::internal::SystemDerivativeBatch;
-    const auto workers = [&] {
-        std::vector<std::unique_ptr<SystemRuntimeContext>> contexts;
-        for (int index = 0; index < 2; ++index)
-            contexts.push_back(system.CreateFiniteDifferenceRuntimeContext(0.0));
-        return contexts;
+    const auto worker = [&] {
+        auto context = system.CreateFiniteDifferenceRuntimeContext(0.0);
+        auto rhs = std::make_unique<SystemRhsBridge>(
+            system, plan, *context, NoCallTimeAppliedForces{});
+        return SystemDerivativeBatch::Worker{std::move(context), std::move(rhs)};
     };
-    SystemDerivativeBatch batch(system, plan, *candidate, workers(), nullptr,
-                                NoCallTimeAppliedForces{});
+    const auto workers = [&] {
+        std::vector<SystemDerivativeBatch::Worker> result;
+        for (int index = 0; index < 2; ++index) result.push_back(worker());
+        return result;
+    };
+    SystemDerivativeBatch batch(system, plan, *candidate, workers());
     Eigen::MatrixXd points = state.replicate(1, 2);
     Eigen::MatrixXd derivatives = Eigen::MatrixXd::Zero(state.size(), points.cols());
     points.col(1).segment<4>(model.GetFreeBodyPositionRange(second).start()).setZero();
@@ -384,9 +388,7 @@ void CheckStepHistory() {
         points.col(0).swap(points.col(1));
     }
     points.col(1) = state;
-    SystemDerivativeBatch separate(system, plan, *candidate, workers(),
-                                   system.CreateFiniteDifferenceRuntimeContext(0.0),
-                                   NoCallTimeAppliedForces{});
+    SystemDerivativeBatch separate(system, plan, *candidate, workers(), worker());
     const auto failed = separate.Evaluate(1.0, state, points, derivatives);
     Require(failed.baseline_failure && failed.attempted_right_hand_side_evaluation_count == 1 &&
                 failed.failures.empty() && derivatives.isZero(),
@@ -427,6 +429,16 @@ void CheckStepHistory() {
     plan.CalcStateTimeDerivatives(*candidate, reference);
     Require(SameBits(reference, derivatives.col(0)) && SameBits(reference, derivatives.col(1)),
             "both trial points must agree with the unperturbed derivative");
+
+    // The requested baseline can differ from the context supplying the stations.
+    Eigen::VectorXd moving = state;
+    moving[model.num_generalized_positions() + model.GetFreeBodyVelocityRange(first).start() + 3] =
+        1.0;
+    system.SetTimeAndContinuousState(*source, 3.0, moving);
+    plan.CalcStateTimeDerivatives(*source, reference);
+    const auto other = separate.Evaluate(3.0, moving, points, derivatives);
+    Require(!other.baseline_failure && SameBits(*other.baseline_derivatives, reference),
+            "a separate baseline must evaluate the supplied state, not the history source");
 }
 
 void CheckHeldInputSynchronization() {
@@ -545,18 +557,27 @@ void CheckHeldInputSynchronization() {
     };
 
     advance(ZhaiConfiguration{h}, 0);
-    advance(orvd::integrators::test::NewmarkSettings(h, system.internal_state_range().size()), 0);
+    const auto newmark = orvd::integrators::test::NewmarkSettings(
+        h, system.internal_state_range().size());
     const auto cvode = CvodeBdf2Configuration{
         {1e-11, Eigen::VectorXd::Constant(system.continuous_state_size(), 1e-13)}};
     const int original_threads = omp_get_max_threads();
     const int original_dynamic = omp_get_dynamic();
     omp_set_dynamic(0);
     omp_set_num_threads(1);
+    const auto [serial_newmark, serial_newmark_work] = advance(newmark, 0);
     const auto [serial, serial_work] = advance(cvode, 1);
     omp_set_num_threads(4);
+    const auto [parallel_newmark, parallel_newmark_work] = advance(newmark, 0);
     const auto [parallel, parallel_work] = advance(cvode, 4);
     omp_set_num_threads(original_threads);
     omp_set_dynamic(original_dynamic);
+    Require(SameBits(serial_newmark, parallel_newmark) &&
+                serial_newmark_work.peak_jacobian_worker_count == 1 &&
+                parallel_newmark_work.peak_jacobian_worker_count == 4 &&
+                serial_newmark_work.jacobian_evaluation_count ==
+                    parallel_newmark_work.jacobian_evaluation_count,
+            "Newmark workers must use the synchronized frame angle and held torque");
     Require(SameBits(serial, parallel) &&
                 serial_work.successful_internal_step_count == parallel_work.successful_internal_step_count &&
                 serial_work.nonlinear_solver_iteration_count == parallel_work.nonlinear_solver_iteration_count,

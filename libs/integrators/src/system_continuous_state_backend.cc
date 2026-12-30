@@ -22,20 +22,54 @@
 namespace orvd::integrators::internal {
 namespace {
 
+// In coordinate form [q,s,z]' = [s,b,g]. Each worker has its own mappings
+// between coordinate rates and generalized velocities.
+class CoordinateRhs final : public ContinuousStateRhs {
+   public:
+    CoordinateRhs(const system_assembly::SystemInstance& system,
+                  const system_assembly::CompiledSystemPlan& plan,
+                  system_assembly::SystemRuntimeContext& context, NoCallTimeAppliedForces forces)
+        : problem_(system, plan, context, forces) {}
+
+    [[nodiscard]] int continuous_state_size() const override {
+        return 2 * problem_.coordinate_size() + problem_.internal_state_size();
+    }
+
+    void CalcTimeDerivatives(double time, const Eigen::Ref<const Eigen::VectorXd>& state,
+                             Eigen::Ref<Eigen::VectorXd> derivatives) override {
+        const int nq = problem_.coordinate_size();
+        const int nz = problem_.internal_state_size();
+        const auto s = state.segment(nq, nq);
+        problem_.Evaluate(time, state.head(nq), s, state.tail(nz),
+                          derivatives.segment(nq, nq), derivatives.tail(nz));
+        derivatives.head(nq) = s;
+    }
+
+   private:
+    SystemCoordinateProblem problem_;
+};
+
+template <class Rhs = SystemRhsBridge>
 std::unique_ptr<SystemDerivativeBatch> MakeDerivativeBatch(
     const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan,
     const system_assembly::SystemRuntimeContext& candidate,
-    NoCallTimeAppliedForces forces, auto make_context,
+    NoCallTimeAppliedForces forces, int columns, auto make_context,
     std::unique_ptr<system_assembly::SystemRuntimeContext> baseline = nullptr) {
-    const int workers = multibody_runtime::internal::EvaluationWorkerCount(
-        candidate.core_count(), system.continuous_state_size());
-    if (workers == 1 && !baseline) return nullptr;
-    std::vector<std::unique_ptr<system_assembly::SystemRuntimeContext>> contexts;
-    contexts.reserve(static_cast<std::size_t>(workers));
-    for (int index = 0; index < workers; ++index) contexts.push_back(make_context());
+    const int count = multibody_runtime::internal::EvaluationWorkerCount(
+        candidate.core_count(), columns);
+    if (count == 0 || (count == 1 && !baseline)) return nullptr;
+    const auto make_worker = [&](auto context) {
+        auto rhs = std::make_unique<Rhs>(system, plan, *context, forces);
+        return SystemDerivativeBatch::Worker{std::move(context), std::move(rhs)};
+    };
+    std::vector<SystemDerivativeBatch::Worker> workers;
+    workers.reserve(static_cast<std::size_t>(count));
+    for (int index = 0; index < count; ++index) workers.push_back(make_worker(make_context()));
+    std::optional<SystemDerivativeBatch::Worker> separate;
+    if (baseline) separate = make_worker(std::move(baseline));
     return std::make_unique<SystemDerivativeBatch>(
-        system, plan, candidate, std::move(contexts), std::move(baseline), forces);
+        system, plan, candidate, std::move(workers), std::move(separate));
 }
 
 template <class Configuration, int Order>
@@ -56,8 +90,8 @@ struct CvodeRuntime final {
         };
         // Both sides of the difference must use the same method, even with one worker.
         const bool distinct = system.uses_distinct_finite_difference_method();
-        batch = MakeDerivativeBatch(system, plan, candidate, forces, make_context,
-                                    distinct ? make_context() : nullptr);
+        batch = MakeDerivativeBatch(system, plan, candidate, forces, system.continuous_state_size(),
+                                    make_context, distinct ? make_context() : nullptr);
         advancer = std::make_unique<CvodeContinuousStateAdvancer>(
             rhs, accepted.time_seconds(), initial,
             std::move(configuration.tolerances),
@@ -96,9 +130,9 @@ struct Radau5Runtime final {
                   NoCallTimeAppliedForces forces)
         : rhs(system, plan, candidate, forces) {
         rhs.SynchronizeContextLocalDataFrom(accepted);
-        batch = MakeDerivativeBatch(system, plan, candidate, forces, [&] {
-            return system.CreateDefaultRuntimeContext(candidate.time_seconds());
-        });
+        batch = MakeDerivativeBatch(
+            system, plan, candidate, forces, system.continuous_state_size(),
+            [&] { return system.CreateDefaultRuntimeContext(candidate.time_seconds()); });
         advancer = std::make_unique<Radau5ContinuousStateAdvancer>(
             rhs, accepted.time_seconds(), initial, std::move(configuration.tolerances),
             batch.get());
@@ -126,20 +160,37 @@ struct CoordinateRuntime final {
                       const system_assembly::SystemRuntimeContext& accepted,
                       const Eigen::VectorXd& initial, Configuration configuration,
                       NoCallTimeAppliedForces forces)
-        : problem(system, plan, candidate, forces) {
-        // The initial B/G evaluation must already see all accepted held inputs.
-        problem.SynchronizeContextLocalDataFrom(accepted);
+        : batch(PrepareTrial(system, plan, candidate, accepted, forces)),
+          problem(system, plan, candidate, forces, batch.get()) {
         advancer = std::make_unique<Advancer>(
             problem, accepted.time_seconds(), initial, std::move(configuration));
+    }
+    static std::unique_ptr<SystemDerivativeBatch> PrepareTrial(
+        const system_assembly::SystemInstance& system,
+        const system_assembly::CompiledSystemPlan& plan,
+        system_assembly::SystemRuntimeContext& candidate,
+        const system_assembly::SystemRuntimeContext& accepted, NoCallTimeAppliedForces forces) {
+        // Both the workers and the initial evaluation must see the accepted inputs.
+        system.CopyContextLocalData(accepted, candidate);
+        if constexpr (std::is_same_v<Configuration, NewmarkConfiguration>) {
+            const int columns = system.generalized_positions_state_range().size() +
+                                system.internal_state_range().size();
+            return MakeDerivativeBatch<CoordinateRhs>(
+                system, plan, candidate, forces, columns,
+                [&] { return system.CreateDefaultRuntimeContext(candidate.time_seconds()); });
+        }
+        return nullptr;
     }
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& accepted) {
         problem.SynchronizeContextLocalDataFrom(accepted);
+        if (batch) batch->SynchronizeContextLocalDataFrom(accepted);
     }
     void NotifyStepHistoryUpdate() noexcept {
         // At the same endpoint B/G remain valid. Keep the Zhai history.
         // External changes require explicit synchronization.
     }
+    std::unique_ptr<SystemDerivativeBatch> batch;
     SystemCoordinateProblem problem;
     std::unique_ptr<Advancer> advancer;
 };
@@ -207,9 +258,7 @@ class SystemContinuousStateBackend::Implementation final {
             work.peak_contact_worker_count = candidate_->peak_contact_worker_count();
             if (work.jacobian_evaluation_count != 0) {
                 work.peak_jacobian_worker_count = 1;
-                if constexpr (requires { runtime->batch; }) {
-                    if (runtime->batch) runtime->batch->IncludeWorkerCounts(work);
-                }
+                if (runtime->batch) runtime->batch->IncludeWorkerCounts(work);
             }
             return work;
         }, runtime_);
@@ -222,9 +271,7 @@ class SystemContinuousStateBackend::Implementation final {
     std::optional<WheelRailContactTimings::ParallelJacobian> parallel_jacobian_timings() const {
         return std::visit(
             [](const auto& runtime) -> std::optional<WheelRailContactTimings::ParallelJacobian> {
-                if constexpr (requires { runtime->batch; }) {
-                    if (runtime->batch) return runtime->batch->timings();
-                }
+                if (runtime->batch) return runtime->batch->timings();
                 return std::nullopt;
             }, runtime_);
     }

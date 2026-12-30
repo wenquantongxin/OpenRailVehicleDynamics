@@ -35,8 +35,7 @@ class DerivativeBatch {
 
     // One point and one response per column in caller-owned matrices.
     // A batch has at least one column and at most point_size() columns.
-    // baseline_state is the starting state for the trial points, used to prepare
-    // their contexts and to evaluate a separate baseline when needed.
+    // baseline_state is used only for a separate baseline and may be empty otherwise.
     [[nodiscard]] virtual DerivativeBatchResult Evaluate(
         double time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& baseline_state,

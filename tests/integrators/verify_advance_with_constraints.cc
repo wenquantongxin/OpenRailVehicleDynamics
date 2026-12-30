@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <memory>
 #include <numbers>
@@ -543,7 +544,10 @@ void CheckSpringFourBar(test::TestIntegrationMethod method) {
         FourBar linkage(kCrankAndRocker, true);
         linkage.Start(initial_angle, 0.0);
         SystemIntegrationMethodConfiguration integration = ZhaiConfiguration{step};
-        if (newmark) integration = test::NewmarkSettings(step, 0);
+        if (newmark) {
+            integration = test::NewmarkSettings(step, 0);
+            linkage.context->SetCoreCount(4);
+        }
         auto motion = linkage.MakeAdvancer(integration);
         const int split = count * 2 / 5;
         VectorXd checkpoint;
@@ -566,7 +570,17 @@ void CheckSpringFourBar(test::TestIntegrationMethod method) {
         position_limit = position / 3.0;
         velocity_limit = velocity / 3.0;
         force_limit = force / 3.0;
-        if (newmark) continue;
+        if (newmark) {
+            FourBar serial(kCrankAndRocker, true);
+            serial.Start(initial_angle, 0.0);
+            serial.context->SetCoreCount(1);
+            auto one = serial.MakeAdvancer(integration);
+            for (int i = 1; i <= count; ++i) one.AdvanceTo(i * step);
+            Expect(std::memcmp(continuous.data(), state(serial).data(),
+                               static_cast<std::size_t>(continuous.size()) * sizeof(double)) == 0,
+                   "parallel Newmark changed the constrained four-bar state");
+            continue;
+        }
 
         // Stopping on the grid preserves the history. Explicit synchronization clears it
         // and must give the same result as starting a fresh integration at the checkpoint.
