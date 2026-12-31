@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { WorkspaceTurn, workspaceContext } from '../src/agent/workspace_tools.ts';
 import type { ProjectStartingPoint } from '../src/service/fetch_project_starting_points.ts';
 import type { SendCommand } from '../src/service/modeling_server_command_channel.ts';
 import { rowPathOfSubject, rowWithKey } from '../src/service/find_model_tree_rows.ts';
@@ -116,6 +117,52 @@ function elementsAskedAbout(service: FakeVehicleModelingService, since: number):
 }
 
 const openingCommands = ['describe_element_kinds', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree'];
+
+test('a queued manual edit takes precedence over an older chat proposal, including before the UI repaints', async () => {
+  const { service, session } = await openedSession();
+  await session.select(subject(body));
+  const turn = new WorkspaceTurn(session);
+  const id = workspaceContext(session.state).selection!.id;
+  const action = await turn.run('edit_property', { id, property: 'size_quantity', value: 20 }, null);
+  assert.ok('proposal' in action && action.proposal);
+  const manual = session.setProperty(subject(body), 'size_quantity', 15);
+  await assert.rejects(turn.apply(action.proposal), /已失效/);
+  assert.ok(await manual);
+  assert.equal(valueOf(session.state, 'size_quantity'), 15);
+  assert.equal(commands(service).filter(command => command === 'set_property').length, 1);
+});
+
+test('chat can inspect without selecting, rejects invalid fields and cannot follow a reopened project at the same revision', async () => {
+  const { session } = await openedSession();
+  await session.select(subject(body));
+  const turn = new WorkspaceTurn(session);
+  const id = workspaceContext(session.state).selection!.id;
+  await turn.run('inspect_object', { id: rowKeysOf(session.state, subject(otherBody)).at(-1) }, null);
+  assert.deepEqual(session.state.selection, subject(body));
+  for (const [property, value] of [['name', 'new'], ['unknown', 1], ['size_quantity', Infinity], ['offset_quantity', [1, 2]]]) {
+    await assert.rejects(turn.run('edit_property', { id, property, value }, null), /只允许/);
+  }
+  await session.open(startingAt(otherVehicle));
+  await session.select(subject(body));
+  assert.equal(session.state.revision, 0);
+  await assert.rejects(turn.run('edit_property', { id, property: 'size_quantity', value: 12 }, null), /已失效/);
+});
+
+test('a confirmed draft change reports a failed check and stale preview, and cannot be applied twice', async () => {
+  const { session } = await openedSession();
+  await session.select(subject(spring));
+  const turn = new WorkspaceTurn(session);
+  const id = workspaceContext(session.state).selection!.id;
+  const action = await turn.run('edit_property', { id, property: 'rate_quantity', value: [-1, 2, 3] }, null);
+  assert.ok('proposal' in action && action.proposal);
+  const result = await turn.apply(action.proposal);
+  assert.equal(result.applied, true);
+  assert.equal(result.check, 'failed');
+  assert.equal(result.stalePreview, true);
+  assert.equal(result.issues?.length, 1);
+  await assert.rejects(turn.apply(action.proposal), /已失效/);
+  assert.equal(session.state.revision, 1);
+});
 
 const runningJob: ProjectJob = {
   job_id: 12, project_name: 'Example', status: 'running', phase: null,

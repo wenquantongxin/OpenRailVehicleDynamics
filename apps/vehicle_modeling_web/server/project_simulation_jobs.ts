@@ -92,7 +92,7 @@ export class ProjectSimulationJobs {
     this.service = service;
   }
 
-  private async start(id: unknown): Promise<string> {
+  private async start(id: unknown, revision?: number): Promise<string> {
     const snapshot = mkdtempSync(join(tmpdir(), 'orvd-project-job-'));
     const dataRoot = join(snapshot, 'project');
     try {
@@ -101,6 +101,10 @@ export class ProjectSimulationJobs {
       if (!frozen.ok) {
         await removeTree(snapshot);
         return line;
+      }
+      if (revision !== undefined && frozen.revision !== revision) {
+        await removeTree(snapshot);
+        return jobRefusal(id, 'The project changed before the simulation started.');
       }
       const { name, file, source_directory } = frozen.result;
       if (name === '.' || name === '..') throw new Error(`project name '${name}' cannot name a result subdirectory`);
@@ -122,7 +126,7 @@ export class ProjectSimulationJobs {
     }
   }
 
-  reply(request: { command?: string; id?: unknown; job_id?: unknown; project_directory?: string } | null): Promise<string> | undefined {
+  reply(request: { command?: string; id?: unknown; job_id?: unknown; project_directory?: string; revision?: number } | null): Promise<string> | undefined {
     const id = request?.id ?? null;
     const job = this.latest?.report.job_id === request?.job_id ? this.latest : null;
     switch (request?.command) {
@@ -131,7 +135,7 @@ export class ProjectSimulationJobs {
           .then((results) => serverAnswer(id, { results }));
       case 'start_job':
         if (this.starting || this.latest?.report.status === 'running') return Promise.resolve(jobRefusal(id, 'a project job is already running'));
-        this.starting = this.start(id).catch((error) => jobRefusal(id, error.message)).finally(() => { this.starting = null; });
+        this.starting = this.start(id, request.revision).catch((error) => jobRefusal(id, error.message)).finally(() => { this.starting = null; });
         return this.starting;
       case 'get_job':
         return Promise.resolve(this.starting).then(() => serverAnswer(id, { job: this.latest?.report ?? null }));

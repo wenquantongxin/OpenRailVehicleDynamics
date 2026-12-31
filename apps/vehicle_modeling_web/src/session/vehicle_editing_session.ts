@@ -150,6 +150,12 @@ export interface AppliedCommand {
 
 export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'clear_job'; job_id: number };
 
+export type ReviewedAction = 'attach_world_hinge' | 'simulate_joint';
+type ActionDetails = {
+  joint: ElementReference; before: string; after: string; description: string; edits: number;
+  duration?: number; interval?: number; raw?: number; samples?: number;
+};
+
 /** A creation from a row's "+": the row, the kinds it offers, and the one chosen, whose form is shown. */
 export interface ElementCreation {
   /** A fresh form each time "+" is pressed, even for the same row and kind. */
@@ -376,10 +382,33 @@ export class VehicleEditingSession {
     });
   }
 
-  requestJobAction({ command, ...args }: JobAction): Promise<void> {
+  async reviewedAction(command: ReviewedAction, args: Record<string, unknown>, review: boolean, guard: (s: SessionState) => boolean) {
+    let result: ActionDetails | { error: string } | undefined;
+    await this.enqueueOnShownProject(async () => {
+      if (!guard(this.current)) return;
+      const answer = await this.send(command, { ...args, revision: this.current.revision, review });
+      if (!answer.ok) {
+        result = { error: answer.refusal.messageZh ?? answer.refusal.message };
+        return;
+      }
+      result = answer.result as ActionDetails | { error: string };
+      if (!review) {
+        const updated = await this.readProject(this.current.selection);
+        this.publish({ ...clearedPanel, ...updated });
+        if (updated.revision !== openSession(answer).revision) result = undefined;
+      }
+    });
+    return result;
+  }
+
+  requestJobAction({ command, ...args }: JobAction, guard?: (s: SessionState) => boolean): Promise<void> {
     this.publish({ jobActionPending: true });
     return this.enqueue(async () => {
-      const answer = await this.send(command, args);
+      if (guard && !guard(this.current)) {
+        this.publish({ jobActionPending: false });
+        return;
+      }
+      const answer = await this.send(command, guard ? { ...args, revision: this.current.revision } : args);
       const result = answer.ok
         ? { job: jobFrom(answer), commandRefusal: command === 'clear_job' ? this.current.commandRefusal : null }
         : refusedCommand(command, answer.refusal);
@@ -504,9 +533,27 @@ export class VehicleEditingSession {
     });
   }
 
+  /** Include any field committed on blur before capturing a workspace snapshot. */
+  afterPendingActions(): Promise<void> {
+    return this.actions;
+  }
+
+  /** Read an object's properties without changing the selection or closing a form. */
+  async inspect(subject: PropertySubject) {
+    let reading: ReturnType<typeof readSelectionProperties> | undefined;
+    await this.enqueueOnShownProject(async () => {
+      if (!treeHasSubject(this.current.modelTree, subject)) return;
+      const answer = await this.send('get_properties', { subject });
+      if (answer.ok) reading = readSelectionProperties(answer.result);
+    });
+    return reading;
+  }
+
   /** Selects a subject and reads its properties; a subject the tree does not have leaves nothing selected. */
-  select(subject: PropertySubject | null, source: 'browse' | 'check' = 'browse'): Promise<void> {
-    return this.enqueueOnShownProject(() => this.selectNow(subject, source));
+  select(subject: PropertySubject | null, source: 'browse' | 'check' = 'browse', guard?: (state: SessionState) => boolean): Promise<void> {
+    return this.enqueueOnShownProject(async () => {
+      if (!guard || guard(this.current)) await this.selectNow(subject, source);
+    });
   }
 
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
@@ -608,12 +655,14 @@ export class VehicleEditingSession {
    * stays selected under its new name; until the rename is answered the
    * element is being renamed.
    */
-  setProperty(subject: PropertySubject, property: string, value: EditValue): Promise<boolean> {
+  setProperty(subject: PropertySubject, property: string, value: EditValue, guard?: (state: SessionState) => boolean): Promise<boolean> {
     let accepted = false;
     const element = subjectElement(subject);
     const renames = this.pendingOpens === 0 && element !== null && this.isOwnName(element.kind, property);
     if (renames) this.publish({ renaming: element });
     return this.enqueueOnShownProject(async () => {
+      // Check a deferred proposal here, after all edits that were already queued.
+      if (guard && !guard(this.current)) return;
       if (!treeHasSubject(this.current.modelTree, subject)) return;
       const answer = await this.send('set_property', { subject, property, value });
       if (!answer.ok) {

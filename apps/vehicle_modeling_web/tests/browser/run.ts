@@ -1,4 +1,5 @@
 import './model_tree.test.ts';
+import './conversational_modeling.test.ts';
 import './toolbar.test.ts';
 import './world_markers.test.ts';
 import './center_of_mass.test.ts';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { assignPartsToDrawnBodies } from './scene/vehicle_preview_scene.ts';
 import { fetchProjectStartingPoints, type ProjectStartingPoint } from './service/fetch_project_starting_points.ts';
@@ -26,7 +26,7 @@ import { VehicleModelingStartPage } from './ui/VehicleModelingStartPage.tsx';
 import { VehicleModelingTopBar } from './ui/VehicleModelingTopBar.tsx';
 import { AddInstanceDialog } from './ui/AddInstanceDialog.tsx';
 import { VehicleModelTree } from './ui/VehicleModelTree.tsx';
-import { VehicleModelView } from './ui/VehicleModelView.tsx';
+import { VehicleModelView, type SetModelView } from './ui/VehicleModelView.tsx';
 
 // The modelling interface: top bar, component tree, 3D view, property panel
 // and message area around one editing session, which starts from what the
@@ -35,8 +35,9 @@ import { VehicleModelView } from './ui/VehicleModelView.tsx';
 // drops it, so that a reload resumes the session without it.
 
 const serverOrigin = window.location.origin;
+const ModelingChatPanel = lazy(() => import('./ui/ModelingChatPanel.tsx'));
 
-export function VehicleModelingInterface() {
+export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: boolean }) {
   const send = useMemo(() => modelingServerCommandChannel(serverOrigin), []);
   const session = useMemo(() => new VehicleEditingSession(send), [send]);
   const resultSession = useMemo(() => new ResultCurvesSession(send), [send]);
@@ -48,11 +49,16 @@ export function VehicleModelingInterface() {
   const [startupProblem, setStartupProblem] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<PropertyFocusRequest | null>(null);
   const [expandedFor, setExpandedFor] = useState<OpenedVehicle | null>(null);
+  const viewControls = useRef<SetModelView>(null);
+  const [chat, setChat] = useState<{ vehicle: OpenedVehicle; active: boolean } | null>(null);
+  const currentChat = chat?.vehicle === state.vehicle ? chat : null;
+  const showProperties = useCallback(() => setChat(previous => previous && { ...previous, active: false }), []);
   const propertiesExpanded = state.modelOnly || (state.vehicle !== null && expandedFor === state.vehicle);
   const showInProperties = useCallback((action: () => void) => {
+    showProperties();
     setExpandedFor(session.state.vehicle);
     action();
-  }, [session]);
+  }, [session, showProperties]);
 
   useEffect(() => {
     let superseded = false;
@@ -68,7 +74,7 @@ export function VehicleModelingInterface() {
       }
       await session.start(directory, link);
       if (!superseded && session.state.selection !== null) setExpandedFor(session.state.vehicle);
-      if (window.location.search !== '') window.history.replaceState(null, '', window.location.pathname);
+      if (window.location.search !== '') window.history.replaceState(null, '', window.location.pathname + (pageOnly ? '?agent=ui' : ''));
     };
     start().catch((error: unknown) => {
       if (!superseded) setStartupProblem(error instanceof Error ? error.message : String(error));
@@ -76,7 +82,7 @@ export function VehicleModelingInterface() {
     return () => {
       superseded = true;
     };
-  }, [session]);
+  }, [session, pageOnly]);
 
   useEffect(() => {
     if (state.job?.status !== 'running' || state.jobActionPending || state.failure !== null) return;
@@ -85,10 +91,14 @@ export function VehicleModelingInterface() {
   }, [session, state.job, state.jobActionPending, state.failure]);
 
   useEffect(() => {
-    if (showingResults) return;
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
+      if (event.target instanceof Element && event.target.closest('.page-chat')) {
+        if (key === 's') event.preventDefault();
+        return;
+      }
+      if (showingResults || event.target instanceof HTMLTextAreaElement) return;
       const now = session.state;
       const asking = now.saveAs !== null || now.pendingOpen !== null || now.definitions !== null;
       if (key === 's') {
@@ -121,9 +131,9 @@ export function VehicleModelingInterface() {
   );
   const open = useCallback((choice: OpenChoice) => void session.open(choice), [session]);
   const select = useCallback((subject: PropertySubject | null) => {
-    if (subject === null) void session.select(null);
-    else showInProperties(() => session.select(subject));
-  }, [session, showInProperties]);
+    if (subject !== null) setExpandedFor(session.state.vehicle);
+    void session.select(subject);
+  }, [session]);
   const selectElement = useCallback((element: ElementReference | null) => select(element === null ? null : { element }), [select]);
   const commit = useCallback((subject: PropertySubject, property: string, value: EditValue) => session.setProperty(subject, property, value), [session]);
   const create = useCallback(
@@ -150,9 +160,9 @@ export function VehicleModelingInterface() {
     void resultSession.list(state.vehicleProjectFile?.directory);
     if (directory) void resultSession.open(directory);
   }
-  return (
-    <div className={['app', state.vehicle !== null && 'with-properties', !propertiesExpanded && 'properties-collapsed', showingResults && 'viewing-results',
-      state.modelOnly && !state.choosingWhatToOpen && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
+  const localDialog = pageOnly && (state.definitions !== null || state.saveAs !== null || state.pendingOpen !== null);
+  const editor = (
+    <div className="editor-content" inert={localDialog}>
       <VehicleModelingTopBar
         state={state}
         onShowResults={() => showResults()}
@@ -185,6 +195,7 @@ export function VehicleModelingInterface() {
           onAttach={(rowKey, bodies) => showInProperties(() => session.startAttaching(rowKey, bodies))}
         />
         {(!state.modelOnly || showStartPage) && <VehicleModelView
+          controls={viewControls}
           vehicle={state.vehicle}
           visualGeometry={state.visualGeometry}
           preview={state.preview}
@@ -215,6 +226,15 @@ export function VehicleModelingInterface() {
         {state.vehicle !== null && <SelectionPropertyPanel
           state={state}
           expanded={propertiesExpanded}
+          chatActive={currentChat?.active ?? false}
+          onShowProperties={showProperties}
+          onShowChat={pageOnly ? undefined : () => {
+            if (state.vehicle) setChat({ vehicle: state.vehicle, active: true });
+          }}
+          chat={currentChat && <Suspense fallback={<p className="panel-empty">正在载入对话…</p>}>
+            <ModelingChatPanel session={session} state={state} view={viewControls} results={resultSession} showResults={() => showResults()}
+              visible={currentChat.active && propertiesExpanded && !showingResults} onLocate={showLocation} />
+          </Suspense>}
           onToggle={() => setExpandedFor(propertiesExpanded ? null : state.vehicle)}
           onAction={(command, args) => session.applyCommand(command, args)}
           focusRequest={focusRequest}
@@ -232,25 +252,35 @@ export function VehicleModelingInterface() {
           onCancelRemoval={() => void session.cancelRemoval()}
         />}
       </div>
-      {state.definitions && <AddInstanceDialog choices={state.definitions} examples={examples} onAdd={(name, definition) => session.addInstance(name, definition)}
-        onCancel={cancelForm} />}
-      {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
-        <ProjectSaveAsDialog
-          dialog={state.saveAs}
-          vehicleProjectsDirectory={state.vehicleProjectsDirectory}
-          onSave={(name, replacingAnotherProject) => void session.saveAs(name, replacingAnotherProject)}
-          onChooseAnotherName={() => session.chooseAnotherName()}
-          onCancel={() => session.cancelSaveAs()}
-        />
-      )}
-      {state.pendingOpen !== null && (
-        <DiscardUnsavedChangesDialog
-          edited={editedProjectInSentence(state)}
-          chosen={openChoiceInSentence(state.pendingOpen)}
-          onDiscard={() => void session.discardChangesAndOpen()}
-          onKeepEditing={() => session.keepEditing()}
-        />
-      )}
+    </div>
+  );
+
+  return (
+    <div className={['app', state.vehicle !== null && 'with-properties', !propertiesExpanded && 'properties-collapsed', showingResults && 'viewing-results',
+      state.modelOnly && !state.choosingWhatToOpen && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
+      {/* The front dialog precedes the project chooser in the page's reading order. */}
+      <div className={localDialog ? 'workspace-shade' : 'workspace-dialogs'}>
+        {state.definitions && <AddInstanceDialog choices={state.definitions} examples={examples} onAdd={(name, definition) => session.addInstance(name, definition)}
+          onCancel={cancelForm} />}
+        {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
+          <ProjectSaveAsDialog
+            dialog={state.saveAs}
+            vehicleProjectsDirectory={state.vehicleProjectsDirectory}
+            onSave={(name, replacingAnotherProject) => void session.saveAs(name, replacingAnotherProject)}
+            onChooseAnotherName={() => session.chooseAnotherName()}
+            onCancel={() => session.cancelSaveAs()}
+          />
+        )}
+        {state.pendingOpen !== null && (
+          <DiscardUnsavedChangesDialog
+            edited={editedProjectInSentence(state)}
+            chosen={openChoiceInSentence(state.pendingOpen)}
+            onDiscard={() => void session.discardChangesAndOpen()}
+            onKeepEditing={() => session.keepEditing()}
+          />
+        )}
+      </div>
+      {editor}
     </div>
   );
 }

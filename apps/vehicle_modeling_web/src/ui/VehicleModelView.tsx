@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { viewPresets, type ViewPreset } from '../scene/vehicle_model_view_camera_presets.ts';
 import { VehicleModelViewport } from '../scene/vehicle_model_viewport.ts';
@@ -28,7 +28,10 @@ const partsModes: { mode: PartsDisplay; en: string; zh: string }[] = [
   { mode: 'hidden', en: 'Hidden', zh: '隐藏' },
 ];
 
+export type SetModelView = (preset: ViewPreset | 'keep', frames: boolean | null, centerOfMass: boolean | null) => boolean;
+
 export function VehicleModelView(props: {
+  controls?: Ref<SetModelView>;
   vehicle: OpenedVehicle | null;
   visualGeometry: VisualGeometry | null;
   preview: Preview | null;
@@ -54,6 +57,13 @@ export function VehicleModelView(props: {
   const [viewFailure, setViewFailure] = useState<string | null>(null);
   const [hasDrawing, setHasDrawing] = useState(false);
   const [drawingFailure, setDrawingFailure] = useState<string | null>(null);
+
+  useImperativeHandle(props.controls, () => (preset, frames, centerOfMass) => {
+    if (!viewport.current || !hasDrawing || props.stale) return false;
+    if (preset !== 'keep') viewport.current.frameView(preset);
+    setDisplay(previous => ({ ...previous, frames: frames ?? previous.frames, centerOfMass: centerOfMass ?? previous.centerOfMass }));
+    return true;
+  }, [hasDrawing, props.stale]);
 
   useEffect(() => {
     let created: VehicleModelViewport;

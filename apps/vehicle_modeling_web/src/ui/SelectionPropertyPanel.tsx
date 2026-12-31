@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { rowPathOfSubject, rowWithKey } from '../service/find_model_tree_rows.ts';
 import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type RemovableSubject, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { SessionState, SetProperty } from '../session/vehicle_editing_session.ts';
@@ -30,6 +31,10 @@ import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropert
 export function SelectionPropertyPanel(props: {
   state: SessionState;
   expanded: boolean;
+  chat: ReactNode;
+  chatActive: boolean;
+  onShowProperties: () => void;
+  onShowChat?: () => void;
   onToggle: () => void;
   onAction: ApplySettingsAction;
   focusRequest: PropertyFocusRequest | null;
@@ -176,15 +181,27 @@ export function SelectionPropertyPanel(props: {
   const toggleLabel = props.expanded ? 'Collapse properties 收起属性' : 'Expand properties 展开属性';
   return (
     <aside className="panel properties-panel">
-      {state.modelOnly ? <DockedPanelTitleStrip en="Properties" zh="属性" detail={count} /> : (
+      {state.modelOnly ? <DockedPanelTitleStrip en="Properties" zh="属性" detail={count} /> : props.expanded ? (
+        <div className="panel-head workspace-tabs">
+          <button type="button" aria-label="Properties 属性" aria-pressed={!props.chatActive} onClick={props.onShowProperties}>
+            Properties <span className="zh">属性</span> {count && <span className="detail">{count}</span>}
+          </button>
+          {props.onShowChat && <button type="button" aria-pressed={props.chatActive} onClick={props.onShowChat}
+            disabled={!!(creation || attachmentChange || removal)}>
+            Chat <span className="zh">对话</span>
+          </button>}
+          <button type="button" className="properties-toggle" aria-expanded="true" aria-label={toggleLabel} title={toggleLabel}
+            onClick={props.onToggle}><span className="chevron" aria-hidden="true" /></button>
+        </div>
+      ) : (
         <button type="button" className="panel-head properties-toggle" aria-expanded={props.expanded}
           aria-controls="properties-content" aria-label={toggleLabel} title={toggleLabel} onClick={props.onToggle}>
-          <span className="properties-title"><BilingualTitleText title={{ en: 'Properties', zh: '属性' }} /></span>
-          {props.expanded && <span className="detail">{count}</span>}
+          <span className="properties-title"><BilingualTitleText title={props.chatActive ? { en: 'Chat', zh: '对话' } : { en: 'Properties', zh: '属性' }} /></span>
           <span className="chevron" aria-hidden="true" />
         </button>
       )}
-      <div id="properties-content" className="properties-content" hidden={!props.expanded}>{shown}</div>
+      <div id="properties-content" className="properties-content" hidden={!props.expanded || props.chatActive}>{shown}</div>
+      {props.chat && <div className="properties-content" hidden={!props.expanded || !props.chatActive}>{props.chat}</div>}
     </aside>
   );
 }

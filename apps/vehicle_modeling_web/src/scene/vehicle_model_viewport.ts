@@ -102,6 +102,8 @@ export class VehicleModelViewport {
     this.resize();
 
     const canvas = this.renderer.domElement;
+    // Refresh the WebGL drawing buffer synchronously before a viewport capture.
+    canvas.addEventListener('capture-viewport', () => this.renderer.render(this.scene, this.camera));
     // three rebuilds its GPU state on the next render after a lost context comes back.
     canvas.addEventListener('webglcontextrestored', () => {
       this.needsRender = true;

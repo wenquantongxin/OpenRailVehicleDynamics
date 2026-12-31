@@ -40,6 +40,9 @@
 //
 // HTTP
 //   POST /api/command
+//     attach_world_hinge and simulate_joint preview the proposed native edits (review: true)
+//     or apply and check them at the specified revision (review: false). The latter
+//     prepares timing only. start_job with that revision runs the checked snapshot.
 //     start_job freezes the current draft and starts the worker. get_job returns the
 //     latest job. cancel_job takes its job_id and waits for exit and cleanup. clear_job
 //     takes the finished job's id and forgets its report. The result is {job}: the job

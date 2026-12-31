@@ -38,15 +38,17 @@ export class JsonLineCommandProcess {
 
   /** Sends one request line once every earlier exchange is answered; resolves with its answer line. */
   exchange(requestLine: string): Promise<string> {
-    const answered = this.exchanges.then(
-      () =>
-        new Promise<string>((resolve, reject) => {
-          if (this.state !== 'running') throw new Error(`${this.child.spawnfile} is no longer accepting requests`);
-          this.pendingAnswer = { resolve, reject };
-          this.child.stdin.write(`${requestLine}\n`);
-        }),
-    );
-    this.exchanges = answered;
+    return this.exclusive(send => send(requestLine));
+  }
+
+  /** Keep related commands together. Await each answer before sending the next line. */
+  exclusive(work: (send: (line: string) => Promise<string>) => Promise<string>): Promise<string> {
+    const answered = this.exchanges.then(() => work(line => new Promise<string>((resolve, reject) => {
+      if (this.state !== 'running') throw new Error(`${this.child.spawnfile} is no longer accepting requests`);
+      this.pendingAnswer = { resolve, reject };
+      this.child.stdin.write(`${line}\n`);
+    })));
+    this.exchanges = answered.catch(() => {});
     return answered;
   }
 

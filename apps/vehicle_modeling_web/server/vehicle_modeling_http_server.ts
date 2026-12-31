@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
 import { JsonLineCommandProcess } from './json_line_command_process.ts';
+import { hingeCommand } from './hinge_commands.ts';
 import { prepareEditableExamples } from './prepare_editable_examples.ts';
 import { ProjectSimulationJobs, type ProjectJobOptions } from './project_simulation_jobs.ts';
 import type { ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
@@ -93,6 +94,10 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
     }
     let answerLine: string;
     switch (command?.command) {
+      case 'attach_world_hinge':
+      case 'simulate_joint':
+        answerLine = await service.exclusive(send => hingeCommand(command, send));
+        break;
       case 'open_result':
       case 'list_channels':
       case 'read_curves':
@@ -113,6 +118,11 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
 
   async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+    if (pathname === '/api/chat') {
+      const { handleModelingChat } = await import('./modeling_agent.ts');
+      await handleModelingChat(request, response, options.host);
+      return;
+    }
     if (pathname === '/api/command' && request.method === 'POST') {
       if (fromOwnOrigin(request)) {
         await relayCommand(request, response);

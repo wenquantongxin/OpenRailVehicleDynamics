@@ -124,7 +124,7 @@ input {
 .project-file-form label { flex: 1; }
 
 /* The panels sit in the app's grid; their wrapper only carries the opening state. */
-.workspace {
+.workspace, .editor-content, .workspace-dialogs {
   display: contents;
 }
 
@@ -2444,10 +2444,24 @@ button.check-warning:hover {
   color: var(--ink0);
 }
 
-.modal-dialog::backdrop {
+.modal-dialog::backdrop, .workspace-shade {
   background: rgba(31, 42, 53, 0.24);
 }
 
+.workspace-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+}
+
+.workspace-shade .modal-dialog {
+  position: static;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  box-shadow: 0 12px 32px #1f2a3526;
+}
 
 .dialog-body {
   display: flex;
