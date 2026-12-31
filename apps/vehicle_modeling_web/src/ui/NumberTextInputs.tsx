@@ -1,3 +1,4 @@
+import { onDevice } from '../service/modeling_transport.ts';
 import type { KeyboardEvent } from 'react';
 
 import type { BilingualTitle } from '../service/vehicle_modeling_service_protocol.ts';
@@ -26,7 +27,8 @@ export function NumberTextInputs(props: {
           <input
             key={position}
             type="text"
-            inputMode="decimal"
+            inputMode={onDevice ? 'text' : 'decimal'}
+            autoCapitalize="none" autoCorrect="off" enterKeyHint="done"
             spellCheck={false}
             autoComplete="off"
             aria-label={props.texts.length === 1 ? label : `${label} ${component}`}

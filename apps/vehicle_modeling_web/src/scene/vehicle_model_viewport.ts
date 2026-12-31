@@ -1,3 +1,4 @@
+import { onDevice } from '../service/modeling_transport.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -61,6 +62,7 @@ export class VehicleModelViewport {
   private display: SceneDisplay = defaultSceneDisplay;
   private highlighted: ElementReference | null = null;
   private needsRender = true;
+  private adjustedView = false;
   private animationFrame = 0;
   private pressedAt: { x: number; y: number } | null = null;
   private hoverAt: { x: number; y: number } | null = null;
@@ -92,6 +94,7 @@ export class VehicleModelViewport {
     this.controls.minDistance = 0.3;
     this.controls.maxDistance = 400;
     // Every camera move: the gliding of a drag and also a wheel zoom, which the controls apply inside the wheel event.
+    this.controls.addEventListener('start', () => { this.adjustedView = true; });
     this.controls.addEventListener('change', () => {
       this.needsRender = true;
     });
@@ -197,6 +200,7 @@ export class VehicleModelViewport {
 
   frameView(view: ViewPreset | THREE.PerspectiveCamera, bounds = this.preview?.bounds()): void {
     if (!bounds) return;
+    this.adjustedView = false;
     const placement = viewPlacement(view, bounds, this.camera.aspect);
     this.camera.position.copy(placement.position);
     this.camera.fov = placement.fov;
@@ -226,9 +230,15 @@ export class VehicleModelViewport {
   private resize(): void {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    // On a phone, expanding properties can halve the visible width.
+    // Refit the preset, but leave a manually moved camera alone.
+    const previousWidth = this.renderer.domElement.width / this.renderer.getPixelRatio();
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    if (onDevice && !this.adjustedView && this.preview && Math.abs(previousWidth - width) > 100) {
+      this.frameView(this.camera);
+    }
     this.needsRender = true;
   }
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { assignPartsToDrawnBodies } from './scene/vehicle_preview_scene.ts';
 import { fetchProjectStartingPoints, type ProjectStartingPoint } from './service/fetch_project_starting_points.ts';
 import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_directory.ts';
+import { onDevice } from './service/modeling_transport.ts';
 import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
 import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
@@ -62,7 +63,7 @@ export function VehicleModelingInterface() {
       setStartingPoints(listed);
       let link: StartLink | null = null;
       try {
-        link = readStartLinkFromPageAddress(new URLSearchParams(window.location.search), listed);
+        link = readStartLinkFromPageAddress(new URLSearchParams(onDevice ? document.querySelector<HTMLMetaElement>('meta[name=orvd-start]')?.content ?? '' : window.location.search), listed);
       } catch (error) {
         setStartupProblem(error instanceof Error ? error.message : String(error));
       }

@@ -1,6 +1,7 @@
 /** The job status returned by start_job, get_job and cancel_job. */
 export interface ProjectJob {
   job_id: number;
+  timing?: string;
   project_name: string;
   status: 'running' | 'completed' | 'cancelled' | 'failed';
   phase: string | null;

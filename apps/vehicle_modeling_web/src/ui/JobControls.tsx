@@ -1,3 +1,4 @@
+import { onDevice } from '../service/modeling_transport.ts';
 import type { JobAction, SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -32,7 +33,7 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
             </span>
           )}
           {job && (running
-              ? <IconButton icon="cancel" en="Cancel" zh="取消" disabled={busy} onClick={() => onAction({ command: 'cancel_job', job_id: job.job_id })} />
+              ? !onDevice && <IconButton icon="cancel" en="Cancel" zh="取消" disabled={busy} onClick={() => onAction({ command: 'cancel_job', job_id: job.job_id })} />
               : <IconButton icon="clear" en="Clear" zh="清除" disabled={busy} onClick={() => onAction({ command: 'clear_job', job_id: job.job_id })} />)}
         </div>
         <ActionRefusal refusal={refusal} source="start_job" />
@@ -41,6 +42,7 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
       {job && <div className="job-summary">
         <strong role="status"><BilingualTitleText title={statusTitles[job.status]} /></strong>
         <span>{job.project_name}</span>
+        {job.timing && <span className="job-timing">{job.timing}</span>}
         {running && job.phase && <span>Stage <span className="zh">阶段</span> · {job.phase}</span>}
         {job.result_directory && <div className="job-detail">Result directory <span className="zh">结果目录</span> · <code>{job.result_directory}</code>{' '}
           <button type="button" className="chip" onClick={() => onViewResults(job.result_directory!)}>View results <span className="zh">查看结果</span></button>

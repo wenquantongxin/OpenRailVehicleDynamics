@@ -1,3 +1,4 @@
+import { requestHost } from './modeling_transport.ts';
 import { readAnswer, type ServiceAnswer } from './vehicle_modeling_service_protocol.ts';
 
 /** Sends one command of the service protocol with its arguments and returns the service's answer. */
@@ -12,15 +13,7 @@ export function modelingServerCommandChannel(serverOrigin: string): SendCommand 
   let nextId = 1;
   return async (command, commandArguments = {}) => {
     const id = nextId++;
-    const response = await fetch(`${serverOrigin}/api/command`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, command, ...commandArguments }),
-    });
-    if (!response.ok) {
-      throw new Error(`the modelling server answered '${command}' with HTTP ${response.status}`);
-    }
-    const answer: unknown = await response.json();
+    const answer: unknown = await requestHost(serverOrigin, 'command', JSON.stringify({ id, command, ...commandArguments }));
     // The service echoes the id; a different one means the relay crossed answers.
     if ((answer as { id?: unknown }).id !== id) {
       throw new Error(`the answer to '${command}' carries another request's id`);

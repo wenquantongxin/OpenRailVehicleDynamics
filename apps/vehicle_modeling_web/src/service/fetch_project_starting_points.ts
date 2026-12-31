@@ -1,3 +1,4 @@
+import { requestHost } from './modeling_transport.ts';
 import type { BilingualTitle } from './vehicle_modeling_service_protocol.ts';
 
 // The starting points the modelling server offers a new project, each with its
@@ -24,11 +25,7 @@ function bilingual(value: unknown): BilingualTitle | null {
 }
 
 export async function fetchProjectStartingPoints(serverOrigin: string): Promise<ProjectStartingPoint[]> {
-  const response = await fetch(`${serverOrigin}/api/project_starting_points`);
-  if (!response.ok) {
-    throw new Error(`the modelling server answered /api/project_starting_points with HTTP ${response.status}`);
-  }
-  const listed: unknown = await response.json();
+  const listed = await requestHost(serverOrigin, 'project_starting_points');
   if (!Array.isArray(listed)) {
     throw new Error('the list of starting points is not a list');
   }
