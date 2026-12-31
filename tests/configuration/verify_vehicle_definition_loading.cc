@@ -417,6 +417,11 @@ void CheckRejections(const std::filesystem::path& path) {
                            R"("constant":0,"may_be_redundant":false,"terms":[)" + terms + "]}]");
     };
     const std::vector<RejectionCase> cases{
+        {ReplaceOnce(valid, R"("force_elements": [)", R"("force_elements": [
+             {"kind":"revolute_spring_damper","name":"assist","joint_name":"child/hinge",
+              "stiffness_newton_meters_per_radian":1,"damping_newton_meter_seconds_per_radian":0,
+              "nominal_angle_radians":0,"additional_torque_newton_meters":0},)"),
+         {"$.force_elements[0].joint_name", "assist", "child/hinge", "revolute joint"}},
         {with_terms(""), {"$.constraints[0].terms", "nonzero"}},
         {with_terms(term + "," + term), {"terms[1].joint_name", "repeats"}},
         {with_terms(ReplaceOnce(term, ":1", ":0")), {"terms", "nonzero"}},

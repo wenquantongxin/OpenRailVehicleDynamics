@@ -173,7 +173,7 @@ struct SingleAxisForceElementDefinition {
     std::size_t force_element_order{};
 };
 
-// A revolute joint declared in the same mechanical definition supplies the
+// A revolute joint at this level or in a descendant instance supplies the
 // reference end (parent frame) and the opposite end (child frame).
 template <class Parameters>
 struct RevoluteForceElementDefinition {

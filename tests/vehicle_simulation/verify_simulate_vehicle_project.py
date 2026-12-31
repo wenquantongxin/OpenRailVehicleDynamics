@@ -216,7 +216,7 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
     mechanics["force_elements"].append(dict(
         kind="revolute_spring_damper", name="return", joint_name="hinge",
         stiffness_newton_meters_per_radian=2, damping_newton_meter_seconds_per_radian=.1,
-        nominal_angle_radians=1.2, constant_torque_newton_meters=.3))
+        nominal_angle_radians=1.2, additional_torque_newton_meters=.3))
     initial = model["initial_state"]
     initial["free_bodies"].clear()
     simulation = project["run"]["simulation"]

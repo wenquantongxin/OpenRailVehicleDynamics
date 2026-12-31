@@ -141,8 +141,7 @@ const VehicleRevoluteJointDefinition& RequireForceRevoluteJoint(
     if (joint == vehicle.revolute_joints.end()) {
         throw RecordValidationError(
             typeid(element), element.name,
-            path + ".joint_name '" + element.joint_name +
-                "' must name a revolute joint in this mechanical definition",
+            path + " refers to '" + element.joint_name + "', which is not a revolute joint",
             "joint_name");
     }
     return *joint;
@@ -242,7 +241,9 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                                         "name");
         }
         if constexpr (requires { element.joint_name; }) {
-            RequireForceRevoluteJoint(vehicle, element, element_path);
+            RequireForceRevoluteJoint(vehicle, element,
+                                      element_path + ".joint_name of force element '" +
+                                          element.name + "'");
         } else {
             RequireFrame(vehicle, FrameUse::kForceEnd, element.reference_frame_name, element,
                          element_path, "reference_frame_name");

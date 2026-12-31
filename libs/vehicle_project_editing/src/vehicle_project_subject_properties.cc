@@ -87,6 +87,7 @@ PropertyDescription DescribeMember(std::string_view name,
     PropertyDescription description = Described(name, kind);
     description.referenced_kinds = reference.referenced_kinds;
     description.frame_use = reference.frame_use;
+    description.references_subsystems = reference.ReferencesSubsystems();
     description.may_name_none = std::is_same_v<Name, std::optional<std::string>>;
     return description;
 }
@@ -557,7 +558,7 @@ std::vector<ElementReference> ReferenceCandidates(const VehicleProject& project,
                 });
         };
         append(model, {});
-        if (property.value_kind == PropertyValueKind::kReferenceNumberRows)
+        if (property.references_subsystems)
             vehicle_project::VisitSubsystemInstances(model, [&](const auto& instance,
                                                                 const auto& path) {
                 append(instance.model, path);

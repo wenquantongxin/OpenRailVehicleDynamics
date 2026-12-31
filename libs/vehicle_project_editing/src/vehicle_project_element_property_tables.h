@@ -174,10 +174,10 @@ struct ReferenceMember {
     std::span<const ElementKind> referenced_kinds;
 
     std::optional<configuration::FrameUse> frame_use{};
+    bool include_subsystems{};
 
     constexpr bool ReferencesSubsystems() const {
-        return std::is_same_v<Name, ReferenceNumberRows> ||
-               (frame_use && configuration::AllowsDescendantFrames(*frame_use));
+        return frame_use ? configuration::AllowsDescendantFrames(*frame_use) : include_subsystems;
     }
 };
 
@@ -243,6 +243,12 @@ constexpr ReferenceMember<Record, Name> Reference(
     Name Record::* member, const std::array<ElementKind, count>& referenced_kinds,
     std::optional<configuration::FrameUse> use = {}) {
     return {member, referenced_kinds, use};
+}
+
+template <typename Record, typename Name, std::size_t count>
+constexpr ReferenceMember<Record, Name> ReferenceIncludingSubsystems(
+    Name Record::* member, const std::array<ElementKind, count>& referenced_kinds) {
+    return {member, referenced_kinds, {}, true};
 }
 
 template <typename Record, typename Text, std::size_t count>
@@ -441,7 +447,7 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"joint_name", {"Revolute joint", "转动铰"},
-         Reference(&Record::joint_name, kReferencedRevoluteJoint)},
+         ReferenceIncludingSubsystems(&Record::joint_name, kReferencedRevoluteJoint)},
     });
 }
 
@@ -463,7 +469,8 @@ constexpr auto PropertiesOfRecord(
     using Record = configuration::VehicleCoordinateCouplingDefinition;
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
-        {"terms", {"Terms", "各项"}, Reference(&Record::terms, kSingleCoordinateJoints)},
+        {"terms", {"Terms", "各项"},
+         ReferenceIncludingSubsystems(&Record::terms, kSingleCoordinateJoints)},
         {"constant", {"Constant", "常数"}, &Record::constant},
         {"may_be_redundant", {"Allow redundancy", "允许冗余"},
          Token(&Record::may_be_redundant, kNoYesTokens)},
@@ -639,9 +646,9 @@ constexpr auto PropertiesOfRecord(std::type_identity<forces::RevoluteSpringDampe
         {"nominal_angle_radians",
          {"Nominal angle (rad)", "名义角度 (rad)"},
          &Record::nominal_angle_radians},
-        {"constant_torque_newton_meters",
-         {"Constant torque (N·m)", "恒定力矩 (N·m)"},
-         &Record::constant_torque_newton_meters},
+        {"additional_torque_newton_meters",
+         {"Additional torque (N·m)", "附加力矩 (N·m)"},
+         &Record::additional_torque_newton_meters},
     });
 }
 

@@ -204,7 +204,7 @@ struct RevoluteSpringDamperParameters {
     double stiffness_newton_meters_per_radian{0.0};
     double damping_newton_meter_seconds_per_radian{0.0};
     double nominal_angle_radians{0.0};
-    double constant_torque_newton_meters{0.0};
+    double additional_torque_newton_meters{0.0};
 };
 
 template <class Parameters>

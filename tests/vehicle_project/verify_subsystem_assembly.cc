@@ -433,6 +433,58 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     RequireRefusal(parent, {"link", "right/x.body", "opposite_frame_name"});
 }
 
+// Hinges with the same name have different axes and angles in different instances.
+void VerifyDescendantSpringTorques(ProjectDocument project) {
+    auto& root = project.model;
+    auto rotor = root.vehicle_definition.rigid_bodies.front();
+    rotor.name = "rotor";
+    rotor.moves_freely_in_world = false;
+    root.vehicle_definition.rigid_bodies.push_back(rotor);
+    root.vehicle_definition.revolute_joints.push_back({"hinge", "body", "rotor", {0, 1, 0}});
+    root.initial_state->revolute_joints.push_back({"hinge", 0.25});
+    root.subsystems = {Instance("left", root), Instance("right", root)};
+    auto& left = root.subsystems.front().model;
+    left.subsystems.push_back(Instance("tip", left));
+    auto& tip = left.subsystems.front().model;
+    tip.vehicle_definition.revolute_joints.front().axis_in_parent_frame = {0, 0, -3};
+    tip.initial_state->revolute_joints.front().position_radians = -0.5;
+    auto& right = root.subsystems.back().model;
+    right.vehicle_definition.revolute_joints.front().axis_in_parent_frame = {2, 0, 0};
+    right.initial_state->revolute_joints.front().position_radians = 0.75;
+
+    auto& springs = root.vehicle_definition.force_elements.revolute_spring_dampers;
+    springs = {{"local", "hinge", {2}}, {"deep", "left/tip/hinge", {2}},
+               {"side", "right/hinge", {2}}};
+    right.vehicle_definition.force_elements.revolute_spring_dampers.push_back(springs.front());
+    auto& assist = left.vehicle_definition.force_elements.revolute_spring_dampers.emplace_back();
+    assist.name = "assist";
+    assist.joint_name = "tip/hinge";
+    assist.parameters.additional_torque_newton_meters = 3.0;
+    const auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(project, nullptr));
+    const auto& system = *assembled.vehicle_system;
+    const auto& model = system.model();
+    const auto balance = system.compiled_plan().CalcGeneralizedForceBalance(
+        *assembled.initial_context, Eigen::VectorXd::Zero(model.num_generalized_velocities()));
+    Eigen::VectorXd expected = Eigen::VectorXd::Zero(model.num_generalized_velocities());
+    const auto torque = [&](const char* joint) -> double& {
+        return expected[model.GetJointVelocityRange(model.GetJointByName(joint)).start()];
+    };
+    torque("hinge") = -0.5;
+    torque("left.tip.hinge") = 4.0;
+    torque("right.hinge") = -3.0;
+    Require(balance.vehicle.isApprox(expected, 1e-12),
+            "spring torques must act on the addressed hinges about their own axes");
+    const std::array names{"local", "right.local", "deep", "side", "left.assist"};
+    for (std::size_t i = 0; i < names.size(); ++i)
+        Require(system.force_plan().revolute_spring_damper_name(i) == names[i],
+                "spring order or declaring instance changed");
+
+    for (const auto* address : {"../hinge", "right/hinge", "tip.hinge", "tip/missing"}) {
+        assist.joint_name = address;
+        RequireRefusal(project, {"left/assist", "joint_name", address});
+    }
+}
+
 // A parent holds the cubes of two instances together by their origins. And: a constraint is refused
 // at the frame it does not find, and beside wheel-rail contact.
 void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
@@ -510,6 +562,10 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     Require(system.vehicle_system->constraints() &&
                 system.vehicle_system->constraints()->equation_count() == 3,
             "cross-instance couplings were not assembled");
+    auto& springs = model.vehicle_definition.force_elements.revolute_spring_dampers;
+    springs.push_back({"assist", "a/gears", {}});
+    RequireRefusal(parent, {"assist", "a/gears", "revolute joint"});
+    springs.clear();
     drive.terms.front().joint_name = "a/gears";
     RequireRefusal(parent, {"drive", "a/gears", "revolute or prismatic"});
     drive.terms.front().joint_name = "missing/left/hinge";
@@ -613,6 +669,7 @@ int main(int argc, char** argv) {
         VerifyNestedStation(train, cube.model);
         VerifyInstanceAngleChannels(cube);
         VerifyParentForceState(train, cube.model);
+        VerifyDescendantSpringTorques(cube);
         VerifyParentConstraint(train, cube.model);
         VerifyLocations(train, car.model, cube.model, root);
     } catch (const std::exception& error) {

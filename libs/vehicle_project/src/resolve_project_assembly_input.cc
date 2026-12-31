@@ -222,22 +222,24 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
     const auto separate_connections = [&](auto& local, auto& connecting) {
         for (auto& force : std::exchange(local, {})) {
             force.name = SubsystemObjectAddress(path, force.name);
+            bool connects_descendants;
             if constexpr (requires { force.joint_name; }) {
-                force.joint_name = SubsystemObjectAddress(path, force.joint_name);
+                connects_descendants = force.joint_name.contains('/');
+                force.joint_name =
+                    connects_descendants
+                        ? names.joints.Resolve(path, force.joint_name,
+                                               {typeid(force), force.name, "joint_name"})
+                        : SubsystemObjectAddress(path, force.joint_name);
             } else {
-                const bool connects_descendants = force.reference_frame_name.contains('/') ||
-                                                  force.opposite_frame_name.contains('/');
+                connects_descendants = force.reference_frame_name.contains('/') ||
+                                       force.opposite_frame_name.contains('/');
                 force.reference_frame_name = names.Frame(path, force.reference_frame_name,
                     {typeid(force), force.name, "reference_frame_name"}, cfg::FrameUse::kForceEnd);
                 force.opposite_frame_name = names.Frame(path, force.opposite_frame_name,
                     {typeid(force), force.name, "opposite_frame_name"}, cfg::FrameUse::kForceEnd);
-                if (connects_descendants) {
-                    connecting.push_back(std::move(force));
-                    continue;
-                }
             }
-            has_records = true;
-            local.push_back(std::move(force));
+            if (!connects_descendants) has_records = true;
+            (connects_descendants ? connecting : local).push_back(std::move(force));
         }
     };
     forces::VisitForceElementFamilies(

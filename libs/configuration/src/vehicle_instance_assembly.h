@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 #include <unordered_map>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
@@ -13,7 +14,8 @@ void AppendVehicleMultibodyModel(const VehicleDefinition& vehicle, const SolverN
                                  multibody_model::MultibodyModel& model);
 void AppendVehicleForceElements(const VehicleDefinition& vehicle, const SolverName& qualified,
                                 const multibody_model::MultibodyModel& model,
-                                forces::VehicleForceElementCollection& elements);
+                                forces::VehicleForceElementCollection& elements,
+                                std::span<const MechanicalAssemblyBlock> blocks = {});
 using InitialBodyStations = std::unordered_map<std::string, double>;
 InitialBodyStations IndexInitialBodyStations(const ResolvedStartupState& startup_state);
 

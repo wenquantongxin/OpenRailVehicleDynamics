@@ -170,10 +170,11 @@ struct PropertyDescription {
     // that cannot being read-only; in a reading, whether that subject's
     // property can be edited now.
     bool editable{false};
-    // A reference's: the kinds of element it may name, in ElementKind's order,
-    // and whether it may name none. Empty and false for any other property.
+    // Kinds a reference may name, in ElementKind's order, whether it may name
+    // none and whether it may reach into descendant instances.
     std::span<const vehicle_project::ElementKind> referenced_kinds{};
     bool may_name_none{false};
+    bool references_subsystems{false};
     std::optional<configuration::FrameUse> frame_use{};
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <functional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -101,7 +103,8 @@ struct EndResolver {
 
 void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
                                           const SolverName& qualified, const MultibodyModel& model,
-                                          forces::VehicleForceElementCollection& elements) {
+                                          forces::VehicleForceElementCollection& elements,
+                                          std::span<const MechanicalAssemblyBlock> blocks) {
     const EndResolver resolve{&model};
 
     const auto append = [&](const auto& definitions, auto& bound) {
@@ -111,7 +114,13 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
             const std::string what =
                 std::string(element.parameters.kFamily.name) + " '" + element.name + "'";
             if constexpr (requires { element.joint_name; }) {
-                const auto& joint = RequireForceRevoluteJoint(vehicle, element, what);
+                // Only connections need to look outside the declaring block.
+                const std::string_view address = element.joint_name;
+                const auto path = address.substr(0, address.rfind('/'));
+                const auto block =
+                    std::ranges::find(blocks, path, &MechanicalAssemblyBlock::instance_path);
+                const auto& owner = block == blocks.end() ? vehicle : block->mechanics;
+                const auto& joint = RequireForceRevoluteJoint(owner, element, what);
                 const auto parent = resolve(element, qualified(joint.parent_frame_name),
                                             what + " reference end");
                 const auto child = resolve(element, qualified(joint.child_frame_name),

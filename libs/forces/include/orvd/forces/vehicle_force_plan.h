@@ -93,7 +93,7 @@ class VehicleForcePlan {
      // Point-plane contact requires positive normal stiffness, damping transition
      // depth and friction transition speed, and non-negative normal damping and
      // friction coefficient. All five parameters must be finite.
-     // A revolute spring-damper also requires a finite nominal angle and constant torque.
+     // A revolute spring-damper also requires a finite nominal angle and additional torque.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
                       VehicleForceElementCollection elements);

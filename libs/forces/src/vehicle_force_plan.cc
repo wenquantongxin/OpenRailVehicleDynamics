@@ -287,7 +287,7 @@ std::pair<double, double> RevoluteAngleAndSpeed(const MultibodyModel& model,
 
 double CalcRevoluteSpringDamperTorque(const RevoluteSpringDamperParameters& parameters,
                                       double angle, double speed) {
-    return parameters.constant_torque_newton_meters +
+    return parameters.additional_torque_newton_meters +
            parameters.stiffness_newton_meters_per_radian *
                (parameters.nominal_angle_radians - angle) -
            parameters.damping_newton_meter_seconds_per_radian * speed;
@@ -429,8 +429,8 @@ void RequireValidParameters(const RevoluteSpringDamper& element, const std::stri
     const auto& parameters = element.parameters;
     RequireRotationalStiffnessAndDamping(parameters, what);
     if (!std::isfinite(parameters.nominal_angle_radians) ||
-        !std::isfinite(parameters.constant_torque_newton_meters)) {
-        Reject(what + " needs a finite nominal angle and constant torque");
+        !std::isfinite(parameters.additional_torque_newton_meters)) {
+        Reject(what + " needs a finite nominal angle and additional torque");
     }
 }
 

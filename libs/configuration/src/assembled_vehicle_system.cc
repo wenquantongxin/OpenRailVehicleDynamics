@@ -178,7 +178,8 @@ DeclaredMechanics BuildDeclaration(const MechanicalAssemblyInput& input) {
     forces::VehicleForceElementCollection elements;
     for (const auto& block : input.blocks)
         internal::AppendVehicleForceElements(block.mechanics, solver_name, *model, elements);
-    internal::AppendVehicleForceElements(input.connections, solver_name, *model, elements);
+    internal::AppendVehicleForceElements(input.connections, solver_name, *model, elements,
+                                         input.blocks);
     auto force_plan = std::make_unique<forces::VehicleForcePlan>(*model, std::move(elements));
     std::unique_ptr<forces::ActiveTorqueCouplePlan> torque_plan;
     if (!torque_couples.empty())

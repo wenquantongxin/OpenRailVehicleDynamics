@@ -259,7 +259,7 @@ void VisitParameterFields(
     visit("damping_newton_meter_seconds_per_radian",
           parameters.damping_newton_meter_seconds_per_radian);
     visit("nominal_angle_radians", parameters.nominal_angle_radians);
-    visit("constant_torque_newton_meters", parameters.constant_torque_newton_meters);
+    visit("additional_torque_newton_meters", parameters.additional_torque_newton_meters);
 }
 
 void VisitForceFields(auto& element, auto visit) {
@@ -580,6 +580,13 @@ void RequireMechanicalFileNames(const Json& mechanics, const std::string& path) 
             for (const auto& [key, value] : rows[i].items()) {
                 if (key == "name" || key == "channel_name" || key == "angle_channel_name") {
                     RequireLocalRecordName(value.get_ref<const std::string&>(), at + "." + key);
+                } else if (family == "force_elements" && key == "joint_name") {
+                    const auto& address = value.get_ref<const std::string&>();
+                    if (!address.empty()) {
+                        const auto& name = rows[i].at("name").get_ref<const std::string&>();
+                        RequireObjectAddress(
+                            address, at + ".joint_name of force element '" + name + "'");
+                    }
                 } else if (key == "body_name" || key.ends_with("_body_name") || key.ends_with("_frame_name")) {
                     const auto& address = value.get_ref<const std::string&>();
                     if (!address.empty()) RequireObjectAddress(address, at + "." + key);

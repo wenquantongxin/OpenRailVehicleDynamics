@@ -1297,30 +1297,47 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
     project = json.loads(source.read_text())
     model = project["model"]
     model["vehicle_definition"]["constraints"].clear()
-    model["subsystems"] = [dict(name="copy", model=deepcopy(model))]
+    child = deepcopy(model)
+    mechanics = child["vehicle_definition"]
+    mechanics["fixed_frames"][0]["position_in_body_frame_meters"]["x"] = .8
+    slide = mechanics["revolute_joints"].pop(0)
+    del slide["damping_newton_metre_seconds_per_radian"]
+    mechanics["prismatic_joints"] = [dict(slide, name="slide", damping_newton_seconds_per_meter=0)]
+    child["initial_state"]["revolute_joints"].pop(0)
+    child["initial_state"]["prismatic_joints"] = [
+        dict(joint_name="slide", displacement_meters=0, linear_rate_meters_per_second=0)]
+    model["subsystems"] = [dict(name="copy", model=child)]
     (directory / "springs.vehicle_project.json").write_text(json.dumps(project))
     service.accepted("open_vehicle_project", directory=str(directory), name="springs")
-    wheel = dict(kind="rigid_body", name="wheel")
     axle = dict(kind="revolute_joint", name="axle")
     spring = dict(kind="revolute_spring_damper", name="return")
     subject = dict(element=spring)
     parameters = dict(stiffness_newton_meters_per_radian=2,
                       damping_newton_meter_seconds_per_radian=.1, nominal_angle_radians=1.2,
-                      constant_torque_newton_meters=-.3)
-    service.accepted("add_element", **spring, properties=dict(joint_name="axle", **parameters))
+                      additional_torque_newton_meters=-.3)
+    choices = [dict(axle, name="pivot"), axle, dict(axle, name="copy/axle")]
+    kinds = service.accepted("describe_element_kinds")["result"]["element_kinds"]
+    wheels = next(k["properties"] for k in kinds if k["kind"] == "contact_interface")
+    assert next(p["candidates"] for p in wheels
+                if p["name"] == "independent_wheel_revolute_joint_name") == choices[:2]
+    fields = next(k["properties"] for k in kinds if k["kind"] == spring["kind"])
+    assert next(p["candidates"] for p in fields if p["name"] == "joint_name") == choices
+    torque = next(p for p in fields if p["name"] == "additional_torque_newton_meters")
+    assert torque["title"] == {"en": "Additional torque (N·m)", "zh": "附加力矩 (N·m)"}
+    service.accepted("add_element", **spring, properties=dict(joint_name="copy/axle", **parameters))
 
     def reference():
         fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
         return next(field for field in fields if field["name"] == "joint_name")
 
-    assert reference()["candidates"] == [dict(kind="revolute_joint", name="pivot"), axle]
+    assert reference()["candidates"] == choices
     assert reference()["title"] == {"en": "Revolute joint", "zh": "转动铰"}
     assert service.accepted("check")["result"]["passed"]
     drawing, = service.accepted("get_preview")["result"]["preview"]["force_elements"]
     for end in ("reference", "opposite"):
-        assert near(drawing[end + "_end_in_drawing_frame_meters"], [0.4, 0, 0])
+        assert near(drawing[end + "_end_in_drawing_frame_meters"], [.8, 0, 0])
 
-    for name in ("copy/axle", "wheel"):
+    for name in ("copy/missing", "copy/slide", "copy.axle", "wheel"):
         error = service.refused("set_property", subject=subject, property="joint_name", value=name)
         assert error["subject"] == subject and error["property"] == "joint_name"
         assert name in error["message"] and "转动铰" in error["message_zh"]
@@ -1331,31 +1348,68 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
         service.accepted("undo")
 
     service.accepted("set_property", subject=dict(element=axle), property="name", value="shaft")
-    assert reference()["value"] == "shaft"
+    assert reference()["value"] == "copy/axle"
+    service.accepted("set_property", subject={"instance": "copy"}, property="name", value="arm")
+    assert reference()["value"] == "arm/axle"
+    service.accepted("set_property", subject=dict(element=dict(axle, name="arm/axle")),
+                     property="name", value="pin")
+    assert reference()["value"] == "arm/pin"
+    service.accepted("undo")
+    service.accepted("undo")
+    assert reference()["value"] == "copy/axle"
+    service.accepted("redo")
+    service.accepted("redo")
+    saved = dict(directory=str(directory), name="springs_saved")
+    service.accepted("save_vehicle_project_as", **saved)
+    service.accepted("open_vehicle_project", **saved)
+    assert reference()["value"] == "arm/pin"
+    assert service.accepted("check")["result"]["passed"]
 
     def attachment(kind):
         return dict(joint=dict(kind=kind, name="mount", properties=dict(
             parent_frame_name="wheel_center", child_frame_name="wheel")))
 
+    wheel = dict(kind="rigid_body", name="arm/wheel")
     service.accepted("set_attachment", body=wheel, attachment=attachment("revolute_joint"))
-    assert reference()["value"] == "mount"
-    for replacement in (dict(free=True), attachment("prismatic_joint")):
+    assert reference()["value"] == "arm/mount"
+    for replacement in (dict(free=True), attachment("prismatic_joint"),
+                        attachment("ball_rpy_joint"), attachment("weld_joint")):
         error = service.refused("set_attachment", body=wheel, attachment=replacement)
-        assert "return" in error["message"] and "mount" in error["message"]
-    mount = dict(kind="revolute_joint", name="mount")
-    removal = service.accepted("get_removal_consequences", element=mount)["result"]
-    assert spring in removal["removed_elements"]
-    assert service.accepted("remove_element", element=mount)["result"] == removal
+        assert "return" in error["message"] and "arm/mount" in error["message"]
+    mount = dict(axle, name="arm/mount")
+    for target in (dict(element=mount), dict(subject={"instance": "arm"})):
+        removal = service.accepted("get_removal_consequences", **target)["result"]
+        assert spring in removal["removed_elements"]
+        assert service.accepted("remove_element", **target)["result"] == removal
+        service.accepted("undo")
+        assert reference()["value"] == "arm/mount"
     service.accepted("undo")
-    assert reference()["value"] == "mount"
-    service.accepted("undo")
-    assert reference()["value"] == "shaft"
+    assert reference()["value"] == "arm/pin"
+    service.accepted("set_property", subject=subject, property="joint_name", value="shaft")
+    service.accepted("set_property", subject=dict(element=dict(axle, name="shaft")),
+                     property="name", value="axle")
+    assert reference()["value"] == "axle"
 
-    model["vehicle_definition"]["force_elements"].append(
-        dict(**spring, joint_name="copy/axle", **parameters))
-    (directory / "bad_joint.vehicle_project.json").write_text(json.dumps(project))
-    service.accepted("open_vehicle_project", directory=str(directory), name="bad_joint")
-    require_check_refusal(service, subject, "copy/axle", "joint_name", "本层的转动铰")
+    bad = dict(directory=str(directory), name="bad_joint")
+    record = dict(**spring, **parameters)
+    model["vehicle_definition"]["force_elements"].append(record)
+
+    def write_bad(address):
+        record["joint_name"] = address
+        (directory / "bad_joint.vehicle_project.json").write_text(json.dumps(project))
+
+    for address in ("copy/missing", "copy/slide", "copy.axle"):
+        write_bad(address)
+        service.accepted("open_vehicle_project", **bad)
+        require_check_refusal(service, subject, address, "joint_name", "return")
+    for address in ("/copy/axle", "copy/axle/", "copy//axle"):
+        write_bad(address)
+        error = service.refused("open_vehicle_project", **bad)
+        assert address in error["message"] and "return" in error["message_zh"], error
+    record["constant_torque_newton_meters"] = record.pop("additional_torque_newton_meters")
+    write_bad("axle")
+    error = service.refused("open_vehicle_project", **bad)
+    assert "constant_torque_newton_meters is an unknown key" in error["message"]
     service.finish()
 
 
