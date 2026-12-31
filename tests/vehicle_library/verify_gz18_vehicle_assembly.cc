@@ -599,7 +599,7 @@ void CheckForcePlanAndParameterOwnership(const VehicleDefinition& vehicle,
     Eigen::VectorXd series_derivatives = Eigen::VectorXd::Zero(
         plan_from_edited_record->series_spring_damper_force_state_count());
     plan_from_edited_record->CalcAppliedForces(
-        *evaluation_context, zero_series, zero_nominal, edited_wrenches,
+        0.0, *evaluation_context, zero_series, zero_nominal, edited_wrenches,
         series_derivatives);
     const auto model_attachment = model.CalcFrameOriginAsBodyFixedPoint(
         *evaluation_context, model.GetFrameByName(reference_name));

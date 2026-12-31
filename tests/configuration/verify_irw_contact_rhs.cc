@@ -211,6 +211,8 @@ int main(int argc, char** argv) {
         const auto& assembled = *scenario.vehicle_system;
         const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
         const auto* active_torque_plan = assembled.active_torque_plan();
+        Require(assembled.force_plan().required_step_times_seconds().empty(),
+                "passive IRW must not request time stops");
         Require(contact_plan != nullptr,
                 "the assembled system lost its IRW contact plan");
         Require(active_torque_plan != nullptr,
@@ -314,7 +316,7 @@ int main(int argc, char** argv) {
             kActiveTorqueWrenchCount);
         Eigen::VectorXd series_derivatives(kSeriesStateCount);
         assembled.force_plan().CalcAppliedForces(
-            component.context(), context.series_spring_damper_forces(),
+            context.time_seconds(), component.context(), context.series_spring_damper_forces(),
             context.nominal_forces(),
             std::span(all_wrenches).first(kVehicleWrenchCount),
             series_derivatives);

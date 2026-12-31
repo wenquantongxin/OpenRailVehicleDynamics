@@ -54,6 +54,7 @@ inline constexpr std::array kElementKinds{
     ElementKind::kPointToPointHystereticSpring,
     ElementKind::kPointPlaneContact,
     ElementKind::kRevoluteSpringDamper,
+    ElementKind::kPrescribedForce,
     ElementKind::kFramePairConstraint,
     ElementKind::kDistanceConstraint,
     ElementKind::kCoordinateCouplingConstraint,
@@ -284,6 +285,10 @@ struct ElementKindRecords<ElementKind::kRevoluteSpringDamper>
           &configuration::VehicleForceElementDefinitions::revolute_spring_dampers> {};
 
 template <>
+struct ElementKindRecords<ElementKind::kPrescribedForce>
+    : ForceElementKindRecords<&configuration::VehicleForceElementDefinitions::prescribed_forces> {};
+
+template <>
 struct ElementKindRecords<ElementKind::kFramePairConstraint> {
     using Record = configuration::VehicleFramePairConstraintDefinition;
     static constexpr std::string_view kKindDescription = "frame pair constraint";
@@ -463,6 +468,8 @@ constexpr decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
             return visitor(ElementKindRecords<ElementKind::kPointPlaneContact>{});
         case ElementKind::kRevoluteSpringDamper:
             return visitor(ElementKindRecords<ElementKind::kRevoluteSpringDamper>{});
+        case ElementKind::kPrescribedForce:
+            return visitor(ElementKindRecords<ElementKind::kPrescribedForce>{});
         case ElementKind::kFramePairConstraint:
             return visitor(ElementKindRecords<ElementKind::kFramePairConstraint>{});
         case ElementKind::kDistanceConstraint:

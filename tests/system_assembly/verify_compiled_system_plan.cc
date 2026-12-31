@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -92,6 +93,7 @@ void CheckStaticEvaluationAndStatePurity() {
     const CompiledSystemPlan plan(system);
     Expect(plan.derivative_component() == system.multibody_component(),
            "the frozen order ends in the admitted multibody component");
+    Expect(!plan.NextRequiredStepTime(0.0, 1.0), "a system without a force plan requests no stops");
 
     auto context = system.CreateDefaultRuntimeContext(0.0);
     const auto component = system.GetMultibodyComponentView(
@@ -258,6 +260,46 @@ void CheckJointReactionAtCurrentSpringForce() {
         Expect((reaction.torque_in_world_newton_metres -
                 Eigen::Vector3d(0.0, 0.0, spring_force)).norm() < 1e-12,
                "the support moment balances the current offset spring load");
+    }
+}
+
+void CheckPrescribedLoadAtCurrentTime() {
+    MultibodyModel model;
+    const auto arm = model.AddRigidBody("arm", MakeInertia());
+    model.AddRevoluteJoint("hinge", model.world_frame(), model.body_frame(arm),
+                           Eigen::Vector3d::UnitZ(), 0.0);
+    orvd::multibody_runtime::FixedFramePoseParameters offset;
+    offset.p_PoFo_P = Eigen::Vector3d::UnitX();
+    const auto tip = model.AddFixedFrame("tip", arm, offset);
+    model.SetGravityVector(Eigen::Vector3d::Zero());
+    model.Finalize();
+    orvd::forces::VehicleForceElementCollection elements;
+    const orvd::forces::TimeCurve ramp{orvd::forces::TimeInterpolation::kNaturalCubic,
+                                        {{0, 0}, {1, 8}}};
+    elements.prescribed_forces.push_back(
+        {"load", {model.world_frame()}, {tip}, {{0, 1, 0}, ramp}});
+    const orvd::forces::TimeCurve zero{
+        orvd::forces::TimeInterpolation::kSmoothStep5,
+        {{-1, 0}, {.5 + .2e-9, 0}, {2, 0}}};
+    elements.prescribed_forces.push_back(
+        {"zero", {model.world_frame()}, {tip}, {{0, 1, 0}, zero}});
+    const orvd::forces::VehicleForcePlan loads(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &loads});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+    Expect(std::ranges::equal(loads.required_step_times_seconds(), std::array{-1., 0., .5, 1., 2.}),
+           "combine all tables once, merging coincident ticks");
+    Expect(plan.NextRequiredStepTime(0, 2) == .5 && plan.NextRequiredStepTime(.5, 2) == 1 &&
+               !plan.NextRequiredStepTime(.5 - .2e-9, 1 + .2e-9) &&
+               !plan.NextRequiredStepTime(.5, 1) && plan.NextRequiredStepTime(-1, .5) == 0,
+           "each query uses the open interval on the step clock, independent of previous queries");
+    for (double time : {1.0, 0.25, 0.0}) {
+        system.SetTimeAndContinuousState(*context, time, Eigen::Vector2d::Zero());
+        const auto balance = plan.CalcGeneralizedForceBalance(*context, Eigen::VectorXd::Zero(1));
+        ExpectNear(balance.vehicle[0], 8 * time, "moment arm uses the instantaneous load");
+        ExpectNear(plan.CalcJointReactions(*context).front().force_in_world_newtons.y(),
+                   -8 * time, "the hinge balances the current force at the tip");
     }
 }
 
@@ -449,6 +491,7 @@ int main() {
     CheckStateTransferWithoutHistory();
     CheckForeignContextRefusal();
     CheckJointReactionAtCurrentSpringForce();
+    CheckPrescribedLoadAtCurrentTime();
     CheckJointReactionAtCurrentRevoluteSpringTorque();
     CheckStateDerivativeWithoutBodyWrenches();
     CheckGeneralizedForceBalanceOfASupportedArm();

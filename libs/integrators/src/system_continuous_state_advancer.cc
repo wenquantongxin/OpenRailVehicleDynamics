@@ -1,6 +1,5 @@
 #include "orvd/integrators/system_continuous_state_advancer.h"
 
-#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -235,6 +234,11 @@ class SystemContinuousStateAdvancer::Implementation final {
         system_->TimeWheelRailContact(*candidate_context_, times_wheel_rail_contact_);
         double expected_step_begin_time_seconds =
             accepted_context_->time_seconds();
+        const auto next_bound = [&](double current_time_seconds) {
+            return plan_->NextRequiredStepTime(current_time_seconds, target_time_seconds)
+                .value_or(target_time_seconds);
+        };
+        double upper_bound = next_bound(expected_step_begin_time_seconds);
         const auto accept_end_of_last_step = [&] {
             plan_->SetStateWithHistory(*accepted_context_, expected_step_begin_time_seconds,
                                        candidate_state_, *candidate_context_);
@@ -256,7 +260,7 @@ class SystemContinuousStateAdvancer::Implementation final {
                 ContinuousStateInternalStep step;
                 try {
                     step = Backend().AdvanceOneInternalStepToward(
-                        target_time_seconds, candidate_state_);
+                        upper_bound, candidate_state_);
                 } catch (const multibody_constraints::ConstraintFailure& failure) {
                     // The trials have left the candidate context at a state of their own.
                     system_->SetTimeAndContinuousState(
@@ -285,9 +289,8 @@ class SystemContinuousStateAdvancer::Implementation final {
                         "system continuous-state advancer: the backend "
                         "returned a non-contiguous internal endpoint");
                 }
-                if (step.end_time_seconds > target_time_seconds ||
-                    step.reached_stop !=
-                        (step.end_time_seconds == target_time_seconds)) {
+                if (step.end_time_seconds > upper_bound ||
+                    step.reached_stop != (step.end_time_seconds == upper_bound)) {
                     throw std::runtime_error(
                         "system continuous-state advancer: the backend "
                         "returned endpoint metadata inconsistent with the "
@@ -331,7 +334,11 @@ class SystemContinuousStateAdvancer::Implementation final {
                     BackendBundle().NotifyStepHistoryUpdate();
                 }
                 expected_step_begin_time_seconds = step.end_time_seconds;
-                reached_target = step.reached_stop;
+                // Keep the selected bound until the backend has reached it exactly.
+                if (step.reached_stop) {
+                    reached_target = upper_bound == target_time_seconds;
+                    if (!reached_target) upper_bound = next_bound(step.end_time_seconds);
+                }
                 if (on_accepted_step)
                     on_accepted_step(step.end_time_seconds);
             }

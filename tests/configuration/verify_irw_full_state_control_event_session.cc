@@ -92,6 +92,8 @@ void Run(const std::filesystem::path& vehicle_path,
         {std::move(line), orvd::test::LoadStandardGaugeCrossSection(data_root), std::move(irregularity)});
     const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
     auto& assembled = *scenario.vehicle_system;
+    Require(assembled.force_plan().required_step_times_seconds().empty(),
+            "IRW control must not request time stops");
     auto& accepted = *scenario.initial_context;
 
     // The controller consumes the physical axle-bridge body basis. Exercise

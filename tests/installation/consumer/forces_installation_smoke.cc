@@ -88,7 +88,7 @@ int main() {
         Eigen::VectorXd no_series_state(0);
         Eigen::VectorXd no_nominal_force(0);
         Eigen::VectorXd no_series_derivative(0);
-        plan.CalcAppliedForces(*context, no_series_state, no_nominal_force,
+        plan.CalcAppliedForces(0.0, *context, no_series_state, no_nominal_force,
                                wrenches, no_series_derivative);
 
         const auto frame_a_pose = model.CalcPoseInWorld(*context, frame_a);

@@ -153,6 +153,33 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
     assert "$.run.outputs" in failure.stderr and "unknown key" in failure.stderr, failure
 
 
+def verify_prescribed_force(command, template, root, scratch):
+    rail = scratch / "straight/gz18.vehicle_project.json"
+    for name, path in (("mechanical", template), ("rail", rail)):
+        project = read_json(path)
+        mechanics = project["model"]["vehicle_definition"]
+        mechanics["force_elements"].append(dict(
+            kind="prescribed_force", name="push", reference_frame_name="world",
+            opposite_frame_name=mechanics["rigid_bodies"][0]["name"],
+            direction_in_reference_frame=dict(x=3, y=4, z=0),
+            force_newtons=dict(interpolation="smooth_step5", points=[
+                dict(time_seconds=0, value=0), dict(time_seconds=.01, value=2)])))
+        project["run"]["simulation"].update(duration_nanoseconds=10_000_000,
+                                             sample_period_nanoseconds=5_000_000,
+                                             frame_period_nanoseconds=5_000_000)
+        result = scratch / ("push_" + name)
+        source = result.with_suffix(".vehicle_project.json")
+        write_json(source, project)
+        simulate(command, source, root, result)
+        with (result / "prescribed_forces.tsv").open() as stream:
+            for value, row in zip((0, 1, 2), csv.DictReader(stream, delimiter="\t"), strict=True):
+                assert row["element_name"] == "push"
+                assert float(row["applied_force_newtons"]) == value
+                for axis, component in zip("xyz", (.6, .8, 0)):
+                    assert math.isclose(float(row[f"force_on_opposite_in_world_{axis}_newtons"]),
+                                        value * component)
+
+
 def verify_point_plane_contact(command, reader, template, root, scratch):
     project = read_json(template)
     model = project["model"]
@@ -1085,6 +1112,7 @@ def main():
         ):
             verify_contact_case(command, service, executable, root, scratch / name, vehicle, line, dataset, recipe)
         verify_joint_reactions(command, reader, template, scratch / "smooth/irw.vehicle_project.json", root, scratch)
+        verify_prescribed_force(command, template, root, scratch)
         verify_track_without_contact(command, template, root, scratch)
         verify_project_snapshots(command, service, root, scratch / "smooth/irw.vehicle_project.json", scratch)
 

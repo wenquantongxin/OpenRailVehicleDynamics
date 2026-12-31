@@ -6,6 +6,7 @@
 
 #include <Eigen/Core>
 
+#include "orvd/forces/time_function.h"
 #include "orvd/multibody_model/multibody_model_handles.h"
 
 // Vehicle force elements are named by their constitutive law.
@@ -13,8 +14,8 @@
 // Most elements name two frames. A revolute spring-damper names a joint
 // and applies equal and opposite pure couples to the two bodies it connects.
 // The constitutive frame and the wrench application points depend on the family.
-// Translational springs, fixed-axis series elements, clipped dampers, bushings
-// and point-plane contacts apply an additional moment at the reference end.
+// Translational springs, fixed-axis series elements, clipped dampers, bushings,
+// point-plane contacts and prescribed forces apply an additional moment at the reference end.
 // Point-to-point elements act along the line joining their attachment points
 // without an additional couple.
 
@@ -207,6 +208,15 @@ struct RevoluteSpringDamperParameters {
     double additional_torque_newton_meters{0.0};
 };
 
+// The opposite end receives the signed force at its origin, along a direction
+// fixed in the reference frame. A world reference gives a fixed external load.
+struct PrescribedForceParameters {
+    static constexpr ForceFamily kFamily{"prescribed_force", "prescribed force", 0, 0};
+
+    Eigen::Vector3d direction_in_reference_frame{Eigen::Vector3d::Zero()};
+    TimeValue force_newtons{};
+};
+
 template <class Parameters>
 struct BoundForceElement {
     std::string name;
@@ -246,6 +256,7 @@ using SaturatedPiecewiseLinearDamper =
 using ReferenceFrameLinearBushing = BoundForceElement<ReferenceFrameLinearBushingParameters>;
 using PointPlaneContact = BoundForceElement<PointPlaneContactParameters>;
 using RevoluteSpringDamper = BoundRevoluteForceElement<RevoluteSpringDamperParameters>;
+using PrescribedForce = BoundForceElement<PrescribedForceParameters>;
 
 // The mechanical definition and the bound plan group the same families by force law.
 template <template <class> class Element, template <class> class SingleAxisElement,
@@ -265,6 +276,7 @@ struct ForceElementFamilies {
     std::vector<Element<ReferenceFrameLinearBushingParameters>> reference_frame_linear_bushings;
     std::vector<Element<PointPlaneContactParameters>> point_plane_contacts;
     std::vector<RevoluteElement<RevoluteSpringDamperParameters>> revolute_spring_dampers;
+    std::vector<Element<PrescribedForceParameters>> prescribed_forces;
 };
 
 using VehicleForceElementCollection = ForceElementFamilies<
@@ -285,6 +297,7 @@ void VisitForceElementFamilies(auto visit, auto&... elements) {
     visit(elements.reference_frame_linear_bushings...);
     visit(elements.point_plane_contacts...);
     visit(elements.revolute_spring_dampers...);
+    visit(elements.prescribed_forces...);
 }
 
 }  // namespace orvd::forces

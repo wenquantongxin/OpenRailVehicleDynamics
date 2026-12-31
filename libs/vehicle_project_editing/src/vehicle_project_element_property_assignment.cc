@@ -68,6 +68,23 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
 
 template <typename Record>
 std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
+                                              forces::TimeValue Record::* member,
+                                              const PropertyValue& value) {
+    auto& input = edit.record.*member;
+    if (std::holds_alternative<forces::TimeCurve>(input))
+        return std::unexpected(edit.quoted_property_name +
+                               " is a read-only time curve in the web editor. "
+                               "Edit the project file to change it.");
+    const double number = std::get<double>(value);
+    if (!std::isfinite(number)) {
+        return std::unexpected(edit.quoted_property_name + " must be finite");
+    }
+    input = number;
+    return {};
+}
+
+template <typename Record>
+std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                               std::optional<double> Record::* member,
                                               const PropertyValue& value) {
     const double number = std::get<double>(value);

@@ -23,6 +23,7 @@ inline constexpr char kLinearDampersFile[] = "point_to_point_linear_spring_dampe
 inline constexpr char kHystereticSpringsFile[] = "point_to_point_hysteretic_springs.tsv";
 inline constexpr char kPointPlaneContactsFile[] = "point_plane_contacts.tsv";
 inline constexpr char kRevoluteSpringDampersFile[] = "revolute_spring_dampers.tsv";
+inline constexpr char kPrescribedForcesFile[] = "prescribed_forces.tsv";
 
 inline constexpr std::array kObservationJoinKey{"sample_index", "time_nanoseconds"};
 inline constexpr char kTimeSecondsColumn[] = "time_seconds";
@@ -141,6 +142,14 @@ inline constexpr ResultColumn kPointPlaneContactColumns[]{
     {"force_on_point_in_world_y_newtons", "N", ResultColumnFrame::kWorld},
     {"force_on_point_in_world_z_newtons", "N", ResultColumnFrame::kWorld}};
 inline constexpr ResultColumn kRevoluteSpringDamperColumns[]{kElementTorque};
+inline constexpr ResultColumn kPrescribedForceColumns[]{
+    {"applied_force_newtons", "N"},
+    {"force_on_opposite_in_world_x_newtons", "N", ResultColumnFrame::kWorld},
+    {"force_on_opposite_in_world_y_newtons", "N", ResultColumnFrame::kWorld},
+    {"force_on_opposite_in_world_z_newtons", "N", ResultColumnFrame::kWorld},
+    {"application_point_in_world_x_meters", "m", ResultColumnFrame::kWorld},
+    {"application_point_in_world_y_meters", "m", ResultColumnFrame::kWorld},
+    {"application_point_in_world_z_meters", "m", ResultColumnFrame::kWorld}};
 
 inline void WriteWorldBodyState(std::ostream& output, const scene_observation::BodyState& body) {
     for (double value : body.position_meters)

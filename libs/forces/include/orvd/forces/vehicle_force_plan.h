@@ -68,6 +68,12 @@ struct PointPlaneContactObservation {
     Eigen::Vector3d force_on_point_in_world_newtons{Eigen::Vector3d::Zero()};
 };
 
+struct PrescribedForceObservation {
+    double applied_force_newtons;
+    Eigen::Vector3d force_on_opposite_in_world_newtons;
+    Eigen::Vector3d application_point_in_world_meters;
+};
+
 class VehicleForcePlan {
    public:
      // Builds the plan against `model`, which must be finalized and must outlive
@@ -94,6 +100,9 @@ class VehicleForcePlan {
      // depth and friction transition speed, and non-negative normal damping and
      // friction coefficient. All five parameters must be finite.
      // A revolute spring-damper also requires a finite nominal angle and additional torque.
+     // A prescribed force requires a finite nonzero direction and a finite
+     // amplitude or a table with at least two points in increasing time order.
+     // The required times within each table must remain distinct on the step clock.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
                       VehicleForceElementCollection elements);
@@ -140,6 +149,13 @@ class VehicleForcePlan {
     }
     [[nodiscard]] int revolute_spring_damper_count() const {
         return static_cast<int>(elements_.revolute_spring_dampers.size());
+    }
+    [[nodiscard]] int prescribed_force_count() const {
+        return static_cast<int>(elements_.prescribed_forces.size());
+    }
+    // Sorted, distinct times on the step clock across all force elements.
+    [[nodiscard]] std::span<const double> required_step_times_seconds() const {
+        return required_step_times_seconds_;
     }
 
     /// One force component of continuous state per series element, and none for
@@ -205,6 +221,7 @@ class VehicleForcePlan {
     /// Throws std::runtime_error if a point-to-point element has zero or
     /// non-finite attachment separation.
     void CalcAppliedForces(
+        double time_seconds,
         const multibody_model::MultibodyEvaluationContext& context,
         const Eigen::Ref<const Eigen::VectorXd>& series_forces,
         const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
@@ -234,6 +251,11 @@ class VehicleForcePlan {
         const multibody_model::MultibodyEvaluationContext& context,
         std::span<double> torques_newton_metres) const;
 
+    [[nodiscard]] std::string_view prescribed_force_name(int ordinal) const;
+    void CalcPrescribedForceObservations(
+        double time_seconds, const multibody_model::MultibodyEvaluationContext& context,
+        std::span<PrescribedForceObservation> observations) const;
+
     /// The force a saturated piecewise linear damper produces at one finite
     /// relative velocity. Exposed because it is the whole constitutive content
     /// of that family and a gate has to be able to sample it without an
@@ -260,6 +282,8 @@ class VehicleForcePlan {
 
     const multibody_model::MultibodyModel* model_;
     VehicleForceElementCollection elements_;
+    std::vector<CompiledTimeFunction> prescribed_force_amplitudes_;
+    std::vector<double> required_step_times_seconds_;
     int body_wrench_count_{0};
 };
 

@@ -216,7 +216,7 @@ using RecordMember =
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
                  ValueTokenMember<Record, multibody_constraints::HeldRotation>,
                  ValueTokenMember<Record, std::array<bool, 3>>, ValueTokenMember<Record, bool>,
-                 SaturatedPiecewiseLinearDamperCurve Record::*>;
+                 SaturatedPiecewiseLinearDamperCurve Record::*, forces::TimeValue Record::*>;
 
 // Section headings for the property panel.
 enum class PropertySection {
@@ -649,6 +649,16 @@ constexpr auto PropertiesOfRecord(std::type_identity<forces::RevoluteSpringDampe
         {"additional_torque_newton_meters",
          {"Additional torque (N·m)", "附加力矩 (N·m)"},
          &Record::additional_torque_newton_meters},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<forces::PrescribedForceParameters>) {
+    using Record = forces::PrescribedForceParameters;
+    return std::to_array<RecordProperty<Record>>({
+        {"direction_in_reference_frame",
+         {"Direction in reference frame", "方向（参考端坐标系）"},
+         &Record::direction_in_reference_frame},
+        {"force_newtons", {"Force (N)", "力 (N)"}, &Record::force_newtons},
     });
 }
 

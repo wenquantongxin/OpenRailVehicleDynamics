@@ -544,7 +544,8 @@ void CheckRejections(const std::filesystem::path& path) {
          {"$.force_elements[0].reference_frame_name", "no_such_frame"}},
         {ReplaceOnce(valid, "\"force_newtons\": 12000.0}\n      ]",
                      "\"force_newtons\": 12000.0, \"slope\": 1.0}\n      ]"),
-         {"$.force_elements[4].curve[2].slope", "unknown key"}},
+         {"$.force_elements[4] (saturated piecewise-linear damper "
+          "'front_left_yaw_damper').curve[2].slope", "unknown key"}},
         {ReplaceOnce(valid,
                      "\"name\": \"longibar_bushing\",\n"
                      "      \"reference_frame_name\": \"longibar_child_frame\",\n"
@@ -601,6 +602,12 @@ void CheckMechanicalRecordRoundtrip() {
     };
     require_roundtrip(fixture);
     require_roundtrip(VehicleDefinition{});
+    VehicleDefinition inputs;
+    inputs.force_elements.prescribed_forces = {
+        {"constant", "world", "body", {{0, 1, 0}, -2.0}},
+        {"empty", "world", "body", {{0, 0, 1}, orvd::forces::TimeCurve{
+             orvd::forces::TimeInterpolation::kSmoothStep5, {}}}, 1}};
+    require_roundtrip(inputs);
 
     auto aligned = fixture;
     aligned.fixed_frames.front().rotation_in_body_frame.setIdentity();
@@ -713,7 +720,8 @@ void CheckMechanicalRecordRoundtrip() {
     wrong_type["force_elements"][6]["nominal_length_meters"] = "unfinished";
     RequireRefusalAt(
         [&] { (void)DecodeVehicleDefinitionFromJson(wrong_type, std::string(path)); },
-        "$.vehicle_definition.force_elements[6].nominal_length_meters");
+        "$.vehicle_definition.force_elements[6] (point-to-point linear spring-damper "
+        "'linear_link').nominal_length_meters");
     const std::string duplicate = "{\"vehicle_definition\":" +
                                   ReplaceOnce(std::string(kRecord), "\"name\": \"carbody\",",
                                               "\"name\": \"carbody\", \"name\": \"other\",") +

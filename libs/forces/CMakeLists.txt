@@ -4,6 +4,7 @@
 
 add_library(orvd_forces STATIC
     src/active_torque_couple_plan.cc
+    src/time_function.cc
     src/tyre_road_contact_force_plan.cc
     src/vehicle_force_plan.cc
     src/wheel_rail_contact_force_plan.cc)
@@ -18,6 +19,7 @@ target_include_directories(orvd_forces
 
 target_link_libraries(orvd_forces
     PUBLIC
+        orvd_interpolation
         orvd_multibody_model
         orvd_track_geometry
         orvd_tyre_road_contact

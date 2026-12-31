@@ -86,6 +86,8 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
     }
     Require(refused, "a coupler without a nominal force is ready to run");
     const auto& system = *three.vehicle_system;
+    Require(system.force_plan().required_step_times_seconds().empty(),
+            "three-car consist must not request time stops");
     const auto& contact = *system.wheel_rail_contact_force_plan();
     Require(system.instance_bindings().size() == 3 && system.model().num_rigid_bodies() == 51 &&
                 system.model().num_generalized_positions() == 171 &&
@@ -433,6 +435,27 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     RequireRefusal(parent, {"link", "right/x.body", "opposite_frame_name"});
 }
 
+void VerifyPrescribedForceAddresses(ProjectDocument project) {
+    auto& root = project.model;
+    root.subsystems = {Instance("left", root), Instance("right", root)};
+    auto& left = root.subsystems.front().model;
+    left.subsystems.push_back(Instance("tip", left));
+    left.subsystems.front().model.initial_state->free_bodies.front().position_meters.x() = 2;
+    root.vehicle_definition.force_elements.prescribed_forces = {
+        {"push", "world", "left/tip/body", {{1, 0, 0}, 1.0}},
+        {"pull", "world", "right/body", {{1, 0, 0}, -1.0}}};
+    const auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(project, nullptr));
+    const auto& system = assembled.vehicle_system->system();
+    const auto view = system.GetMultibodyComponentView(*assembled.initial_context,
+                                                       system.multibody_component());
+    std::array<forces::PrescribedForceObservation, 2> loads;
+    assembled.vehicle_system->force_plan().CalcPrescribedForceObservations(
+        0, view.context(), loads);
+    Require(loads[0].application_point_in_world_meters.x() == 2 &&
+                loads[1].application_point_in_world_meters.x() == 0,
+            "loads must act at the addressed instances of the same body");
+}
+
 // Hinges with the same name have different axes and angles in different instances.
 void VerifyDescendantSpringTorques(ProjectDocument project) {
     auto& root = project.model;
@@ -669,6 +692,7 @@ int main(int argc, char** argv) {
         VerifyNestedStation(train, cube.model);
         VerifyInstanceAngleChannels(cube);
         VerifyParentForceState(train, cube.model);
+        VerifyPrescribedForceAddresses(cube);
         VerifyDescendantSpringTorques(cube);
         VerifyParentConstraint(train, cube.model);
         VerifyLocations(train, car.model, cube.model, root);

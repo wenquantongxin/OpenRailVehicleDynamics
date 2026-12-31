@@ -400,7 +400,7 @@ void CheckRealBushingExecution(const VehicleDefinition& vehicle,
     Eigen::VectorXd no_series_state(0);
     Eigen::VectorXd no_nominal_force(0);
     Eigen::VectorXd no_series_derivative(0);
-    plan->CalcAppliedForces(*context, no_series_state, no_nominal_force,
+    plan->CalcAppliedForces(0.0, *context, no_series_state, no_nominal_force,
                             wrenches, no_series_derivative);
 
     std::map<std::string, std::string> frame_body;

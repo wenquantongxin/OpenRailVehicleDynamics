@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -213,7 +214,7 @@ std::vector<AppliedBodyWrench> Evaluate(
     Eigen::VectorXd& series_derivatives) {
     std::vector<AppliedBodyWrench> wrenches(
         static_cast<std::size_t>(plan.body_wrench_count()));
-    plan.CalcAppliedForces(*fixture.context, series_forces, nominal_forces,
+    plan.CalcAppliedForces(0.0, *fixture.context, series_forces, nominal_forces,
                            wrenches, series_derivatives);
     return wrenches;
 }
@@ -1029,6 +1030,121 @@ void CheckPointToPointHystereticLawAndWrenches() {
     Expect(!rejected(same_body), "hysteretic spring accepts different frames on one body");
 }
 
+void CheckTimeFunctions() {
+    using namespace orvd::forces;
+    std::vector<double> requests;
+    const CompiledTimeFunction constant(-3.0, "load", requests);
+    Expect(constant.Evaluate(2.0).value == -3.0 &&
+               constant.Evaluate(-2.0).derivative_per_second == 0.0 && requests.empty(),
+           "a constant has no required step times");
+    const CompiledTimeFunction spline(
+        TimeCurve{TimeInterpolation::kNaturalCubic, {{-1, 0}, {0, 1}, {1, 0}}}, "load", requests);
+    // With x = 1 + t on the left half, y = (3x - x^3)/2.
+    for (double t : {1.0, -1.0, 2.0, -0.5, 0.0, -2.0}) {
+        const auto [y, rate] = spline.Evaluate(t);
+        const double x = std::max(1.0 - std::abs(t), 0.0);
+        const double slope = std::abs(t) > 1.0 ? 0.0 : std::copysign(1.5 * (1 - x * x), -t);
+        Expect(std::abs(y - x * (3 - x * x) / 2) < 1e-14 && std::abs(rate - slope) < 1e-14,
+               "natural spline has one-sided endpoint slopes and flat extensions");
+    }
+    requests.clear();
+    const CompiledTimeFunction uniform(
+        TimeCurve{TimeInterpolation::kNaturalCubic, {{0, 0}, {1, 1}, {2.0000000006, 2}, {3, 3}}},
+        "uniform", requests);
+    Expect(uniform.Evaluate(2).value == 2 &&
+               requests[4] == 2000000001 * 1e-9,
+           "the spline uses its regular grid but requests the stated knot");
+    const CompiledTimeFunction shifted(
+        TimeCurve{TimeInterpolation::kNaturalCubic, {{0, 0}, {2.0000000006, 2}}},
+        "shifted", requests);
+    Expect(shifted.Evaluate(2).value < uniform.Evaluate(2).value,
+           "two coincident stops do not snap the table values to the same time");
+    requests.clear();
+    const CompiledTimeFunction crossing(
+        TimeCurve{TimeInterpolation::kNaturalCubic, {{0, -1}, {1, 0}, {2, 0}, {3, 1}}},
+        "crossing", requests);
+    Expect(requests.size() == 7 && requests[3] == 1.5 &&
+               std::abs(crossing.Evaluate(1.25).value - 0.03125) < 1e-14,
+           "a cubic can vary between equal endpoints even with the same midpoint value");
+    requests.clear();
+    const CompiledTimeFunction smooth(
+        TimeCurve{TimeInterpolation::kSmoothStep5, {{-2, -1}, {0, 3}, {1, 3}}}, "ramp", requests);
+    Expect(requests == std::vector<double>{-2, -1, 0, 1} &&
+               smooth.Evaluate(-1).value == 1 && smooth.Evaluate(-1).derivative_per_second == 3.75,
+           "only a changing quintic needs its midpoint");
+    for (double t : {-3, -2, 0, 1, 2}) {
+        const auto [y, rate] = smooth.Evaluate(t);
+        Expect(y == (t < 0 ? -1 : 3) && rate == 0, "smooth step knots and extensions");
+    }
+}
+
+void CheckPrescribedForce() {
+    using namespace orvd::forces;
+    TwoBodyFixture fixture;
+    const auto motion = SampleMotion(fixture);
+    const ForceElementEnd world{fixture.model->world_frame()};
+    const TimeCurve ramp{TimeInterpolation::kNaturalCubic, {{-1, -4}, {1, 4}}};
+    VehicleForceElementCollection elements;
+    elements.prescribed_forces = {
+        {"actuator", fixture.reference_end, fixture.opposite_end, {{0, 3, 4}, ramp}},
+        {"push", world, fixture.opposite_end, {{-3, 0, 4}, -5.0}}};
+    const VehicleForcePlan plan(*fixture.model, elements);
+    Eigen::VectorXd empty;
+    std::vector<AppliedBodyWrench> loads(3);
+    std::array<PrescribedForceObservation, 2> samples;
+    for (const double time : {0.75, -0.25, 0.0}) {
+        plan.CalcAppliedForces(time, *fixture.context, empty, empty, loads, empty);
+        plan.CalcPrescribedForceObservations(time, *fixture.context, samples);
+        const Eigen::Vector3d force =
+            motion.rotation_of_reference_in_world * Eigen::Vector3d(0, 0.6, 0.8) * (4 * time);
+        const auto& a = loads[0];
+        const auto& c = loads[1];
+        Expect((c.force_newtons - force).norm() < 1e-14 && a.force_newtons == -c.force_newtons &&
+                   c.torque_about_point_newton_metres.isZero() &&
+                   (a.torque_about_point_newton_metres +
+                    motion.displacement_in_world.cross(force)).norm() < 1e-14,
+               "a moving reference balances force and moment at the opposite point");
+        Expect(std::abs(AppliedPower(fixture, loads) -
+                        force.dot(motion.rotation_of_reference_in_world *
+                                  motion.velocity_in_reference)) < 1e-13,
+               "the actuator does work on relative motion in the rotating reference");
+        Expect(loads[2].force_newtons.isApprox(Eigen::Vector3d(3, 0, -4)) &&
+                   loads[2].point_position_in_body_frame_meters == Eigen::Vector3d(-.41, .29, -.13),
+               "a world load acts at the stated offset without rotating with the body");
+        Expect(samples[0].applied_force_newtons == 4 * time &&
+                   samples[0].force_on_opposite_in_world_newtons == c.force_newtons &&
+                   samples[1].application_point_in_world_meters == motion.opposite_point_in_world,
+               "the instantaneous force and observation agree at every query time");
+    }
+    auto& input = elements.prescribed_forces.front().parameters;
+    const auto refuse = [&](std::string_view field) {
+        try {
+            VehicleForcePlan invalid(*fixture.model, elements);
+        } catch (const ForceElementValidationError& e) {
+            if (e.element_name == "actuator" && std::string_view(e.what()).contains(field)) return;
+        }
+        Expect(false, "invalid prescribed force must identify the element and the field");
+    };
+    auto& points = std::get<TimeCurve>(input.force_newtons).points;
+    points.back().value = std::numeric_limits<double>::infinity();
+    refuse("points row 2 value");
+    points.back() = {-1, 4};
+    refuse("points row 2 time_seconds");
+    points.back().time_seconds = -2;
+    refuse("points row 2 time_seconds");
+    points.pop_back();
+    refuse("force_newtons.points");
+    for (const auto type : {TimeInterpolation::kNaturalCubic, TimeInterpolation::kSmoothStep5}) {
+        input.force_newtons = TimeCurve{type, {{0, 0}, {100, 0}, {100 + .2e-9, 0}}};
+        refuse("points row 3");
+        input.force_newtons = TimeCurve{type, {{0, 0}, {1e-9, 1}}};
+        refuse("points row 2");
+    }
+    input.force_newtons = 1.0;
+    input.direction_in_reference_frame.setZero();
+    refuse("direction_in_reference_frame");
+}
+
 void CheckPointPlaneContact() {
     MultibodyModel model;
     orvd::multibody_runtime::RigidBodyInertiaParameters inertia;
@@ -1055,7 +1171,7 @@ void CheckPointPlaneContact() {
     orvd::forces::PointPlaneContactObservation observation;
     const auto evaluate = [&](const VehicleForcePlan& plan) {
         model.SetGeneralizedState(context.get(), positions, velocities);
-        plan.CalcAppliedForces(*context, empty, empty, {&load, 1}, rates);
+        plan.CalcAppliedForces(0.0, *context, empty, empty, {&load, 1}, rates);
         plan.CalcPointPlaneContactObservations(*context, {&observation, 1});
     };
     const auto check = [&](double depth, double rate, double speed, double normal,
@@ -1150,7 +1266,7 @@ void CheckRevoluteSpringDamper() {
         plan.CalcRevoluteSpringDamperTorques(*context, torques);
         std::array<AppliedBodyWrench, 4> loads;
         Eigen::VectorXd empty;
-        plan.CalcAppliedForces(*context, empty, empty, loads, empty);
+        plan.CalcAppliedForces(0.0, *context, empty, empty, loads, empty);
         const double spring = 1.63 - 2.0 * (angle - 0.5);
         Expect(std::abs(torques[0] - spring) < 1e-12 && torques[1] == -0.4,
                "spring torque uses the hinge speed and the second torque stays constant");
@@ -1231,7 +1347,7 @@ void CheckPointToPointLinearRefusals() {
     Eigen::VectorXd empty(0);
     std::vector<AppliedBodyWrench> wrenches(2);
     try {
-        plan.CalcAppliedForces(*coincident, empty, empty, wrenches, empty);
+        plan.CalcAppliedForces(0.0, *coincident, empty, empty, wrenches, empty);
     } catch (const std::runtime_error&) {
         rejected = true;
     }
@@ -1298,7 +1414,7 @@ void CheckPointToPointSeriesRefusals() {
     std::vector<AppliedBodyWrench> wrenches(2);
     bool rejected_coincidence = false;
     try {
-        plan.CalcAppliedForces(*context, state, nominal, wrenches, derivative);
+        plan.CalcAppliedForces(0.0, *context, state, nominal, wrenches, derivative);
     } catch (const std::runtime_error& error) {
         rejected_coincidence =
             std::string_view(error.what()).find(coincident.name) !=
@@ -1414,7 +1530,7 @@ void CheckWorldEnds() {
     const auto evaluate = [&](const VehicleForcePlan& plan, Eigen::VectorXd& derivatives) {
         const Eigen::Vector2d states(2, 3);
         std::vector<AppliedBodyWrench> loads(plan.body_wrench_count());
-        plan.CalcAppliedForces(*context, states, nominal_forces, loads, derivatives);
+        plan.CalcAppliedForces(0.0, *context, states, nominal_forces, loads, derivatives);
         return loads;
     };
     for (bool reference_is_world : {false, true}) {
@@ -1477,7 +1593,7 @@ void CheckWorldEnds() {
     const Eigen::VectorXd empty(0);
     Eigen::VectorXd no_rates(0);
     std::vector<AppliedBodyWrench> mixed_loads(mixed.body_wrench_count());
-    mixed.CalcAppliedForces(*context, empty, nominal, mixed_loads, no_rates);
+    mixed.CalcAppliedForces(0.0, *context, empty, nominal, mixed_loads, no_rates);
     Expect(mixed_loads.size() == 4 && mixed_loads.at(0).force_newtons == Eigen::Vector3d::UnitX() &&
                mixed_loads.at(1).force_newtons == -Eigen::Vector3d::UnitX() &&
                mixed_loads.at(2).force_newtons == Eigen::Vector3d(0, -10, 0) &&
@@ -1694,6 +1810,8 @@ int main() {
         CheckPointToPointLinearLawAndWrenches();
         CheckPointToPointLinearRefusals();
         CheckPointToPointHystereticLawAndWrenches();
+        CheckTimeFunctions();
+        CheckPrescribedForce();
         CheckPointPlaneContact();
         CheckRevoluteSpringDamper();
         CheckElasticDeformationJacobian();

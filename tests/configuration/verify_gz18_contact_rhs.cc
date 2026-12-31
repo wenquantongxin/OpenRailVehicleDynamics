@@ -317,6 +317,8 @@ int main(int argc, char** argv) {
     const auto& assembled = *scenario.vehicle_system;
     const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     Require(contact_plan != nullptr, "the assembled system lost its contact plan");
+    Require(assembled.force_plan().required_step_times_seconds().empty(),
+            "GZ18 must not request time stops");
     if (contact_plan == nullptr) {
         return 1;
     }
@@ -455,8 +457,8 @@ int main(int argc, char** argv) {
     std::vector<AppliedBodyWrench> all_wrenches(64);
     Eigen::VectorXd series_derivatives(2);
     assembled.force_plan().CalcAppliedForces(
-        component.context(), runtime_context.series_spring_damper_forces(),
-        runtime_context.nominal_forces(),
+        runtime_context.time_seconds(), component.context(),
+        runtime_context.series_spring_damper_forces(), runtime_context.nominal_forces(),
         std::span(all_wrenches).first(56), series_derivatives);
     auto independent_contact_workspace = contact_plan->CreateWorkspace();
     contact_plan->CalcAppliedForces(

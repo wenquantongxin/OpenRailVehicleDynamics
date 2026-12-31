@@ -36,6 +36,7 @@ FORCE_ELEMENT_KINDS = (
     "point_to_point_series_spring_bilinear_damper", "saturated_piecewise_linear_damper",
     "reference_frame_linear_bushing", "point_to_point_linear_spring_damper",
     "point_to_point_hysteretic_spring", "point_plane_contact", "revolute_spring_damper",
+    "prescribed_force",
 )
 CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 ELEMENT_KINDS = [
@@ -1246,6 +1247,75 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert service.accepted("check")["result"]["passed"]
     service.finish()
     assert template_path.read_bytes() == template_bytes, "the template was written"
+
+
+def verify_prescribed_force(service_command, templates, directory):
+    service = Service(service_command)
+    project = json.loads((templates / "single_body.vehicle_project.json").read_text())
+    points = [dict(time_seconds=-1, value=2), dict(time_seconds=.1000000003, value=-3)]
+    curve = dict(interpolation="smooth_step5", points=points)
+    push = dict(kind="prescribed_force", name="push", reference_frame_name="world",
+                opposite_frame_name="body", direction_in_reference_frame=dict(x=1, y=0, z=0),
+                force_newtons=curve)
+    bias = dict(push, name="bias", force_newtons=1)
+    project["model"]["vehicle_definition"]["force_elements"] = [push, bias]
+    location = dict(directory=str(directory), name="loads")
+    path = directory / "loads.vehicle_project.json"
+    path.write_text(json.dumps(project))
+    subject = dict(element=dict(kind=push["kind"], name="push"))
+
+    def check_curve():
+        service.accepted("open_vehicle_project", **location)
+        fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
+        field = next(p for p in fields if p["name"] == "force_newtons")
+        assert not field["editable"] and field["value_kind"] == "text", field
+        assert field["value"] == "smooth_step5 (2)"
+        assert service.accepted("check")["result"]["passed"]
+
+    check_curve()
+    error = service.refused("set_property", subject=subject, property="force_newtons", value=2)
+    assert all(word in error["message_zh"] for word in ("力（force_newtons）的时间曲线", "网页", "工程文件")), error
+    service.accepted("set_property", subject=dict(element=dict(kind=push["kind"], name="bias")),
+                     property="force_newtons", value=4)
+    service.accepted("save_vehicle_project")
+    assert json.loads(path.read_text())["model"]["vehicle_definition"]["force_elements"] == [
+        push, dict(bias, force_newtons=4)]
+    check_curve()
+    for invalid, field, chinese in [
+        (dict(curve, interpolation="other"), "interpolation", "插值"),
+        (dict(points=points), "interpolation", "缺少"),
+        (dict(curve, extra=1), "extra", "未知字段"),
+        (dict(curve, points=[points[0], {}]), "row 2", "第 2 行"),
+        (dict(curve, points=[dict(points[0], extra=1)]), "row 1", "第 1 行"),
+        (dict(curve, points=[dict(points[0], value=None)]), "row 1.value", "第 1 行"),
+        *((value, "a finite number or a time curve", "有限数或") for value in ("bad", [], None)),
+    ]:
+        push["force_newtons"] = invalid
+        path.write_text(json.dumps(project))
+        error = service.refused("open_vehicle_project", **location)
+        assert all(k in error["message"] for k in ("push", "force_newtons", field)), error
+        assert all(k in error["message_zh"] for k in
+                   ("定向力“push”", "力（force_newtons）", chinese)), error
+    push["force_newtons"] = curve
+    for change, field, chinese in [
+        (dict(direction_in_reference_frame=dict(x=0, y=0, z=0)), "direction", "方向"),
+        (dict(reference_frame_name="body"), "both of its ends", "两端"),
+        (dict(force_newtons=dict(curve, points=[])), "points", "至少要填两行"),
+        (dict(force_newtons=dict(curve, points=points[::-1])), "row 2", "第 2 行"),
+        (dict(force_newtons=dict(curve, points=points + [points[-1]])), "row 3", "第 3 行"),
+        (dict(force_newtons=dict(curve, points=[dict(time_seconds=100, value=0),
+                                               dict(time_seconds=100 + .8e-9, value=1)])),
+         "row 2: interval from 100 to 100.0000000008 s", "100 至 100.0000000008 秒"),
+    ]:
+        project["model"]["vehicle_definition"]["force_elements"][0] = dict(push, **change)
+        path.write_text(json.dumps(project))
+        service.accepted("open_vehicle_project", **location)
+        reason, = service.accepted("check")["result"]["refusals"]
+        assert "push" in reason["message"] and field in reason["message"], reason
+        assert "定向力“push”" in reason["message_zh"] and chinese in reason["message_zh"], reason
+        if "force_newtons" in change:
+            assert "力（force_newtons）" in reason["message_zh"], reason
+    service.finish()
 
 
 def verify_point_plane_contact(service_command, templates):
@@ -2989,6 +3059,7 @@ def main():
     verify_free_body_properties(service_command, gz18, work_directory)
     verify_project_track(service_command, gz18, work_directory)
     verify_new_project_from_template(service_command, templates, work_directory)
+    verify_prescribed_force(service_command, templates, work_directory)
     verify_point_plane_contact(service_command, templates)
     verify_orientations(service_command, irw, templates)
     verify_saving_and_reopening(service_command, gz18, irw, work_directory)

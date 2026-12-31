@@ -386,6 +386,100 @@ void CheckIdentityAndStepHistory(Recipe recipe) {
            "actual stop lengths, not public calls, determine Zhai restart history");
 }
 
+using orvd::forces::TimeCurve;
+using orvd::forces::TimeInterpolation;
+
+struct DrivenMass : SystemFixture {
+    explicit DrivenMass(std::vector<orvd::forces::TimeValue> loads) {
+        const auto body = model.AddRigidBody("mass", Inertia());
+        model.DeclareFreeBody(body);
+        orvd::forces::VehicleForceElementCollection elements;
+        for (auto& load : loads)
+            elements.prescribed_forces.push_back(
+                {"push_" + std::to_string(elements.prescribed_forces.size()),
+                 {model.world_frame()}, {model.body_frame(body)}, {{1, 0, 0}, std::move(load)}});
+        Finish(std::move(elements));
+    }
+};
+
+void CheckPulse(Recipe recipe, double h) {
+    DrivenMass f({TimeCurve{TimeInterpolation::kSmoothStep5,
+                            {{3, 0}, {3.1, 30}, {3.3, 30}, {3.4, 0}}}});
+    auto accepted = f.system->CreateDefaultRuntimeContext(0);
+    auto settings = h > 0 ? Settings(recipe, f, h)
+                          : Configuration{orvd::integrators::test::OdeMethod(
+                                recipe, ContinuousStateErrorTolerances(
+                                    1e-8, Eigen::VectorXd::Constant(13, 1e-10)))};
+    auto advancer = Make(f, *accepted, std::move(settings));
+    std::vector<double> endpoints;
+    const auto samples = advancer->AdvanceToWithDenseStateSamples(
+        4, std::array{0., 3., 3.025, 4.}, [&](double t) {
+            Expect(accepted->time_seconds() == 0, "internal stops must not commit early");
+            endpoints.push_back(t);
+        });
+    for (int ms : {3000, 3050, 3100, 3300, 3350, 3400})
+        Expect(std::ranges::count(endpoints, static_cast<double>(ms) * 1000000 * 1e-9) == 1,
+               "reach each knot and changing segment midpoint exactly once");
+    Expect(samples.cols() == 4 && samples(10, 1) == 0 && accepted->time_seconds() == 4,
+           "the mass stays at rest until the pulse and internal stops add no samples");
+    Near(samples(10, 3), 9.0, 1e-5, "30 N for 0.2 s plus two half ramps on a kilogram");
+}
+
+void CheckStopClock(Recipe recipe) {
+    constexpr double target = 3 * 0.01;
+    const auto endpoints = [&](const DrivenMass& f, double step, double end) {
+        auto state = f.system->CreateDefaultRuntimeContext(0);
+        auto advance = Make(f, *state, Settings(recipe, f, step));
+        std::vector<double> steps;
+        const auto samples = advance->AdvanceToWithDenseStateSamples(
+            end, std::array{0., end / 3, end}, [&](double t) { steps.push_back(t); });
+        Expect(steps.back() == end && samples.cols() == 3, "retain exact time and output count");
+        return steps;
+    };
+    Expect(endpoints(DrivenMass({1.0}), 1, target) == std::vector{target},
+           "constant input needs no clock conversion or extra steps");
+
+    constexpr auto smooth = TimeInterpolation::kSmoothStep5;
+    double accumulated = 0;
+    for (int i = 0; i < 6000; ++i) accumulated += .001;
+    DrivenMass mixed({TimeCurve{smooth, {{.1, 0}, {.2, 1}, {6, 1}}},
+                      TimeCurve{smooth, {{.15, 0}, {accumulated, 0}}},
+                      TimeCurve{smooth, {{3 * .05, 0}, {.15000000051, 0}}}});
+    Expect(endpoints(mixed, 10, 7) ==
+               std::vector{100000000 * 1e-9, 150000000 * 1e-9, 150000001 * 1e-9, 200000000 * 1e-9,
+                           6000000000LL * 1e-9, 7.},
+           "merge different tables by nanosecond while retaining adjacent ticks");
+
+    DrivenMass close({TimeCurve{smooth, {{.2e-9, 0}, {.01, 0}, {target - .2e-9, 0}}},
+                      TimeCurve{smooth, {{.01 + .2e-9, 0}, {target + .2e-9, 0}}}});
+    constexpr double h = .01 - .2e-9;
+    Expect(endpoints(close, h, target) == std::vector{h, .01, .01 + h, .01 + 2 * h, target},
+           "a step in the same nanosecond must still finish at the selected bound");
+    auto state = close.system->CreateDefaultRuntimeContext(0);
+    auto limited = Make(close, *state, Settings(recipe, close, 1, 1));
+    Throws<Failure>([&] { limited->AdvanceTo(target); }, "stops share one public step budget");
+    Expect(state->time_seconds() == 0, "a budget failure cannot publish an intermediate stop");
+    limited->SynchronizeAfterAcceptedContextChange();
+    limited->AdvanceTo(.01);
+    limited->AdvanceTo(target);
+    Expect(state->time_seconds() == target, "a coincident control endpoint is not repeated");
+}
+
+void CheckTruncatedGrid(Recipe recipe) {
+    DrivenMass ramp({TimeCurve{TimeInterpolation::kNaturalCubic, {{0, 0}, {1, 1}}},
+                     TimeCurve{TimeInterpolation::kSmoothStep5, {{.1875, 0}, {1, 0}}}});
+    auto state = ramp.system->CreateDefaultRuntimeContext(0);
+    auto advance = Make(ramp, *state, Settings(recipe, ramp, .125));
+    std::vector<double> steps;
+    const auto samples = advance->AdvanceToWithDenseStateSamples(
+        .4375, std::array{0., .4375}, [&](double t) { steps.push_back(t); });
+    Expect(steps == std::vector{.125, .1875, .3125, .4375}, "grid resumes at the short step");
+    // For a(t) = t, Zhai uses the left acceleration on the first three unequal steps.
+    const double zhai = .0625 * .125 + .125 * .1875 + .125 * (.3125 + .0625);
+    Near(samples(10, 1), recipe == Recipe::kZhai ? zhai : .4375 * .4375 / 2,
+         1e-14, "the first full step after a shortened step uses the starting formula");
+}
+
 void CheckDenseFactoryTransaction(Recipe recipe) {
     SliderMaxwellFixture fixture;
     auto accepted = fixture.system->CreateDefaultRuntimeContext(0.0);
@@ -846,6 +940,10 @@ int main() {
         for (const auto recipe : {Recipe::kNewmark, Recipe::kZhai}) {
             const std::string name = recipe == Recipe::kNewmark ? "Newmark" : "Zhai";
             CheckIdentityAndStepHistory(recipe);
+            CheckStopClock(recipe);
+            CheckTruncatedGrid(recipe);
+            CheckPulse(recipe, .001);
+            CheckPulse(recipe, .0005);
             CheckDenseFactoryTransaction(recipe);
             CheckInvalidCalls(recipe);
             CheckBudgetFailure(recipe, false);
@@ -857,6 +955,8 @@ int main() {
             CheckReplacedQuaternionReference(recipe);
         }
         CheckNewmarkRealRecovery();
+        for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5})
+            CheckPulse(method, 0);
         CheckNewmarkFailureClassification();
         CheckZhaiPeriodicRestart();
         VerifyBasicSystemHeldInputSynchronization();

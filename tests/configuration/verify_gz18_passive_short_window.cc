@@ -275,7 +275,7 @@ void CheckFinalDynamicWiring(
     std::vector<AppliedBodyWrench> wrenches(64);
     Eigen::VectorXd series_derivatives(2);
     assembled.force_plan().CalcAppliedForces(
-        component.context(), context.series_spring_damper_forces(),
+        context.time_seconds(), component.context(), context.series_spring_damper_forces(),
         context.nominal_forces(), std::span(wrenches).first(56),
         series_derivatives);
     auto contact_workspace = contact_plan->CreateWorkspace();

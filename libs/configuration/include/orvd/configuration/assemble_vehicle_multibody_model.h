@@ -70,8 +70,8 @@ AssembleVehicleMultibodyModel(
 // has no time constant and is an algebraic element of a different family.  A
 // clipped damper curve must start at the origin, ascend strictly in velocity
 // and state finite non-negative force. A reference-frame bushing requires three
-// finite non-negative three-axis constant vectors. The world frame cannot be a
-// force-element end.
+// finite non-negative three-axis constant vectors. A force-element end may be
+// the world frame. Only ends attached to a rigid body apply a wrench to it.
 [[nodiscard]] std::unique_ptr<forces::VehicleForcePlan> BuildVehicleForcePlan(
     const VehicleDefinition& vehicle,
     const multibody_model::MultibodyModel& model);

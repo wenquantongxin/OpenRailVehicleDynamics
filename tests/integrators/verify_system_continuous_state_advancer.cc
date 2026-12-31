@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -524,6 +525,27 @@ void CheckCommitAndDampingSynchronization(
            "the other context retains its original damping parameter");
 }
 
+void CheckUnchangedPublicTarget(TestIntegrationMethod recipe) {
+    DampedRotorFixture fixture;
+    const SystemAssemblyDescription description(fixture.model);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    const auto run = [&](std::span<const double> samples) {
+        auto state = system.CreateDefaultRuntimeContext(0.0);
+        auto advancer = MakeSystemAdvancer(recipe, system, plan, *state, MakeTolerances(2));
+        std::vector<double> steps;
+        advancer->AdvanceTo(0.0);
+        const auto result = advancer->AdvanceToWithDenseStateSamples(
+            samples.back(), samples, [&](double t) { steps.push_back(t); });
+        Expect(steps.back() == samples.back() && state->time_seconds() == samples.back(),
+               "the last step must reach the exact public target");
+        return steps;
+    };
+    constexpr double end = 3 * 0.01;
+    Expect(run(std::array{0., end}) == run(std::array{0., 0.0123, end}),
+           "dense output times must not become internal stops");
+}
+
 void CheckDenseStateSamplingTransaction(
     TestIntegrationMethod recipe) {
     DampedRotorFixture fixture;
@@ -807,6 +829,9 @@ void CheckForeignAcceptedContextIsRejected() {
 int main() {
     CheckAtomicAcceptedTimeAndState();
     CheckSystemIntegrationRecipeIdentity();
+    for (auto method : {TestIntegrationMethod::kCvodeBdf2, TestIntegrationMethod::kCvodeBdf5,
+                        TestIntegrationMethod::kRadau5})
+        CheckUnchangedPublicTarget(method);
     CheckHeldAngleInGravityTorque();
     for (const auto recipe :
          {TestIntegrationMethod::kCvodeBdf2,

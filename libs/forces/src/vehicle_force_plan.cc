@@ -434,6 +434,12 @@ void RequireValidParameters(const RevoluteSpringDamper& element, const std::stri
     }
 }
 
+void RequireValidParameters(const PrescribedForce& element, const std::string& what) {
+    const auto& direction = element.parameters.direction_in_reference_frame;
+    if (!direction.allFinite() || direction.isZero(0.0))
+        Reject(what + " needs a finite nonzero direction_in_reference_frame");
+}
+
 // Each force is given for the reference end. The opposite end receives its negative.
 // A line force or a pure couple needs no additional moment.
 struct ReferenceForce {
@@ -559,6 +565,10 @@ PureCouple CalcForce(const RevoluteSpringDamper& element, const RelativeMotion& 
     return {-torque * (motion.rotation_of_reference_in_world * element.unit_axis_in_parent_frame)};
 }
 
+ReferenceForce CalcForce(const PrescribedForce& element, double force_newtons) {
+    return {-force_newtons * element.parameters.direction_in_reference_frame};
+}
+
 double SteadyForce(const SeriesSpringViscousDamper& element, const RelativeMotion& motion) {
     return element.parameters.series_damping_newton_seconds_per_meter *
            motion.velocity_in_reference_frame_meters_per_second[AxisIndex(element.axis)];
@@ -597,9 +607,9 @@ VehicleForcePlan::VehicleForcePlan(
     }
     const auto validation_context = model.CreateDefaultContext();
     std::unordered_set<std::string> names;
-    const auto validate = [&]<class Element>(const std::vector<Element>& elements) {
+    const auto validate = [&]<class Element>(std::vector<Element>& elements) {
         for (std::size_t index = 0; index < elements.size(); ++index) {
-            const auto& element = elements[index];
+            auto& element = elements[index];
             const std::string what =
                 ElementDescription(kForceFamily<Element>.name, index, element.name);
             try {
@@ -608,6 +618,13 @@ VehicleForcePlan::VehicleForcePlan(
                     Reject(what + " names one frame as both of its ends");
                 }
                 RequireValidParameters(element, what);
+                if constexpr (std::same_as<Element, PrescribedForce>) {
+                    auto& direction = element.parameters.direction_in_reference_frame;
+                    direction = direction.stableNormalized();
+                    prescribed_force_amplitudes_.emplace_back(
+                        element.parameters.force_newtons, what + ".force_newtons",
+                        required_step_times_seconds_);
+                }
                 body_wrench_count_ += CountBodyEnds(
                     model, *validation_context, element.reference_end, element.opposite_end);
             } catch (const std::invalid_argument& error) {
@@ -616,6 +633,9 @@ VehicleForcePlan::VehicleForcePlan(
         }
     };
     VisitForceElementFamilies(validate, elements_);
+    auto& times = required_step_times_seconds_;
+    std::ranges::sort(times);
+    times.erase(std::unique(times.begin(), times.end()), times.end());
 }
 
 int VehicleForcePlan::FindTranslationalSpringDamperOrdinal(std::string_view name) const {
@@ -741,6 +761,26 @@ void VehicleForcePlan::CalcRevoluteSpringDamperTorques(
     }
 }
 
+std::string_view VehicleForcePlan::prescribed_force_name(int ordinal) const {
+    return elements_.prescribed_forces.at(ordinal).name;
+}
+
+void VehicleForcePlan::CalcPrescribedForceObservations(
+    double time_seconds, const MultibodyEvaluationContext& context,
+    std::span<PrescribedForceObservation> observations) const {
+    if (observations.size() != prescribed_force_amplitudes_.size())
+        Reject("the prescribed force observation output has the wrong length");
+    for (std::size_t index = 0; index < observations.size(); ++index) {
+        const auto& element = elements_.prescribed_forces[index];
+        const double amplitude = prescribed_force_amplitudes_[index].Evaluate(time_seconds).value;
+        const auto reference = model_->CalcPoseInWorld(context, element.reference_end.frame);
+        const auto opposite = model_->CalcPoseInWorld(context, element.opposite_end.frame);
+        const auto load = CalcForce(element, amplitude);
+        observations[index] = {amplitude, -(reference.rotation() * load.force_in_reference),
+                               opposite.translation()};
+    }
+}
+
 Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
     const MultibodyEvaluationContext& context) const {
     const int nv = model_->num_generalized_velocities();
@@ -838,6 +878,7 @@ Eigen::VectorXd VehicleForcePlan::CalcSteadySeriesForces(
 }
 
 void VehicleForcePlan::CalcAppliedForces(
+    double time_seconds,
     const MultibodyEvaluationContext& context,
     const Eigen::Ref<const Eigen::VectorXd>& series_forces,
     const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
@@ -897,7 +938,8 @@ void VehicleForcePlan::CalcAppliedForces(
     Eigen::Index nominal_index = 0, state_index = 0;
     const auto apply_forces = [&]<class Element>(const std::vector<Element>& elements) {
         constexpr int nominal_components = kForceFamily<Element>.nominal_force_components;
-        for (const auto& element : elements) {
+        for (std::size_t index = 0; index < elements.size(); ++index) {
+            const auto& element = elements[index];
             const auto motion = CalcRelativeMotion(
                 *model_, context, element.reference_end, element.opposite_end);
             if constexpr (kForceFamily<Element>.series_force_states == 1) {
@@ -913,6 +955,10 @@ void VehicleForcePlan::CalcAppliedForces(
             } else if constexpr (std::same_as<Element, RevoluteSpringDamper>) {
                 const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
                 apply(element, motion, CalcForce(element, motion, angle, speed));
+            } else if constexpr (std::same_as<Element, PrescribedForce>) {
+                const double amplitude =
+                    prescribed_force_amplitudes_[index].Evaluate(time_seconds).value;
+                apply(element, motion, CalcForce(element, amplitude));
             } else {
                 apply(element, motion, CalcForce(element, motion));
             }

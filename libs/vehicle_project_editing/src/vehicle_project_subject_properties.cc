@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -49,6 +50,11 @@ const PropertyDescription kInstanceName{.name = "name",
 
 template <typename Record>
 PropertyDescription DescribeMember(std::string_view name, double Record::*) {
+    return Described(name, PropertyValueKind::kNumber);
+}
+
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name, forces::TimeValue Record::*) {
     return Described(name, PropertyValueKind::kNumber);
 }
 
@@ -194,6 +200,15 @@ PropertyValue ReadMember(const Record& record, Value Record::* member) {
     return PropertyValue(std::in_place_type<Value>, record.*member);
 }
 
+template <typename Record>
+PropertyValue ReadMember(const Record& record, forces::TimeValue Record::* member) {
+    const auto& input = record.*member;
+    if (const auto* number = std::get_if<double>(&input)) return *number;
+    const auto& curve = std::get<forces::TimeCurve>(input);
+    return PropertyText{std::format("{} ({})", forces::InterpolationWord(curve.interpolation),
+                                    curve.points.size())};
+}
+
 // An omitted box corner radius draws square corners.
 template <typename Record>
 PropertyValue ReadMember(const Record& record, std::optional<double> Record::* member) {
@@ -293,9 +308,15 @@ std::vector<PropertyReading> ReadProperties(const auto& model, const std::string
                 *frame, tokens.choices.tokens, tokens.values)});
         }
         for (const auto& property : kRecordProperties<std::remove_cvref_t<decltype(owner)>>) {
-            readings.push_back({DescribeProperty(property, frame),
-                                std::visit([&](const auto& member) { return ReadMember(owner, member); },
-                                           property.member)});
+            auto description = DescribeProperty(property, frame);
+            auto value = std::visit([&](auto member) { return ReadMember(owner, member); },
+                                    property.member);
+            if (description.value_kind == PropertyValueKind::kNumber &&
+                std::holds_alternative<PropertyText>(value)) {
+                description.value_kind = PropertyValueKind::kText;
+                description.editable = false;
+            }
+            readings.push_back({description, std::move(value)});
         }
     });
     return readings;

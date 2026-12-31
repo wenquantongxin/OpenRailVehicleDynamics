@@ -55,8 +55,8 @@ SourceWrenches EvaluateSources(const AssembledMechanicalSystem& scene) {
     VectorXd series_rates(states.series_force.size), tyre_rates(states.tyre_lateral_force.size);
     wrenches.vehicle.resize(layout.vehicle.size);
     assembled.force_plan().CalcAppliedForces(
-        component.context(), context.series_spring_damper_forces(), context.nominal_forces(),
-        wrenches.vehicle, series_rates);
+        context.time_seconds(), component.context(), context.series_spring_damper_forces(),
+        context.nominal_forces(), wrenches.vehicle, series_rates);
     if (const auto* contact = assembled.wheel_rail_contact_force_plan()) {
         wrenches.wheel_rail.resize(layout.wheel_rail.size);
         contact->CalcAppliedForces(component.context(), *contact->CreateWorkspace(),

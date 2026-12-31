@@ -158,6 +158,11 @@ inline auto Members(const forces::RevoluteSpringDamperParameters& parameters) {
     return std::tie(stiffness, damping, angle, torque);
 }
 
+inline auto Members(const forces::PrescribedForceParameters& parameters) {
+    const auto& [direction, force] = parameters;
+    return std::tie(direction, force);
+}
+
 inline auto Members(const configuration::VehicleFramePairConstraintDefinition& constraint) {
     const auto& [name, first_frame_name, second_frame_name, origins_held_along, held_rotation,
                  constraint_order, may_be_redundant] = constraint;
@@ -192,12 +197,12 @@ inline auto Members(const configuration::VehicleForceElementDefinitions& element
                  series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                  point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
                  saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                 point_plane_contacts, revolute_spring_dampers] = elements;
+                 point_plane_contacts, revolute_spring_dampers, prescribed_forces] = elements;
     return std::tie(translational_spring_dampers, roll_spring_damper_couples,
                     series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                     point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
                     saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                    point_plane_contacts, revolute_spring_dampers);
+                    point_plane_contacts, revolute_spring_dampers, prescribed_forces);
 }
 
 inline auto Members(const configuration::VehicleDefinition& vehicle) {

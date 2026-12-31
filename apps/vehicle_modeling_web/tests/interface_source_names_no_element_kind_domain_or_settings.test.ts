@@ -34,6 +34,7 @@ const elementKinds = [
   'point_to_point_hysteretic_spring',
   'point_plane_contact',
   'revolute_spring_damper',
+  'prescribed_force',
   'frame_pair_constraint',
   'distance_constraint',
   'coordinate_coupling_constraint',

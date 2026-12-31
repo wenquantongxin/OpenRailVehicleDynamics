@@ -1,5 +1,6 @@
 #include "orvd/system_assembly/compiled_system_plan.h"
 
+#include <algorithm>
 #include <chrono>
 #include <span>
 #include <stdexcept>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "orvd/forces/active_torque_couple_plan.h"
+#include "orvd/forces/time_function.h"
 #include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
@@ -229,6 +231,19 @@ std::optional<std::string> CompiledSystemPlan::DescribeSingularPosition(
                                                             *component.constraint_workspace());
 }
 
+std::optional<double> CompiledSystemPlan::NextRequiredStepTime(
+    double current_time_seconds, double target_time_seconds) const {
+    const auto* plan = system_->force_plan();
+    if (!plan) return std::nullopt;
+    const auto times = plan->required_step_times_seconds();
+    if (times.empty()) return std::nullopt;
+    const auto next = std::ranges::upper_bound(
+        times, forces::RoundStepTimeToNanosecond(current_time_seconds));
+    if (next == times.end() || *next >= forces::RoundStepTimeToNanosecond(target_time_seconds))
+        return std::nullopt;
+    return *next;
+}
+
 MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
     SystemRuntimeContext& context) const {
     const MultibodyComponentView component =
@@ -243,7 +258,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
     };
     if (const auto* vehicle = system_->force_plan()) {
         vehicle->CalcAppliedForces(
-            component.context(), context.series_spring_damper_forces(),
+            context.time_seconds(), component.context(), context.series_spring_damper_forces(),
             context.nominal_forces_, WrenchesIn(layout.vehicle, context.body_wrenches_),
             zdot(states.series_force));
     }

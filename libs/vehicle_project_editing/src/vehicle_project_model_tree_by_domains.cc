@@ -585,6 +585,8 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Point-plane contact", .zh = "点—平面接触"};
         case ElementKind::kRevoluteSpringDamper:
             return {.en = "Revolute spring-damper", .zh = "转动铰弹簧阻尼"};
+        case ElementKind::kPrescribedForce:
+            return {.en = "Prescribed force", .zh = "定向力"};
         case ElementKind::kFramePairConstraint:
             return {.en = "Frame pair constraint", .zh = "坐标系对约束"};
         case ElementKind::kCoordinateCouplingConstraint:

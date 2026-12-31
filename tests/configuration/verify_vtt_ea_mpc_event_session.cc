@@ -51,6 +51,8 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
     std::ranges::reverse(mechanics.tyre_road_contacts);
     const auto assembled = cfg::AssembleMechanicalSystem(input);
     const auto& assembly = *assembled.vehicle_system;
+    Require(assembly.force_plan().required_step_times_seconds().empty(),
+            "VTT must not request time stops");
     auto& ctx = *assembled.initial_context;
     const auto& system = assembly.system();
     const auto asset = cfg::LoadVttEaMpcFromJsonFile(parameters);

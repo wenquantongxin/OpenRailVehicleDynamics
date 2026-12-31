@@ -265,6 +265,19 @@ constexpr Sentence kSentences[] = {
      "力元“{1}”的转动铰地址“{2}”无效。斜线只能用在两个名称之间，例如“实例名/铰名”。"},
     {"'joint_name' names '{}', and this project has no revolute joint of that name",
      "“{0}”不是可选的转动铰。请填写本层的转动铰名或“实例名/铰名”。"},
+    {"vehicle force plan: <> '{}' needs a finite nonzero direction_in_reference_frame",
+     "{0}“{1}”的方向 direction_in_reference_frame 必须是有限的非零向量。"},
+    {"<> '{}'.<>.points needs at least two rows", "{0}“{1}”的{2}时间表至少要填两行。"},
+    {"<> '{}'.<>.points row {n} time_seconds must be finite and strictly increasing",
+     "{0}“{1}”的{2}时间表第 {3} 行时刻无效。请填写有限数，时刻须逐行递增。"},
+    {"<> '{}'.<>.points row {n} value must be finite",
+     "{0}“{1}”的{2}时间表第 {3} 行的值必须是有限数。"},
+    {"<> '{}'.<>.points row {n}: interval from {n} to {n} s is too short for the required "
+     "steps on the nanosecond clock",
+     "{0}“{1}”的{2}时间表第 {3} 行与上一行间隔过短（{4} 至 {5} 秒）。"
+     "请增大时间间隔，变化段的中点也要能与两端区分。"},
+    {"'<>' is a read-only time curve in the web editor. Edit the project file to change it.",
+     "{0}的时间曲线在网页中暂时只能查看。要修改曲线，请编辑工程文件。"},
     {"vehicle force plan: <> '{}' needs finite positive normal stiffness",
      "{0}“{1}”的法向刚度必须是有限的正数。"},
     {"vehicle force plan: <> '{}' needs finite non-negative normal damping",
@@ -504,7 +517,7 @@ constexpr Sentence kSentences[] = {
      "文件不是有效的 JSON：第 {0} 字节附近有语法错误，位置在 {1}。"},
     {"duplicate JSON object key at {}", "文件里的 {0} 写了不止一次。"},
     {"$ must be a JSON object", "文件的内容必须是一个 JSON 对象。"},
-    {"$.{} is an unknown key", "文件里的字段“{0}”无法识别。请核对字段名。"},
+    {"{}$.{} is an unknown key", "文件里的字段“{1}”无法识别。请核对字段名。"},
     {"{}$.{} is required", "文件里缺少“{1}”。"},
     {"{}$.{} must be a positive integer", "文件里的“{1}”必须是正整数。"},
     {"{}$.{} is only allowed with '{}' or '{}'",
@@ -514,9 +527,10 @@ constexpr Sentence kSentences[] = {
     {"{}$.{}.kind names an unknown force element kind '{}'",
      "文件里“{1}.kind”指定的力元种类“{2}”无法识别。请核对种类名称。"},
     {"missing required key $.{}", "文件里缺少“{0}”。"},
-    {"$.{} must be a JSON array", "文件里的“{0}”必须是一个列表。"},
-    {"$.{} must be a JSON string", "文件里的“{0}”必须是一段文字。"},
-    {"$.{} must be a finite JSON number", "文件里的“{0}”必须是有限的数。"},
+    {"{}$.{} must be a JSON object", "文件里的“{1}”必须是一个对象。"},
+    {"{}$.{} must be a JSON array", "文件里的“{1}”必须是一个列表。"},
+    {"{}$.{} must be a JSON string", "文件里的“{1}”必须是一段文字。"},
+    {"{}$.{} must be a finite JSON number", "文件里的“{1}”必须是有限的数。"},
     {"$.{} must be a non-empty {}", "文件里的“{0}”不能为空。"},
     {"$.coordinate_frame must be '{}', the only convention this loader implements",
      "文件里的字段 coordinate_frame 必须填“{0}”。"},
@@ -564,6 +578,7 @@ constexpr Sentence kPhrases[] = {
     {"body '{}' along {}", "刚体“{0}”沿世界坐标系 {1} 轴的分量"},
     {"the turning of body '{}'", "刚体“{0}”的转动"},
 
+    {"force_newtons", "力（force_newtons）"},
     {"stiffness", "刚度"},
     {"damping", "阻尼"},
     {"rotational damping", "转动阻尼"},
@@ -587,6 +602,29 @@ constexpr Sentence kPhrases[] = {
     {"placement end", "激励终点"},
     {"fade-in end", "渐入段终点"},
     {"fade-out start", "渐出段起点"},
+};
+
+// Name the force and the row when a file gives the location of a time curve.
+constexpr Sentence kTimeCurveFileErrors[] = {
+    {"{}] (<> '{}').<> must be a finite number or a time curve",
+     "{1}“{2}”的{3}应填有限数或包含 interpolation 和 points 的时间曲线。"},
+    {"{}] (<> '{}').<>.interpolation names an unknown interpolation '{}'",
+     "{1}“{2}”的{3}无法识别插值方式“{4}”。请填 natural_cubic 或 smooth_step5。"},
+    {"{}] (<> '{}').<>.interpolation must be a JSON string",
+     "{1}“{2}”的{3}插值方式应填 natural_cubic 或 smooth_step5。"},
+    {"{}] (<> '{}').<>.points must be a JSON array", "{1}“{2}”的{3}时间表应填一个列表。"},
+    {"{}] (<> '{}').<> row {n} must be a JSON object",
+     "{1}“{2}”的{3}时间表第 {4} 行须填写时刻和数值。"},
+    {"{}] (<> '{}').<> row {n}.{} is required",
+     "{1}“{2}”的{3}时间表第 {4} 行缺少“{5}”。"},
+    {"{}] (<> '{}').<> row {n}.{} is an unknown key",
+     "{1}“{2}”的{3}时间表第 {4} 行有未知字段“{5}”。请只填 time_seconds 和 value。"},
+    {"{}] (<> '{}').<> row {n}.{} must be a finite JSON number",
+     "{1}“{2}”的{3}时间表第 {4} 行的“{5}”必须是有限数。"},
+    {"{}] (<> '{}').<>.{} is required", "{1}“{2}”的{3}时间表缺少“{4}”。"},
+    {"{}] (<> '{}').<>.{} is an unknown key",
+     "{1}“{2}”的{3}时间表有未知字段“{4}”。请只填 interpolation 和 points。"},
+    {"{}] (<> '{}').<> is required", "{1}“{2}”缺少{3}。"},
 };
 
 // Where a reason comes from. The Chinese leaves it out.
@@ -711,6 +749,7 @@ consteval bool HavePlacesThatFit(std::span<const Sentence> sentences) {
 }
 static_assert(HavePlacesThatFit(kSentences));
 static_assert(HavePlacesThatFit(kPhrases));
+static_assert(HavePlacesThatFit(kTimeCurveFileErrors));
 
 }  // namespace
 
@@ -720,6 +759,7 @@ std::optional<std::string> ReasonInChinese(std::string_view reason) {
         reason.remove_prefix(source.size());
         break;
     }
+    if (auto message = Translate(reason, kTimeCurveFileErrors)) return message;
     return Translate(reason, kSentences);
 }
 

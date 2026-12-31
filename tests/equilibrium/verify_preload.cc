@@ -157,6 +157,17 @@ void CheckGivenForce() {
     ExpectNear(Lift(solution, "spring0"), weight, 1e-9 * weight, "the spring carries the block");
 }
 
+void CheckPrescribedLoad() {
+    auto input = BlockOnSprings(2.0, Vector3d::Zero(), {Vector3d::Zero()});
+    const orvd::forces::TimeCurve load{orvd::forces::TimeInterpolation::kSmoothStep5,
+                                        {{-1, 2}, {1, 6}}};
+    input.blocks.front().mechanics.force_elements.prescribed_forces.push_back(
+        {"push", "world", "block", {{0, 0, 1}, load}});
+    const auto solution = SolvePreload(input);
+    ExpectNear(Lift(solution, "spring0"), 2 * kGravity + 4, 1e-9,
+               "preload balances the prescribed load at time zero");
+}
+
 void CheckPointPlaneContact() {
     auto input = EmptyInput();
     auto& block = AddInstance(input);
@@ -625,6 +636,7 @@ int main(int argc, char** argv) {
     CheckKeptComponents();
     CheckGivenForce();
     CheckHystereticSprings();
+    CheckPrescribedLoad();
     CheckPointPlaneContact();
     CheckRevoluteSpringDamper();
     CheckUnbalancedBlock();

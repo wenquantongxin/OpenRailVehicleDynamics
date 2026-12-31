@@ -63,6 +63,10 @@ class CompiledSystemPlan {
     CompiledSystemPlan(CompiledSystemPlan&&) = delete;
     CompiledSystemPlan& operator=(CompiledSystemPlan&&) = delete;
 
+    /// First required step strictly between the endpoints on the nanosecond clock.
+    [[nodiscard]] std::optional<double> NextRequiredStepTime(
+        double current_time_seconds, double target_time_seconds) const;
+
     /// The last and only derivative-producing operation in the current static
     /// order.
     [[nodiscard]] MultibodyComponentIndex derivative_component() const {

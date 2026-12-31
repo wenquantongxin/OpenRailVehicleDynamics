@@ -8,6 +8,7 @@
 
 #include <Eigen/Dense>
 
+#include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/integrators/continuous_state_advancer.h"
 #include "orvd/integrators/system_rhs_bridge.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -289,6 +290,31 @@ void CheckDedicatedTrialRhs() {
            "a wrong-sized derivative output remains untouched");
 }
 
+void CheckTrialForceTime() {
+    MultibodyModel model;
+    const auto body = model.AddRigidBody("slider", MakeInertia(2.0));
+    model.AddPrismaticJoint("slide", model.world_frame(), model.body_frame(body),
+                             Eigen::Vector3d::UnitX(), 0.0);
+    model.Finalize();
+    const orvd::forces::TimeCurve ramp{orvd::forces::TimeInterpolation::kNaturalCubic,
+                                        {{0, 0}, {1, 8}}};
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.prescribed_forces.push_back(
+        {"drive", {model.world_frame()}, {model.body_frame(body)}, {{1, 0, 0}, ramp}});
+    const orvd::forces::VehicleForcePlan loads(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &loads});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto trial = system.CreateDefaultRuntimeContext(0.0);
+    SystemRhsBridge bridge(system, plan, *trial, NoCallTimeAppliedForces{});
+    Eigen::VectorXd rates(2);
+    for (double time : {0.75, 0.25, 1.0}) {
+        bridge.CalcTimeDerivatives(time, Eigen::Vector2d::Zero(), rates);
+        Expect(rates.isApprox(Eigen::Vector2d(0, 4 * time)),
+               "RHS uses trial time even when trials move backwards");
+    }
+}
+
 void CheckPlanAndTrialBelongToTheSameSystem() {
     OneDofFixture fixture;
     const SystemAssemblyDescription first_description(fixture.model);
@@ -311,6 +337,7 @@ int main() {
     CheckDynamicStateMappingAndAtomicRefusal();
     CheckComponentwiseTolerances();
     CheckModelAwareQuaternionGate();
+    CheckTrialForceTime();
     CheckDedicatedTrialRhs();
     CheckPlanAndTrialBelongToTheSameSystem();
     if (failure_count != 0) {

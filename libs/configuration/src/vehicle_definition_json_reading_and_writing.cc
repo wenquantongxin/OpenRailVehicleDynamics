@@ -262,6 +262,12 @@ void VisitParameterFields(
     visit("additional_torque_newton_meters", parameters.additional_torque_newton_meters);
 }
 
+void VisitParameterFields(
+    ForceFieldRecord<forces::PrescribedForceParameters> auto& parameters, auto visit) {
+    visit("direction_in_reference_frame", parameters.direction_in_reference_frame);
+    visit("force_newtons", parameters.force_newtons);
+}
+
 void VisitForceFields(auto& element, auto visit) {
     visit("name", element.name);
     if constexpr (requires { element.joint_name; }) {
@@ -496,6 +502,39 @@ Json EncodeArray(const std::vector<Element>& elements, Encode encode) {
     return array;
 }
 
+forces::TimeValue ParseTimeValue(const Json& value, const std::string& path) {
+    if (value.is_number()) return RequireFiniteNumber(value, path);
+    if (!value.is_object()) ThrowExpected(path, "a finite number or a time curve");
+    RequireExactKeys(value, path, {"interpolation", "points"});
+    const auto word = RequireString(value.at("interpolation"), path + ".interpolation");
+    const auto interpolation = forces::ParseInterpolationWord(word);
+    if (!interpolation)
+        throw std::invalid_argument(path + ".interpolation names an unknown interpolation '" +
+                                    word + "'");
+    const auto& points = value.at("points");
+    RequireArray(points, path + ".points");
+    forces::TimeCurve curve{*interpolation, {}};
+    curve.points.reserve(points.size());
+    for (const auto& point : points) {
+        const auto row = path + " row " + std::to_string(curve.points.size() + 1);
+        RequireExactKeys(point, row, {"time_seconds", "value"});
+        curve.points.push_back(
+            {RequireFiniteNumber(point.at("time_seconds"), row + ".time_seconds"),
+             RequireFiniteNumber(point.at("value"), row + ".value")});
+    }
+    return curve;
+}
+
+Json EncodeTimeValue(const forces::TimeValue& input) {
+    if (const auto* number = std::get_if<double>(&input)) return *number;
+    const auto& curve = std::get<forces::TimeCurve>(input);
+    const auto encode = [](const forces::TimePoint& point) {
+        return Json{{"time_seconds", point.time_seconds}, {"value", point.value}};
+    };
+    return {{"interpolation", forces::InterpolationWord(curve.interpolation)},
+            {"points", EncodeArray(curve.points, encode)}};
+}
+
 template <class Record>
 Record ParseForceRecord(const Json& value, const std::string& path) {
     Record record;
@@ -506,6 +545,8 @@ Record ParseForceRecord(const Json& value, const std::string& path) {
     VisitForceFields(record, [&]<class Field>(const char* key, Field& field) {
         if constexpr (std::same_as<Field, std::vector<CurvePoint>>) {
             field = ParseArray<CurvePoint>(value, path, key, ParseForceRecord<CurvePoint>);
+        } else if constexpr (std::same_as<Field, forces::TimeValue>) {
+            field = ParseTimeValue(value.at(key), path + "." + key);
         } else if constexpr (std::same_as<Field, Eigen::Vector3d>) {
             field = RequireVector(value.at(key), path + "." + key);
         } else if constexpr (std::same_as<Field, std::string>) {
@@ -517,12 +558,15 @@ Record ParseForceRecord(const Json& value, const std::string& path) {
     return record;
 }
 
-void ParseForceElement(const Json& value, const std::string& path, std::size_t order,
+void ParseForceElement(const Json& value, std::string path, std::size_t order,
                        VehicleDefinition& vehicle) {
     const auto kind = ReadKind(value, path);
     bool found = false;
     const auto read = [&]<class Record>(std::vector<Record>& elements) {
-        if (kind != forces::kForceFamily<Record>.kind_word) return;
+        const auto& family = forces::kForceFamily<Record>;
+        if (kind != family.kind_word) return;
+        if (auto name = value.find("name"); name != value.end() && name->is_string())
+            path += " (" + std::string(family.name) + " '" + name->get<std::string>() + "')";
         auto& element = elements.emplace_back(ParseForceRecord<Record>(value, path));
         element.force_element_order = order;
         found = true;
@@ -541,6 +585,8 @@ Json EncodeForceRecord(const Record& record) {
     VisitForceFields(record, [&]<class Field>(const char* key, const Field& field) {
         if constexpr (std::same_as<Field, std::vector<CurvePoint>>) {
             result[key] = EncodeArray(field, EncodeForceRecord<CurvePoint>);
+        } else if constexpr (std::same_as<Field, forces::TimeValue>) {
+            result[key] = EncodeTimeValue(field);
         } else if constexpr (std::same_as<Field, Eigen::Vector3d>) {
             result[key] = EncodeVector(field);
         } else {
