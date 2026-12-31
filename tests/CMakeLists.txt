@@ -609,6 +609,19 @@ target_include_directories(verify_cvode_bdf_identity
 target_link_libraries(verify_cvode_bdf_identity PRIVATE orvd_integrators)
 add_test(NAME verify_cvode_bdf_identity COMMAND verify_cvode_bdf_identity)
 
+# Compare the serial adapter with the same library's own dense difference quotients.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+    add_executable(verify_cvode_serial_reference
+        integrators/verify_cvode_serial_reference.cc)
+    orvd_configure_first_party_target(verify_cvode_serial_reference)
+    target_include_directories(verify_cvode_serial_reference
+        PRIVATE ${PROJECT_SOURCE_DIR}/libs/integrators/src)
+    target_link_libraries(verify_cvode_serial_reference PRIVATE
+        orvd_integrators SUNDIALS::cvode SUNDIALS::nvecserial
+        SUNDIALS::sunmatrixdense SUNDIALS::sunlinsoldense SUNDIALS::core)
+    add_test(NAME verify_cvode_serial_reference COMMAND verify_cvode_serial_reference)
+endif()
+
 # INT-03's build-only Radau5 numerical core. The executable consumes the same
 # object target embedded in orvd_integrators; it verifies the narrowed M=I,
 # full-dense implementation without reaching the ORVD backend adapter.
