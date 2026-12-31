@@ -7,11 +7,13 @@
 #include <string>
 #include <utility>
 
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "profile_geometry_internal.h"
 
 namespace orvd::wheel_rail_contact {
 namespace {
+
+using interpolation::NaturalCubicSpline;
 
 [[noreturn]] void Reject(const std::string& detail) {
     throw std::invalid_argument("profile preprocessing: " + detail);

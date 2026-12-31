@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "orvd/forces/track_irregularity_on_line.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 #include "vehicle_project_preview_computation.h"
 #include "vehicle_project_track_profile_stations.h"
@@ -223,7 +224,7 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
 struct DerivativeBounds {
     double first, second, third;
 };
-DerivativeBounds BoundsOf(const wheel_rail_contact::NaturalCubicSpline::SegmentPolynomial& c) {
+DerivativeBounds BoundsOf(const interpolation::NaturalCubicSpline::SegmentPolynomial& c) {
     const double inverse_spacing_squared = c.inverse_spacing * c.inverse_spacing;
     const double second = 2.0 * c.quadratic;
     const double third = 6.0 * c.cubic;
@@ -238,7 +239,7 @@ DerivativeBounds BoundsOf(const wheel_rail_contact::NaturalCubicSpline::SegmentP
 // A chord of length h on a scalar curve has error at most h² max|f''|/8.
 // Accumulate adjacent spline segments until that bound requires a rail section. Displacement
 // moves the rail origin; roll and the two slope angles also move its profile corners.
-void AddFieldStations(const wheel_rail_contact::NaturalCubicSpline& spline,
+void AddFieldStations(const interpolation::NaturalCubicSpline& spline,
                       configuration::IrregularityComponent channel, double first, double last,
                       double arm, const auto& insert) {
     using enum configuration::IrregularityComponent;

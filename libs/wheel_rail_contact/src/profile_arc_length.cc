@@ -44,7 +44,7 @@ constexpr int kBracketHalvings = 64;
 
 }  // namespace
 
-double IntegrateProfileArcLength(const NaturalCubicSpline& profile,
+double IntegrateProfileArcLength(const interpolation::NaturalCubicSpline& profile,
                                  double from_lateral_meters,
                                  double to_lateral_meters) {
     if (!(to_lateral_meters > from_lateral_meters)) {
@@ -64,7 +64,7 @@ double IntegrateProfileArcLength(const NaturalCubicSpline& profile,
     return half_width * sum;
 }
 
-std::vector<double> AccumulateProfileArcLength(const NaturalCubicSpline& profile,
+std::vector<double> AccumulateProfileArcLength(const interpolation::NaturalCubicSpline& profile,
                                                std::span<const double> knots) {
     if (knots.size() < 2) {
         Reject("at least two knots are required, but " +
@@ -86,7 +86,7 @@ std::vector<double> AccumulateProfileArcLength(const NaturalCubicSpline& profile
     return cumulative;
 }
 
-double FindLateralCoordinateAtArcLength(const NaturalCubicSpline& profile,
+double FindLateralCoordinateAtArcLength(const interpolation::NaturalCubicSpline& profile,
                                         std::span<const double> knots,
                                         std::span<const double> cumulative,
                                         double target_arc_length_meters) {

@@ -5,6 +5,6 @@
 
 static_assert(std::is_same_v<
               decltype(orvd::wheel_rail_contact::IntegrateProfileArcLength(
-                  std::declval<const orvd::wheel_rail_contact::NaturalCubicSpline&>(),
+                  std::declval<const orvd::interpolation::NaturalCubicSpline&>(),
                   0.0, 1.0)),
               double>);

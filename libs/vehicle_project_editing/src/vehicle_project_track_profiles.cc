@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "orvd/forces/track_irregularity_on_line.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_sequence_edit.h"
@@ -723,7 +724,7 @@ ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group
     return plot;
 }
 
-std::pair<double, double> ExtremumStations(const wheel_rail_contact::NaturalCubicSpline& spline,
+std::pair<double, double> ExtremumStations(const interpolation::NaturalCubicSpline& spline,
                                            double first, double last) {
     double low_station = first, high_station = first;
     double low = spline.Evaluate(first), high = low;
@@ -768,7 +769,7 @@ std::pair<double, double> ExtremumStations(const wheel_rail_contact::NaturalCubi
 }
 
 // Keep both sides of the active-domain edges when they fit, then sample interval extrema.
-void SampleChannel(PlotCurve& curve, const wheel_rail_contact::NaturalCubicSpline& spline,
+void SampleChannel(PlotCurve& curve, const interpolation::NaturalCubicSpline& spline,
                    double from, double to, double active_from, double active_to, std::size_t count,
                    const auto& value) {
     std::vector<double> stations{from, to};

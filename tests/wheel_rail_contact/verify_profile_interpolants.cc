@@ -1,6 +1,7 @@
 // The two interpolants a profile surface is read through, checked by the
 // properties they claim rather than against a table of remembered numbers.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -9,14 +10,16 @@
 #include <string_view>
 #include <vector>
 
+#include "allocation_probe.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "orvd/wheel_rail_contact/monotone_cubic_interpolant.h"
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
 
 namespace {
 
+using orvd::interpolation::NaturalCubicSpline;
+using orvd::interpolation::NaturalCubicSplineWorkspace;
 using orvd::wheel_rail_contact::ComputeShapePreservingNodalSlopes;
 using orvd::wheel_rail_contact::MonotoneCubicInterpolant;
-using orvd::wheel_rail_contact::NaturalCubicSpline;
 using orvd::wheel_rail_contact::OutsideDerivativeRule;
 
 int failures = 0;
@@ -117,9 +120,40 @@ void CheckNaturalCubicProperties(const std::vector<double>& knots,
             prefix + ": the slope at the first knot is not the nodal slope");
 }
 
+void CheckRepeatedFits() {
+    const double knots[]{0.0, 1.0, 2.0, 3.0, 5.0, 6.0};
+    const double values[]{1.0, 3.0, 2.0, 0.0, 4.0, 1.0};
+    NaturalCubicSplineWorkspace workspace;
+    workspace.Reserve(6);
+    for (const auto count : {6, 5, 2, 4, 5}) {
+        const auto x = std::span(knots).first(count);
+        const auto y = std::span(values).first(count);
+        const NaturalCubicSpline expected(x, y);
+        const orvd::test::AllocationScope allocations;
+        const auto& fit = workspace.Fit(x, y);
+        Require(allocations.allocations() == 0, "a fit within the reserved size allocated");
+        Require(fit.size() == x.size() && fit.is_uniform() == expected.is_uniform(),
+                "a repeated fit retained the previous grid");
+        Require(std::ranges::equal(fit.nodal_slopes(), expected.nodal_slopes()),
+                "nodal slopes after a repeated fit differ from a fresh spline");
+        for (double at : {0.5, 1.5, 2.5, 4.0}) {
+            Require(fit.Evaluate(at) == expected.Evaluate(at) &&
+                        fit.EvaluateFirstDerivative(at) == expected.EvaluateFirstDerivative(at) &&
+                        fit.EvaluateSecondDerivative(at) == expected.EvaluateSecondDerivative(at),
+                    "a repeated fit differs from a fresh spline");
+        }
+    }
+    const auto& line = workspace.Fit(std::span(knots).first(2), std::span(values).first(2));
+    Require(line.Evaluate(0.5) == 2.0 && line.Evaluate(2.0) == 3.0 &&
+                line.EvaluateFirstDerivative(1.0) == 2.0 &&
+                line.EvaluateFirstDerivative(std::nextafter(1.0, 2.0)) == 0.0,
+            "a two-point spline must be linear inside and constant outside");
+}
+
 }  // namespace
 
 int main() {
+    CheckRepeatedFits();
     // An equally spaced grid takes one construction path and an unequally
     // spaced one takes the other. Both are exercised because they solve
     // different systems and only agree analytically.
@@ -139,9 +173,16 @@ int main() {
         Require(!ragged.is_uniform(),
                 "an unequally spaced grid was detected as equally spaced");
 
-        // The two paths must agree on data both can take. Perturbing the
-        // interior knots below the detection tolerance forces the general path
-        // onto data the uniform path also accepts.
+        const double almost_uniform[]{0.0, 1.0, 2.0 + 5.0e-10, 3.0, 4.0};
+        const NaturalCubicSpline snapped(almost_uniform, uniform_values);
+        Require(snapped.is_uniform() && snapped.knot(2) == 2.0,
+                "a grid within the spacing tolerance must use the uniform knots");
+        for (double at : {std::nextafter(2.0, 1.0), std::nextafter(2.0, 3.0)}) {
+            Require(snapped.segment_at(at) == 2 && snapped.Evaluate(at) == uniform_values[2],
+                    "nearby abscissae must snap to the knot from both sides");
+        }
+
+        // Just beyond the tolerance the general solve must give a nearby curve.
         std::vector<double> nudged = uniform_knots;
         nudged[2] += 3.0e-9;
         const NaturalCubicSpline general(nudged, uniform_values);

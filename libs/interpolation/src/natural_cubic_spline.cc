@@ -1,17 +1,14 @@
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
 
-namespace orvd::wheel_rail_contact {
+namespace orvd::interpolation {
 namespace {
 
-// The spacing-equality tolerance. Absolute in the abscissa's own units plus a
-// relative part referenced to the first spacing, because a profile stated in
-// metres and a station coordinate stated in metres differ by four orders of
-// magnitude in spacing and one fixed number cannot serve both.
+// Spacing tolerance in the abscissa's units plus a term relative to the first interval.
 constexpr double kUniformSpacingAbsoluteTolerance = 1.0e-12;
 constexpr double kUniformSpacingRelativeTolerance = 1.0e-9;
 
@@ -50,7 +47,7 @@ struct Row {
 };
 
 // Thomas elimination. Generate each row once, storing the reduced right-hand
-// side in the solution. A moving profile reuses both buffers at every pose.
+// side in the solution.
 void SolveTridiagonal(std::span<double> solution, std::span<double> upper, auto row) {
     for (std::size_t i = 0; i < solution.size(); ++i) {
         auto [a, b, c, rhs] = row(i);
@@ -109,11 +106,20 @@ NaturalCubicSpline::NaturalCubicSpline(std::span<const double> knots,
     Fit(knots, values, scratch);
 }
 
-void NaturalCubicSpline::Reserve(std::size_t count) {
-    knots_.reserve(count);
-    values_.reserve(count);
-    nodal_slopes_.reserve(count);
-    segments_.reserve(count - 1);
+void NaturalCubicSplineWorkspace::Reserve(std::size_t count) {
+    if (count < 2) return;
+    scratch_.resize(3 * count);
+    spline_.knots_.reserve(count);
+    spline_.values_.reserve(count);
+    spline_.nodal_slopes_.reserve(count);
+    spline_.segments_.reserve(count - 1);
+}
+
+const NaturalCubicSpline& NaturalCubicSplineWorkspace::Fit(
+    std::span<const double> knots, std::span<const double> values) & {
+    if (scratch_.size() < 3 * knots.size()) Reserve(knots.size());
+    spline_.Fit(knots, values, scratch_);
+    return spline_;
 }
 
 void NaturalCubicSpline::Fit(std::span<const double> knots, std::span<const double> values,
@@ -268,35 +274,6 @@ double NaturalCubicSpline::EvaluateFirstDerivative(double abscissa) const {
             3.0 * coefficients.cubic * t * t);
 }
 
-NaturalCubicSpline::ValueAndFirstDerivative
-NaturalCubicSpline::EvaluateValueAndFirstDerivativeForFiniteAbscissa(
-    double abscissa) const {
-    if (abscissa < first_knot_) {
-        return ValueAndFirstDerivative{values_.front(), 0.0};
-    }
-    if (abscissa > last_knot_) {
-        return ValueAndFirstDerivative{values_.back(), 0.0};
-    }
-
-    const Location location = Locate(abscissa);
-    const SegmentCoefficients& coefficients = segments_[location.segment];
-    const double t = location.local_parameter;
-    const double value =
-        abscissa <= first_knot_
-            ? values_.front()
-            : (abscissa >= last_knot_
-                   ? values_.back()
-                   : ((coefficients.cubic * t + coefficients.quadratic) * t +
-                      coefficients.linear) *
-                             t +
-                         coefficients.constant);
-    const double first_derivative =
-        coefficients.inverse_spacing *
-        (coefficients.linear + 2.0 * coefficients.quadratic * t +
-         3.0 * coefficients.cubic * t * t);
-    return ValueAndFirstDerivative{value, first_derivative};
-}
-
 double NaturalCubicSpline::EvaluateSecondDerivative(double abscissa) const {
     // Inclusive at both boundary knots, which makes the natural boundary
     // condition exact instead of leaving rounding noise where the contract says
@@ -311,4 +288,4 @@ double NaturalCubicSpline::EvaluateSecondDerivative(double abscissa) const {
            (2.0 * coefficients.quadratic + 6.0 * coefficients.cubic * t);
 }
 
-}  // namespace orvd::wheel_rail_contact
+}  // namespace orvd::interpolation

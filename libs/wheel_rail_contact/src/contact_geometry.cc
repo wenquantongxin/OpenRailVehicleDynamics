@@ -10,6 +10,8 @@
 namespace orvd::wheel_rail_contact {
 namespace {
 
+using interpolation::NaturalCubicSpline;
+
 NaturalCubicSpline RailSurface(const ProfilePoints& rail, WheelSide side, double step) {
     const auto nodes = WheelProfilePreprocessing({step}).LayRailControlNodes(rail, side);
     return {nodes.lateral_meters, nodes.vertical_meters};
@@ -288,7 +290,6 @@ void ContactGeometrySolver::PrepareWorkspace(ContactGeometryWorkspace& workspace
     workspace.projected_.resize(n);
     workspace.lateral_.resize(n);
     workspace.vertical_.resize(n);
-    workspace.scratch_.resize(3 * n);
     workspace.envelope_.Reserve(n);
 }
 
@@ -305,9 +306,8 @@ ContactPatchSet ContactGeometrySolver::Solve(const ContactPoseScalars& pose,
     const auto n = MakeEnvelope(points, configuration_.envelope_bin_width_meters,
                                 workspace.lateral_, workspace.vertical_);
     if (n < 2) return {};
-    auto& envelope = workspace.envelope_;
-    envelope.Fit(std::span(workspace.lateral_).first(n), std::span(workspace.vertical_).first(n),
-                 workspace.scratch_);
+    const auto& envelope = workspace.envelope_.Fit(
+        std::span(workspace.lateral_).first(n), std::span(workspace.vertical_).first(n));
 
     ContactPatchSet result;
     const double cant = side_ == WheelSide::kLeft ? configuration_.rail_cant_radians

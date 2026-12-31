@@ -3,7 +3,7 @@
 #include <optional>
 #include <span>
 
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 
 // A resolved lateral/vertical/gauge/roll field over track station.
 //
@@ -23,7 +23,7 @@ class TrackIrregularityField {
     // Builds and owns both station series.
     //
     // Each station/displacement pair is validated independently by
-    // NaturalCubicSpline.  In particular, each pair must have equal lengths,
+    // interpolation::NaturalCubicSpline.  In particular, each pair must have equal lengths,
     // at least two finite samples and strictly increasing finite stations.
     TrackIrregularityField(
         std::span<const double> lateral_track_station_meters,
@@ -47,7 +47,7 @@ class TrackIrregularityField {
 
     // Read-only channel splines. Absent optional channels have a null pointer.
     struct Splines {
-        const NaturalCubicSpline *lateral, *vertical, *gauge, *roll;
+        const interpolation::NaturalCubicSpline *lateral, *vertical, *gauge, *roll;
     };
     [[nodiscard]] Splines splines() const {
         return {&lateral_displacement_, &vertical_displacement_,
@@ -69,14 +69,14 @@ class TrackIrregularityField {
         double track_station_meters) const;
 
    private:
-    NaturalCubicSpline lateral_displacement_;
-    NaturalCubicSpline vertical_displacement_;
+    interpolation::NaturalCubicSpline lateral_displacement_;
+    interpolation::NaturalCubicSpline vertical_displacement_;
     double lateral_start_track_station_meters_{0.0};
     double lateral_end_track_station_meters_{0.0};
     double vertical_start_track_station_meters_{0.0};
     double vertical_end_track_station_meters_{0.0};
-    std::optional<NaturalCubicSpline> gauge_narrowing_;
-    std::optional<NaturalCubicSpline> roll_;
+    std::optional<interpolation::NaturalCubicSpline> gauge_narrowing_;
+    std::optional<interpolation::NaturalCubicSpline> roll_;
     double gauge_start_track_station_meters_{0.0};
     double gauge_end_track_station_meters_{0.0};
     double roll_start_track_station_meters_{0.0};

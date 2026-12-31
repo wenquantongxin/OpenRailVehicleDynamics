@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "orvd/wheel_rail_contact/track_irregularity_field.h"
 
 namespace orvd::configuration {
@@ -19,7 +20,7 @@ struct IrregularityChannel {
     IrregularityComponent component;
     std::string_view name, unit, manifest_key, value_key;
     bool required;
-    const wheel_rail_contact::NaturalCubicSpline* SpatialField::Splines::* spline;
+    const interpolation::NaturalCubicSpline* SpatialField::Splines::* spline;
 };
 inline constexpr std::array<IrregularityChannel, 4> kIrregularityChannels{
     {{IrregularityComponent::kLateral, "lateral", "m", "lateral_series_identifier",

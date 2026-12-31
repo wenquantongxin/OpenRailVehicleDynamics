@@ -4,7 +4,7 @@
 #include <span>
 #include <vector>
 
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 
 // Arc length along a profile curve, and the inverse question.
 //
@@ -28,7 +28,7 @@ namespace orvd::wheel_rail_contact {
 // rule. Returns zero when the interval is empty or reversed. The caller is
 // responsible for not spanning a knot: this function does not know where the
 // knots are.
-[[nodiscard]] double IntegrateProfileArcLength(const NaturalCubicSpline& profile,
+[[nodiscard]] double IntegrateProfileArcLength(const interpolation::NaturalCubicSpline& profile,
                                                double from_lateral_meters,
                                                double to_lateral_meters);
 
@@ -38,7 +38,7 @@ namespace orvd::wheel_rail_contact {
 // Throws std::invalid_argument when fewer than two knots are given or when the
 // knots are not strictly increasing.
 [[nodiscard]] std::vector<double> AccumulateProfileArcLength(
-    const NaturalCubicSpline& profile, std::span<const double> knots);
+    const interpolation::NaturalCubicSpline& profile, std::span<const double> knots);
 
 // The lateral coordinate at which the arc length measured from the first knot
 // reaches `target_arc_length_meters`.
@@ -51,7 +51,7 @@ namespace orvd::wheel_rail_contact {
 // Throws std::invalid_argument when the table does not match the knots, or when
 // the target lies outside the table's range.
 [[nodiscard]] double FindLateralCoordinateAtArcLength(
-    const NaturalCubicSpline& profile, std::span<const double> knots,
+    const interpolation::NaturalCubicSpline& profile, std::span<const double> knots,
     std::span<const double> cumulative, double target_arc_length_meters);
 
 }  // namespace orvd::wheel_rail_contact

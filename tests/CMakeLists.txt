@@ -914,11 +914,12 @@ add_test(NAME verify_track_geometry_json_loading
 # kinematics. Every gate is a property the implementation claims, not a
 # remembered table of numbers.
 add_executable(verify_profile_interpolants
-    wheel_rail_contact/natural_cubic_spline_header_self_containment.cc
+    interpolation/natural_cubic_spline_header_self_containment.cc
     wheel_rail_contact/monotone_cubic_interpolant_header_self_containment.cc
     wheel_rail_contact/verify_profile_interpolants.cc)
 orvd_configure_first_party_target(verify_profile_interpolants)
-target_link_libraries(verify_profile_interpolants PRIVATE orvd_wheel_rail_contact)
+target_link_libraries(verify_profile_interpolants
+    PRIVATE orvd_wheel_rail_contact orvd_interpolation)
 add_test(NAME verify_profile_interpolants COMMAND verify_profile_interpolants)
 
 # G56's immutable two-channel station field. The channels deliberately use

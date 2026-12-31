@@ -8,16 +8,16 @@
 #include <string_view>
 #include <vector>
 
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "orvd/wheel_rail_contact/profile_arc_length.h"
 #include "orvd/wheel_rail_contact/profile_points.h"
 #include "orvd/wheel_rail_contact/wheel_profile_preprocessing.h"
 
 namespace {
 
+using orvd::interpolation::NaturalCubicSpline;
 using orvd::wheel_rail_contact::AccumulateProfileArcLength;
 using orvd::wheel_rail_contact::FindLateralCoordinateAtArcLength;
-using orvd::wheel_rail_contact::NaturalCubicSpline;
 using orvd::wheel_rail_contact::ProfilePoints;
 using orvd::wheel_rail_contact::ProfileRole;
 using orvd::wheel_rail_contact::WheelProfileControlNodes;

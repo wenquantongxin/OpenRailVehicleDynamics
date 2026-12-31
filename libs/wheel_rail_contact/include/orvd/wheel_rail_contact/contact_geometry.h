@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "orvd/wheel_rail_contact/profile_points.h"
 #include "orvd/wheel_rail_contact/wheel_profile_preprocessing.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
@@ -98,8 +98,8 @@ class ContactGeometryWorkspace {
   private:
     friend class ContactGeometrySolver;
     std::vector<std::array<double, 2>> projected_;
-    std::vector<double> lateral_, vertical_, scratch_;
-    NaturalCubicSpline envelope_;
+    std::vector<double> lateral_, vertical_;
+    interpolation::NaturalCubicSplineWorkspace envelope_;
 };
 
 // Each connected interval of positive wheel height minus rail height is one
@@ -157,8 +157,8 @@ class ContactGeometrySolver {
     WheelSide side_;
     bool smooth_outline_;
     WheelProfileControlNodes wheel_nodes_;
-    NaturalCubicSpline wheel_surface_;
-    NaturalCubicSpline rail_surface_;
+    interpolation::NaturalCubicSpline wheel_surface_;
+    interpolation::NaturalCubicSpline rail_surface_;
 };
 
 }  // namespace orvd::wheel_rail_contact

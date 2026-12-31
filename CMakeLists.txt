@@ -149,6 +149,7 @@ set(ORVD_PRODUCT_MODULE_DIRECTORIES
     external/radau5
     libs/control
     libs/actuation
+    libs/interpolation
     libs/track_geometry
     libs/track_irregularity
     libs/wheel_rail_contact
@@ -280,6 +281,7 @@ install(TARGETS ${ORVD_PRODUCT_COMMANDS} RUNTIME DESTINATION ${CMAKE_INSTALL_BIN
 set(ORVD_INSTALL_TARGETS
     orvd_control
     orvd_actuation
+    orvd_interpolation
     orvd_track_geometry
     orvd_track_irregularity
     orvd_wheel_rail_contact
@@ -306,8 +308,8 @@ install(TARGETS ${ORVD_INSTALL_TARGETS}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 foreach(orvd_public_module
-        control actuation track_geometry track_irregularity wheel_rail_contact
-        tyre_road_contact
+        control actuation interpolation track_geometry track_irregularity
+        wheel_rail_contact tyre_road_contact
         configuration vehicle_project vehicle_project_editing multibody_runtime
         multibody_model multibody_constraints forces system_assembly
         integrators scene_observation vehicle_simulation equilibrium scene_record scene_stream)

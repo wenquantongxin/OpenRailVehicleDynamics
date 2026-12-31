@@ -1,12 +1,12 @@
 # The wheel-rail layer: the profile assets themselves, the interpolants they are
 # read through, and the preparations a vehicle type binds.
 #
-# A compiled library, not an interface target. It links Eigen and the standard
-# library and nothing else: it does not know about the line, the multibody tree,
-# the force elements or the integrators, and the dependency runs from those
-# toward here. The product boundary gate in the top-level CMakeLists picks this
-# target up automatically because it is defined under a listed product module
-# directory.
+# A compiled library, not an interface target. It links Eigen, the interpolation
+# library and the standard library. It does not know about the line, the
+# multibody tree, the force elements or the integrators, and the dependency
+# runs from those toward here. The product boundary gate in the top-level
+# CMakeLists picks this target up automatically because it is defined under a
+# listed product module directory.
 
 add_library(orvd_wheel_rail_contact STATIC
     src/contact_creepage.cc
@@ -15,7 +15,6 @@ add_library(orvd_wheel_rail_contact STATIC
     src/eec_fastsim_solver.cc
     src/kalker_coefficient_table.cc
     src/monotone_cubic_interpolant.cc
-    src/natural_cubic_spline.cc
     src/normal_contact_force.cc
     src/profile_arc_length.cc
     src/profile_points.cc
@@ -37,7 +36,7 @@ target_include_directories(orvd_wheel_rail_contact
 
 # PUBLIC: public wheel-rail value types and kinematic utilities carry Eigen
 # types, so a consumer compiling against these headers needs Eigen's includes.
-target_link_libraries(orvd_wheel_rail_contact PUBLIC Eigen3::Eigen)
+target_link_libraries(orvd_wheel_rail_contact PUBLIC Eigen3::Eigen orvd_interpolation)
 
 set_target_properties(orvd_wheel_rail_contact PROPERTIES
     EXPORT_NAME wheel_rail_contact)

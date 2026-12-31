@@ -8,11 +8,13 @@
 #include <utility>
 #include <vector>
 
-#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "orvd/interpolation/natural_cubic_spline.h"
 #include "profile_geometry_internal.h"
 
 namespace orvd::wheel_rail_contact {
 namespace {
+
+using interpolation::NaturalCubicSpline;
 
 // The innermost point of the right rail can lie above the measuring plane.
 // Split the rolled profile where either coordinate turns. On each piece the

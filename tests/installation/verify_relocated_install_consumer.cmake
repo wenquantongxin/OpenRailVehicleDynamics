@@ -387,6 +387,7 @@ run_installed_consumer(configuration_installation_smoke
     "${installed_irw_vehicle_definition}" "${installed_irw_startup_state}")
 run_installed_consumer(track_geometry_installation_smoke)
 run_installed_consumer(track_irregularity_installation_smoke)
+run_installed_consumer(interpolation_installation_smoke)
 run_installed_consumer(wheel_rail_contact_installation_smoke)
 run_installed_consumer(tyre_road_contact_installation_smoke)
 run_installed_consumer(forces_installation_smoke)
