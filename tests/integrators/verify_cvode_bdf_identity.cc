@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -167,6 +168,117 @@ class RecordingColumns final : public orvd::integrators::internal::DerivativeBat
     std::array<std::exception_ptr, 2> failures{};
 };
 
+class ConstantRhs final : public ContinuousStateRhs {
+   public:
+    explicit ConstantRhs(const Eigen::VectorXd& value) : value_(value) {}
+    int continuous_state_size() const override { return static_cast<int>(value_.size()); }
+    void CalcTimeDerivatives(double, const Eigen::Ref<const Eigen::VectorXd>&,
+                             Eigen::Ref<Eigen::VectorXd> derivatives) override {
+        derivatives = value_;
+    }
+
+   private:
+    Eigen::VectorXd value_;
+};
+
+struct FirstColumns final : orvd::integrators::internal::DerivativeBatch {
+    explicit FirstColumns(ContinuousStateRhs& rhs) : serial(rhs, 2) {}
+    int point_size() const noexcept override { return 2; }
+    int requested_worker_count() const noexcept override { return 1; }
+    orvd::integrators::internal::DerivativeBatchResult Evaluate(
+        double time, const Eigen::Ref<const Eigen::VectorXd>& state,
+        const Eigen::Ref<const Eigen::MatrixXd>& points,
+        Eigen::Ref<Eigen::MatrixXd> derivatives) override {
+        at = time;
+        baseline = state;
+        trials = points;
+        return serial.Evaluate(time, state, points, derivatives);
+    }
+
+    orvd::integrators::internal::SerialDerivativeBatch serial;
+    double at{};
+    Eigen::Vector2d baseline = Eigen::Vector2d::Zero();
+    Eigen::Matrix2d trials = Eigen::Matrix2d::Zero();
+};
+
+void CheckCvodeIncrements(MaximumBdfOrder order) {
+    constexpr double u = std::numeric_limits<double>::epsilon();
+    for (const double relative : {0x1p-30, 0x1p-20, 0.0}) {
+        const bool moving = relative == 0.0;
+        ConstantRhs rhs(Eigen::Vector2d(moving ? 1.0 : 0.0, 0.0));
+        FirstColumns columns(rhs);
+        const Eigen::Vector2d absolute = moving ? Eigen::Vector2d(1.0, 0.25)
+                                                : Eigen::Vector2d(0x1p-25, 0x1p-22);
+        CvodeContinuousStateAdvancer advancer(
+            rhs, 0.0, Eigen::Vector2d(moving ? 0.0 : -128.0, 0.0),
+            ContinuousStateErrorTolerances(relative, absolute), order);
+        orvd::integrators::internal::DenseFiniteDifferenceJacobianRegistration::Attach(
+            advancer, columns);
+        Eigen::Vector2d endpoint;
+        const auto step = advancer.AdvanceOneInternalStepToward(1.0, endpoint);
+        const auto work = advancer.integration_statistics();
+        const double h = step.end_time_seconds;
+        Expect(h > 0 && h < 1 && columns.at == h && work.jacobian_evaluation_count == 1 &&
+                   work.linear_solver_right_hand_side_evaluation_count == 2 &&
+                   work.error_test_failure_count == 0 &&
+                   work.nonlinear_solver_convergence_failure_count == 0,
+               "the first trial must form exactly one two-column Jacobian and succeed");
+
+        // Compare the points after addition. The second component starts at zero,
+        // so its perturbation retains every bit of the weighted lower bound.
+        const Eigen::Vector2d base(moving ? h : -128.0, 0.0);
+        Eigen::Matrix2d expected = base.replicate<1, 2>();
+        if (moving) {
+            expected(0, 0) += h * std::sqrt(u);
+            expected(1, 1) = (1000.0 * h * u * 2 * std::sqrt(0.5)) / 4;
+        } else {
+            expected(0, 0) += relative == 0x1p-30 ? 128 * std::sqrt(u) : 128 * relative + 0x1p-25;
+            expected(1, 1) = 0x1p-22;
+        }
+        if (std::memcmp(columns.baseline.data(), base.data(), 2 * sizeof(double)) ||
+            std::memcmp(columns.trials.data(), expected.data(), 4 * sizeof(double))) {
+            std::printf("BDF%d r=%a h=%a: diagonal points (%a, %a), expected (%a, %a)\n",
+                        static_cast<int>(order), relative, h, columns.trials(0, 0),
+                        columns.trials(1, 1), expected(0, 0), expected(1, 1));
+            Expect(false, "CVODE baseline and ordered trial points must match bit for bit");
+        }
+    }
+}
+
+void CheckMatrixUpdates(MaximumBdfOrder order) {
+    ConstantRhs rhs(Eigen::VectorXd::Zero(1));
+    CvodeContinuousStateAdvancer advancer(
+        rhs, 0.0, Eigen::VectorXd::Zero(1),
+        ContinuousStateErrorTolerances(0.0, Eigen::VectorXd::Ones(1)), order);
+    Eigen::VectorXd endpoint(1);
+    double h = 0.0;
+    // n counts completed steps. Halve the step twice to force setups when
+    // the Jacobian formed at n=60 is exactly 50 and 51 steps old.
+    for (int n = 0; n <= 111; ++n) {
+        if (n == 110 || n == 111) h /= 2;
+        const double target = n == 0 ? 1.0 : advancer.current_time_seconds() + h;
+        const auto before = advancer.integration_statistics();
+        const auto step = advancer.AdvanceOneInternalStepToward(target, endpoint);
+        const auto after = advancer.integration_statistics();
+        if (n == 0) h = step.end_time_seconds;
+        const bool setup = n % 30 == 0 || n >= 110;
+        const bool refresh = n == 0 || n == 60 || n == 111;
+        const auto setups = after.linear_solver_setup_count - before.linear_solver_setup_count;
+        const auto updates = after.jacobian_evaluation_count - before.jacobian_evaluation_count;
+        if (step.reached_stop != (n != 0) || advancer.last_bdf_order() != 1 ||
+            after.successful_internal_step_count != before.successful_internal_step_count + 1 ||
+            after.error_test_failure_count || after.nonlinear_solver_convergence_failure_count ||
+            setups != setup || updates != refresh) {
+            std::printf("BDF%d n=%d target=%a reached=%a order=%d setups=%zu Jacobians=%zu\n",
+                        static_cast<int>(order), n, target, step.end_time_seconds,
+                        advancer.last_bdf_order(), static_cast<std::size_t>(setups),
+                        static_cast<std::size_t>(updates));
+            Expect(false, "unexpected linear setup or Jacobian update on the first-order grid");
+            return;
+        }
+    }
+}
+
 void CheckSerialFailure() {
     struct Refusal final : ContinuousStateRhs {
         int continuous_state_size() const override { return 2; }
@@ -304,7 +416,13 @@ void CheckPerInstanceBdfOrderIdentity() {
 int main() {
     CheckPerInstanceBdfOrderIdentity();
     CheckSerialFailure();
+    Expect(orvd::integrators::CvodeBdf2Configuration{MakeTolerances()}.jacobian_increment_rule ==
+               BdfJacobianIncrementRule::kCvode, "BDF2 defaults to the CVODE increment rule");
+    Expect(orvd::integrators::CvodeBdf5Configuration{MakeTolerances()}.jacobian_increment_rule ==
+               BdfJacobianIncrementRule::kCvode, "BDF5 defaults to the CVODE increment rule");
     for (auto order : {MaximumBdfOrder::kSecond, MaximumBdfOrder::kFifth}) {
+        CheckCvodeIncrements(order);
+        CheckMatrixUpdates(order);
         CheckNearEquilibrium(order, 1.0e-6, 1.0e-7);
         CheckNearEquilibrium(order, 1.0e-8, 1.0e-9);
         CheckToleranceRatioIncrements(order);
