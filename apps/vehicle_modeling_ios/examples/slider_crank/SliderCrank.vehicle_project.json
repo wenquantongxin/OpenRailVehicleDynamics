@@ -1,0 +1,1451 @@
+{
+  "model": {
+    "element_groups": [],
+    "initial_state": {
+      "ball_rpy_joints": [],
+      "contact_carriers": [],
+      "free_bodies": [],
+      "point_to_point_hysteretic_springs": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [
+        {
+          "joint_name": "guide",
+          "displacement_meters": 1.0807551227898613,
+          "linear_rate_meters_per_second": 1.9352710209021153
+        }
+      ],
+      "reference_frame": "world",
+      "revolute_joints": [
+        {
+          "joint_name": "main_bearing",
+          "position_radians": 2.0245819323134224,
+          "angular_rate_radians_per_second": -6.0
+        },
+        {
+          "joint_name": "big_end",
+          "position_radians": -2.3146108381460624,
+          "angular_rate_radians_per_second": 5.126634031431175
+        }
+      ],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [],
+      "tyre_lateral_forces": []
+    },
+    "subsystems": [],
+    "vehicle_definition": {
+      "active_torque_couples": [],
+      "angle_driven_frames": [],
+      "ball_rpy_joints": [],
+      "constraints": [
+        {
+          "name": "wrist_pin",
+          "kind": "frame_pair",
+          "first_frame_name": "rod_eye",
+          "second_frame_name": "slider",
+          "origins_held_along": [
+            "x",
+            "z"
+          ],
+          "held_rotation": "nothing",
+          "may_be_redundant": false
+        }
+      ],
+      "fixed_frames": [
+        {
+          "name": "crank_pin",
+          "body_name": "flywheel",
+          "position_in_body_frame_meters": {
+            "x": 0.42,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        },
+        {
+          "name": "rod_eye",
+          "body_name": "rod",
+          "position_in_body_frame_meters": {
+            "x": 1.32,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        }
+      ],
+      "mechanical_definition_identifier": "SliderCrank",
+      "mechanical_track_station_layout": {
+        "wheel_pair_station_reference_body_names": []
+      },
+      "point_to_point_hysteretic_springs": [],
+      "point_to_point_linear_spring_dampers": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [
+        {
+          "name": "guide",
+          "parent_frame_name": "bed",
+          "child_frame_name": "slider",
+          "axis_in_parent_frame": {
+            "x": 1.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "damping_newton_seconds_per_meter": 0.0
+        }
+      ],
+      "reference_frame_linear_bushings": [],
+      "revolute_joints": [
+        {
+          "name": "main_bearing",
+          "parent_frame_name": "bed",
+          "child_frame_name": "flywheel",
+          "axis_in_parent_frame": {
+            "x": 0.0,
+            "y": 1,
+            "z": 0.0
+          },
+          "damping_newton_metre_seconds_per_radian": 0.0
+        },
+        {
+          "name": "big_end",
+          "parent_frame_name": "crank_pin",
+          "child_frame_name": "rod",
+          "axis_in_parent_frame": {
+            "x": 0.0,
+            "y": 1,
+            "z": 0.0
+          },
+          "damping_newton_metre_seconds_per_radian": 0.0
+        }
+      ],
+      "rigid_bodies": [
+        {
+          "name": "slider",
+          "mass_kilograms": 2.2,
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.034118333333333334,
+            "y": 0.036465000000000004,
+            "z": 0.03758333333333334
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "moves_freely_in_world": false
+        },
+        {
+          "name": "flywheel",
+          "mass_kilograms": 32.0,
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0,
+            "y": 0.135,
+            "z": 0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 2.5610666666666666,
+            "y": 5.017600000000001,
+            "z": 2.5610666666666666
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "moves_freely_in_world": false
+        },
+        {
+          "name": "rod",
+          "mass_kilograms": 2.8,
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.66,
+            "y": -0.285,
+            "z": 0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.004140266666666667,
+            "y": 0.40889333333333333,
+            "z": 0.40836693333333335
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "moves_freely_in_world": false
+        },
+        {
+          "name": "bed",
+          "mass_kilograms": 85.0,
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.7,
+            "y": 0.06,
+            "z": 0.58
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 5.202708333333335,
+            "y": 61.780833333333334,
+            "z": 65.872875
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "moves_freely_in_world": false
+        }
+      ],
+      "roll_spring_damper_couples": [],
+      "saturated_piecewise_linear_dampers": [],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [],
+      "tyre_road_contacts": [],
+      "vehicle_name": "SliderCrank",
+      "weld_joints": [
+        {
+          "name": "foundation",
+          "parent_frame_name": "world",
+          "child_frame_name": "bed"
+        }
+      ]
+    },
+    "visual_definition": {
+      "length_unit": "meter",
+      "parts": [
+        {
+          "body_name": "bed",
+          "name": "base_plate",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.69,
+            0.035,
+            0.725
+          ],
+          "size_meters": [
+            2.94,
+            0.84,
+            0.142
+          ],
+          "corner_radius_meters": 0.034
+        },
+        {
+          "body_name": "bed",
+          "name": "base_top",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.69,
+            0.035,
+            0.639
+          ],
+          "size_meters": [
+            2.86,
+            0.8,
+            0.03
+          ],
+          "corner_radius_meters": 0.008
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_0_0",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.58,
+            0.32,
+            0.63
+          ],
+          "end_in_body_frame_meters": [
+            -0.58,
+            0.32,
+            0.586
+          ],
+          "radius_meters": 0.045
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_head_0_0",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.58,
+            0.32,
+            0.61
+          ],
+          "end_in_body_frame_meters": [
+            -0.58,
+            0.32,
+            0.577
+          ],
+          "radius_meters": 0.022
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_0_1",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.58,
+            -0.25,
+            0.63
+          ],
+          "end_in_body_frame_meters": [
+            -0.58,
+            -0.25,
+            0.586
+          ],
+          "radius_meters": 0.045
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_head_0_1",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.58,
+            -0.25,
+            0.61
+          ],
+          "end_in_body_frame_meters": [
+            -0.58,
+            -0.25,
+            0.577
+          ],
+          "radius_meters": 0.022
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_1_0",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.96,
+            0.32,
+            0.63
+          ],
+          "end_in_body_frame_meters": [
+            1.96,
+            0.32,
+            0.586
+          ],
+          "radius_meters": 0.045
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_head_1_0",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.96,
+            0.32,
+            0.61
+          ],
+          "end_in_body_frame_meters": [
+            1.96,
+            0.32,
+            0.577
+          ],
+          "radius_meters": 0.022
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_1_1",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.96,
+            -0.25,
+            0.63
+          ],
+          "end_in_body_frame_meters": [
+            1.96,
+            -0.25,
+            0.586
+          ],
+          "radius_meters": 0.045
+        },
+        {
+          "body_name": "bed",
+          "name": "anchor_head_1_1",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.96,
+            -0.25,
+            0.61
+          ],
+          "end_in_body_frame_meters": [
+            1.96,
+            -0.25,
+            0.577
+          ],
+          "radius_meters": 0.022
+        },
+        {
+          "body_name": "bed",
+          "name": "bearing_pedestal",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0,
+            0.325,
+            0.27
+          ],
+          "size_meters": [
+            0.31,
+            0.15,
+            0.7
+          ],
+          "corner_radius_meters": 0.03
+        },
+        {
+          "body_name": "bed",
+          "name": "bearing_housing",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            0.414,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            0.224,
+            0
+          ],
+          "radius_meters": 0.197
+        },
+        {
+          "body_name": "bed",
+          "name": "main_axis",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            0.44,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.034,
+            0
+          ],
+          "radius_meters": 0.071
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_trestle_0",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.77,
+            0,
+            0.432
+          ],
+          "size_meters": [
+            0.162,
+            0.34,
+            0.39
+          ],
+          "corner_radius_meters": 0.025
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_mount_0",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.77,
+            0,
+            0.596
+          ],
+          "size_meters": [
+            0.29,
+            0.47,
+            0.055
+          ],
+          "corner_radius_meters": 0.012
+        },
+        {
+          "body_name": "bed",
+          "name": "back_stay_0",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.77,
+            0.226,
+            0
+          ],
+          "size_meters": [
+            0.106,
+            0.079,
+            0.45
+          ],
+          "corner_radius_meters": 0.016
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_trestle_1",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.88,
+            0,
+            0.432
+          ],
+          "size_meters": [
+            0.162,
+            0.34,
+            0.39
+          ],
+          "corner_radius_meters": 0.025
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_mount_1",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.88,
+            0,
+            0.596
+          ],
+          "size_meters": [
+            0.29,
+            0.47,
+            0.055
+          ],
+          "corner_radius_meters": 0.012
+        },
+        {
+          "body_name": "bed",
+          "name": "back_stay_1",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.88,
+            0.226,
+            0
+          ],
+          "size_meters": [
+            0.106,
+            0.079,
+            0.45
+          ],
+          "corner_radius_meters": 0.016
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_beam_0",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.32,
+            0,
+            0.209
+          ],
+          "size_meters": [
+            1.427,
+            0.402,
+            0.07
+          ],
+          "corner_radius_meters": 0.012
+        },
+        {
+          "body_name": "bed",
+          "name": "wear_strip_0",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.32,
+            0,
+            0.165
+          ],
+          "size_meters": [
+            1.405,
+            0.354,
+            0.024
+          ],
+          "corner_radius_meters": 0.005
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_bolt_0_0",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.692,
+            -0.193,
+            0.209
+          ],
+          "end_in_body_frame_meters": [
+            0.692,
+            -0.221,
+            0.209
+          ],
+          "radius_meters": 0.021
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_bolt_0_1",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.948,
+            -0.193,
+            0.209
+          ],
+          "end_in_body_frame_meters": [
+            1.948,
+            -0.221,
+            0.209
+          ],
+          "radius_meters": 0.021
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_beam_1",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.32,
+            0,
+            -0.209
+          ],
+          "size_meters": [
+            1.427,
+            0.402,
+            0.07
+          ],
+          "corner_radius_meters": 0.012
+        },
+        {
+          "body_name": "bed",
+          "name": "wear_strip_1",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            1.32,
+            0,
+            -0.165
+          ],
+          "size_meters": [
+            1.405,
+            0.354,
+            0.024
+          ],
+          "corner_radius_meters": 0.005
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_bolt_1_0",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.692,
+            -0.193,
+            -0.209
+          ],
+          "end_in_body_frame_meters": [
+            0.692,
+            -0.221,
+            -0.209
+          ],
+          "radius_meters": 0.021
+        },
+        {
+          "body_name": "bed",
+          "name": "guide_bolt_1_1",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.948,
+            -0.193,
+            -0.209
+          ],
+          "end_in_body_frame_meters": [
+            1.948,
+            -0.221,
+            -0.209
+          ],
+          "radius_meters": 0.021
+        },
+        {
+          "body_name": "flywheel",
+          "name": "wheel_rim",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            0.205,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            0.065,
+            0
+          ],
+          "radius_meters": 0.56
+        },
+        {
+          "body_name": "flywheel",
+          "name": "wheel_face",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            0.066,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            0.047,
+            0
+          ],
+          "radius_meters": 0.517
+        },
+        {
+          "body_name": "flywheel",
+          "name": "wheel_web",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            0.049,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            0.035,
+            0
+          ],
+          "radius_meters": 0.442
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_0",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.088,
+            0.029,
+            -0.0
+          ],
+          "end_in_body_frame_meters": [
+            0.459,
+            0.029,
+            -0.0
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_0",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.48,
+            0.056,
+            -0.0
+          ],
+          "end_in_body_frame_meters": [
+            0.48,
+            0.029,
+            -0.0
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_1",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.062225396744416184,
+            0.029,
+            -0.06222539674441617
+          ],
+          "end_in_body_frame_meters": [
+            0.32456201256462536,
+            0.029,
+            -0.3245620125646253
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_1",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.33941125496954283,
+            0.056,
+            -0.3394112549695428
+          ],
+          "end_in_body_frame_meters": [
+            0.33941125496954283,
+            0.029,
+            -0.3394112549695428
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_2",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            5.388445916248354e-18,
+            0.029,
+            -0.088
+          ],
+          "end_in_body_frame_meters": [
+            2.8105644040431756e-17,
+            0.029,
+            -0.459
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_2",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            2.9391523179536474e-17,
+            0.056,
+            -0.48
+          ],
+          "end_in_body_frame_meters": [
+            2.9391523179536474e-17,
+            0.029,
+            -0.48
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_3",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.06222539674441617,
+            0.029,
+            -0.062225396744416184
+          ],
+          "end_in_body_frame_meters": [
+            -0.3245620125646253,
+            0.029,
+            -0.32456201256462536
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_3",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.3394112549695428,
+            0.056,
+            -0.33941125496954283
+          ],
+          "end_in_body_frame_meters": [
+            -0.3394112549695428,
+            0.029,
+            -0.33941125496954283
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_4",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.088,
+            0.029,
+            -1.0776891832496707e-17
+          ],
+          "end_in_body_frame_meters": [
+            -0.459,
+            0.029,
+            -5.621128808086351e-17
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_4",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.48,
+            0.056,
+            -5.878304635907295e-17
+          ],
+          "end_in_body_frame_meters": [
+            -0.48,
+            0.029,
+            -5.878304635907295e-17
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_5",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.06222539674441619,
+            0.029,
+            0.06222539674441617
+          ],
+          "end_in_body_frame_meters": [
+            -0.3245620125646254,
+            0.029,
+            0.3245620125646253
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_5",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.3394112549695429,
+            0.056,
+            0.3394112549695428
+          ],
+          "end_in_body_frame_meters": [
+            -0.3394112549695429,
+            0.029,
+            0.3394112549695428
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_6",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -1.616533774874506e-17,
+            0.029,
+            0.088
+          ],
+          "end_in_body_frame_meters": [
+            -8.431693212129526e-17,
+            0.029,
+            0.459
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_6",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -8.817456953860942e-17,
+            0.056,
+            0.48
+          ],
+          "end_in_body_frame_meters": [
+            -8.817456953860942e-17,
+            0.029,
+            0.48
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "cast_rib_7",
+          "color": "#225840",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.06222539674441616,
+            0.029,
+            0.06222539674441619
+          ],
+          "end_in_body_frame_meters": [
+            0.32456201256462525,
+            0.029,
+            0.3245620125646254
+          ],
+          "radius_meters": 0.026
+        },
+        {
+          "body_name": "flywheel",
+          "name": "rim_rivet_7",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.3394112549695427,
+            0.056,
+            0.3394112549695429
+          ],
+          "end_in_body_frame_meters": [
+            0.3394112549695427,
+            0.029,
+            0.3394112549695429
+          ],
+          "radius_meters": 0.017
+        },
+        {
+          "body_name": "flywheel",
+          "name": "axle_boss",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            0.223,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.027,
+            0
+          ],
+          "radius_meters": 0.153
+        },
+        {
+          "body_name": "flywheel",
+          "name": "crank_arm",
+          "color": "#DE6A55",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.21,
+            -0.057,
+            0
+          ],
+          "size_meters": [
+            0.42,
+            0.081,
+            0.137
+          ],
+          "corner_radius_meters": 0.025
+        },
+        {
+          "body_name": "flywheel",
+          "name": "pivot_orange",
+          "color": "#B54133",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.005,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.11,
+            0
+          ],
+          "radius_meters": 0.115
+        },
+        {
+          "body_name": "flywheel",
+          "name": "main_cap",
+          "color": "#9EA19A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.1,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.13,
+            0
+          ],
+          "radius_meters": 0.073
+        },
+        {
+          "body_name": "flywheel",
+          "name": "center_bolt",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.125,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.141,
+            0
+          ],
+          "radius_meters": 0.037
+        },
+        {
+          "body_name": "flywheel",
+          "name": "crank_boss",
+          "color": "#B54133",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.42,
+            0.054,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0.42,
+            -0.127,
+            0
+          ],
+          "radius_meters": 0.102
+        },
+        {
+          "body_name": "flywheel",
+          "name": "crank_journal",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.42,
+            -0.12,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0.42,
+            -0.353,
+            0
+          ],
+          "radius_meters": 0.061
+        },
+        {
+          "body_name": "slider",
+          "name": "crosshead",
+          "color": "#3AA790",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0,
+            0,
+            0
+          ],
+          "size_meters": [
+            0.33,
+            0.315,
+            0.3
+          ],
+          "corner_radius_meters": 0.023
+        },
+        {
+          "body_name": "slider",
+          "name": "crosshead_face",
+          "color": "#178258",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0,
+            -0.158,
+            0
+          ],
+          "size_meters": [
+            0.278,
+            0.025,
+            0.25
+          ],
+          "corner_radius_meters": 0.011
+        },
+        {
+          "body_name": "slider",
+          "name": "pin_boss",
+          "color": "#3AA790",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.161,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.19,
+            0
+          ],
+          "radius_meters": 0.113
+        },
+        {
+          "body_name": "slider",
+          "name": "gudgeon_pin",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.156,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.355,
+            0
+          ],
+          "radius_meters": 0.051
+        },
+        {
+          "body_name": "rod",
+          "name": "conrod_web",
+          "color": "#E88A32",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.66,
+            -0.285,
+            0
+          ],
+          "size_meters": [
+            1.32,
+            0.088,
+            0.104
+          ],
+          "corner_radius_meters": 0.024
+        },
+        {
+          "body_name": "rod",
+          "name": "conrod_flute",
+          "color": "#D1AC24",
+          "appearance": "structure",
+          "shape": "box",
+          "center_in_body_frame_meters": [
+            0.66,
+            -0.33,
+            0
+          ],
+          "size_meters": [
+            1.02,
+            0.014,
+            0.038
+          ],
+          "corner_radius_meters": 0.006
+        },
+        {
+          "body_name": "rod",
+          "name": "rod_eye_0",
+          "color": "#E88A32",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.231,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.34,
+            0
+          ],
+          "radius_meters": 0.119
+        },
+        {
+          "body_name": "rod",
+          "name": "bush_0",
+          "color": "#D1AC24",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.337,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.36,
+            0
+          ],
+          "radius_meters": 0.09163
+        },
+        {
+          "body_name": "rod",
+          "name": "cap_0",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.359,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.372,
+            0
+          ],
+          "radius_meters": 0.06545000000000001
+        },
+        {
+          "body_name": "rod",
+          "name": "cap_center_0",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0,
+            -0.371,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            0,
+            -0.383,
+            0
+          ],
+          "radius_meters": 0.03689
+        },
+        {
+          "body_name": "rod",
+          "name": "rod_eye_1",
+          "color": "#E88A32",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.32,
+            -0.231,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            1.32,
+            -0.34,
+            0
+          ],
+          "radius_meters": 0.099
+        },
+        {
+          "body_name": "rod",
+          "name": "bush_1",
+          "color": "#D1AC24",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.32,
+            -0.337,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            1.32,
+            -0.36,
+            0
+          ],
+          "radius_meters": 0.07623
+        },
+        {
+          "body_name": "rod",
+          "name": "cap_1",
+          "color": "#756F68",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.32,
+            -0.359,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            1.32,
+            -0.372,
+            0
+          ],
+          "radius_meters": 0.054450000000000005
+        },
+        {
+          "body_name": "rod",
+          "name": "cap_center_1",
+          "color": "#42474A",
+          "appearance": "structure",
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            1.32,
+            -0.371,
+            0
+          ],
+          "end_in_body_frame_meters": [
+            1.32,
+            -0.383,
+            0
+          ],
+          "radius_meters": 0.030690000000000002
+        }
+      ]
+    },
+    "wheel_rail_contact_declaration": null
+  },
+  "run": {
+    "gravitational_acceleration_meters_per_second_squared": 9.81,
+    "load_condition_identifier": "",
+    "simulation": {
+      "duration_nanoseconds": 6000000000,
+      "frame_period_nanoseconds": 10000000,
+      "integration": {
+        "generalized_position_absolute_tolerance": 1e-11,
+        "generalized_velocity_absolute_tolerance": 1e-10,
+        "maximum_internal_steps_per_advance": 1000000,
+        "method": "cvode_bdf5",
+        "relative_tolerance": 1e-10
+      },
+      "sample_period_nanoseconds": 5000000
+    },
+    "track": null,
+    "wheel_rail_contact": null
+  }
+}
