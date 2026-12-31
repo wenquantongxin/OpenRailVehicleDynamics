@@ -1337,16 +1337,22 @@ target_include_directories(verify_irw_longitudinal_cruise_event_session
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(verify_irw_longitudinal_cruise_event_session
     PRIVATE orvd_configuration orvd_integrators OpenMP::OpenMP_CXX)
+set(irw_cruise_inputs
+    ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
+    ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
+    ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/controller_library/irw/irw_v60_common_wheel_speed_cruise_controller.json
+    ${CMAKE_SOURCE_DIR}/vehicle_library/irw/drive_torque_conditioners/irw_reference_wheel_drive_torque_conditioner.json)
 add_test(NAME verify_irw_longitudinal_cruise_event_session
-         COMMAND verify_irw_longitudinal_cruise_event_session
-             ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
-             ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
-             ${CMAKE_SOURCE_DIR}
-             ${CMAKE_SOURCE_DIR}/controller_library/irw/irw_v60_common_wheel_speed_cruise_controller.json
-             ${CMAKE_SOURCE_DIR}/vehicle_library/irw/drive_torque_conditioners/irw_reference_wheel_drive_torque_conditioner.json)
+         COMMAND verify_irw_longitudinal_cruise_event_session ${irw_cruise_inputs})
 set_tests_properties(verify_irw_longitudinal_cruise_event_session PROPERTIES
     PROCESSORS 32)
+add_test(NAME verify_irw_bdf2_restart
+         COMMAND verify_irw_longitudinal_cruise_event_session
+             ${irw_cruise_inputs} --check-bdf2-restart)
+set_tests_properties(verify_irw_bdf2_restart PROPERTIES
+    ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE;OMP_THREAD_LIMIT=1")
 
 add_executable(verify_vtt_straight_line_event_session
     configuration/load_vtt_straight_line_controller_header_self_containment.cc

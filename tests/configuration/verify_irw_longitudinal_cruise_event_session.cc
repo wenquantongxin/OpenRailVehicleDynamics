@@ -1,7 +1,9 @@
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -17,6 +19,7 @@
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/load_wheel_drive_torque_command_conditioner.h"
+#include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "standard_gauge_fixture.h"
 
@@ -88,12 +91,37 @@ void RequireCommonRequest(
     }
 }
 
+bool SameBits(const auto& a, const auto& b) {
+    return a.size() == b.size() &&
+           (a.size() == 0 || std::memcmp(a.data(), b.data(),
+                                         static_cast<std::size_t>(a.size()) * sizeof(double)) == 0);
+}
+
+auto Work(const orvd::integrators::ContinuousStateIntegrationStatistics& s) {
+    return std::array{
+        s.successful_internal_step_count, s.right_hand_side_evaluation_count,
+        s.linear_solver_right_hand_side_evaluation_count, s.error_test_failure_count,
+        s.nonlinear_solver_iteration_count, s.nonlinear_solver_convergence_failure_count,
+        s.linear_solver_setup_count, s.jacobian_evaluation_count};
+}
+
+auto SerialWork(const orvd::integrators::SystemContinuousStateAdvancer& advancer) {
+    const auto s = advancer.integration_statistics();
+    Require(s.successful_internal_step_count && s.right_hand_side_evaluation_count &&
+                s.jacobian_evaluation_count && s.linear_solver_right_hand_side_evaluation_count,
+            "the control interval did not exercise a finite-difference Jacobian");
+    Require(s.requested_dense_finite_difference_jacobian_worker_count == 1 &&
+                s.peak_jacobian_worker_count == 1 && s.peak_contact_worker_count == 1,
+            "the cruise restart check requires serial contact and Jacobian evaluation");
+    return Work(s);
+}
+
 void Run(const std::filesystem::path& vehicle_path,
          const std::filesystem::path& startup_path,
          const std::filesystem::path& line_path,
          const std::filesystem::path& data_root,
          const std::filesystem::path& controller_path,
-         const std::filesystem::path& conditioner_path) {
+         const std::filesystem::path& conditioner_path, bool check_restart) {
     const auto vehicle =
         orvd::configuration::LoadVehicleDefinitionFromJsonFile(vehicle_path);
     const auto startup =
@@ -223,8 +251,77 @@ void Run(const std::filesystem::path& vehicle_path,
     session.ConfirmBackendSynchronized();
     session.RequireReadyToAdvance();
 
+    const auto& system = assembled.system();
+    const auto state = [&](const auto& context) {
+        Eigen::VectorXd y(system.continuous_state_size());
+        system.CopyContinuousState(context, y);
+        return y;
+    };
+    std::unique_ptr<orvd::system_assembly::SystemRuntimeContext> reference;
+    const auto compare_contexts = [&] {
+        Require(!accepted.core_count() && !reference->core_count() &&
+                    !system.uses_distinct_finite_difference_method(),
+                "expected the ordinary BDF2 library path without a project");
+        Require(accepted.time_seconds() == reference->time_seconds() &&
+                    system.continuous_state_size() == 169 &&
+                    SameBits(state(accepted), state(*reference)),
+                "accepted time or continuous state differs from the reference");
+        Require(SameBits(accepted.wheel_rail_projection_station_hints_meters(),
+                         reference->wheel_rail_projection_station_hints_meters()),
+                "rail projection stations differ from the reference");
+        Require(SameBits(accepted.held_inputs().torques_newton_metres,
+                         reference->held_inputs().torques_newton_metres) &&
+                    SameBits(accepted.held_inputs().angles_radians,
+                             reference->held_inputs().angles_radians) &&
+                    SameBits(accepted.nominal_forces(), reference->nominal_forces()) &&
+                    SameBits(accepted.nominal_rail_offsets_meters(),
+                             reference->nominal_rail_offsets_meters()),
+                "held inputs or nominal loads and offsets differ from the reference");
+    };
+    const auto check_reset = [&] {
+        compare_contexts();
+        Require(Work(advancer.integration_statistics()) == Work({}),
+                "synchronization did not reset all eight BDF work counters");
+    };
+
+    bool changed = false;
     for (std::uint64_t ordinal = 1; ordinal <= 10; ++ordinal) {
-        advancer.AdvanceTo(session.next_periodic_event_time_seconds());
+        const double target = session.next_periodic_event_time_seconds();
+        advancer.AdvanceTo(target);
+        if (check_restart) {
+            Require(accepted.time_seconds() == target &&
+                        target == static_cast<double>(ordinal) * 0.01,
+                    "the accepted time does not match the next control event");
+            const auto work = SerialWork(advancer);
+            if (reference) {
+                const auto stations = reference->wheel_rail_projection_station_hints_meters();
+                const auto reached = accepted.wheel_rail_projection_station_hints_meters();
+                Require(!stations.empty() && !SameBits(stations, reached),
+                        "the accepted projection stations did not advance");
+                orvd::integrators::SystemContinuousStateAdvancer fresh(
+                    system, assembled.compiled_plan(), *reference,
+                    orvd::integrators::SystemIntegrationConfiguration{
+                        orvd::integrators::CvodeBdf2Configuration{
+                            MakeTolerances(assembled),
+                            orvd::integrators::BdfJacobianIncrementRule::kCvode}},
+                    orvd::integrators::NoCallTimeAppliedForces{});
+                fresh.AdvanceTo(target);
+                compare_contexts();
+                Require(work == SerialWork(fresh),
+                        "restarted and fresh BDF2 advances differ in work");
+                std::array<orvd::forces::WheelRailContactInterfaceObservation, 8> wheels{};
+                system.CalcWheelRailContactObservations(*reference, wheels);
+                for (const auto& wheel : wheels) {
+                    Require(wheel.normal_force_newtons > 0.0, "an IRW wheel is unloaded");
+                }
+            }
+            if (ordinal == 3) {
+                Require(changed, "neither periodic update changed the held torque");
+                advancer.SynchronizeAfterAcceptedContextChange();
+                check_reset();
+                return;
+            }
+        }
         const auto event = session.ApplyPeriodicUpdate(accepted);
         Require(event.kind == IrwLongitudinalCruiseEventKind::kPeriodic &&
                     event.periodic_event_ordinal == ordinal &&
@@ -232,8 +329,18 @@ void Run(const std::filesystem::path& vehicle_path,
                         static_cast<double>(ordinal) * 0.01,
                 "a periodic cruise event left the integer 100 Hz grid");
         RequireCommonRequest(event);
+        if (check_restart) {
+            // Snapshot the new command and accepted state before synchronization.
+            changed = changed || !Equal(held_u0, accepted.held_inputs().torques_newton_metres);
+            reference = system.CreateDefaultRuntimeContext(accepted.time_seconds());
+            assembled.compiled_plan().SetStateWithHistory(
+                *reference, accepted.time_seconds(), state(accepted), accepted);
+            system.CopyContextLocalData(accepted, *reference);
+            compare_contexts();
+        }
         if (ordinal < 10) {
             advancer.SynchronizeAfterAcceptedContextChange();
+            if (check_restart) check_reset();
             session.ConfirmBackendSynchronized();
             session.RequireReadyToAdvance();
         }
@@ -256,15 +363,16 @@ void Run(const std::filesystem::path& vehicle_path,
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    const bool check_restart = argc == 8 && std::string_view(argv[7]) == "--check-bdf2-restart";
+    if (argc != 7 && !check_restart) {
         std::fprintf(
             stderr,
             "usage: verify_irw_longitudinal_cruise_event_session VEHICLE "
-            "STARTUP LINE DATA_ROOT CONTROLLER CONDITIONER\n");
+            "STARTUP LINE DATA_ROOT CONTROLLER CONDITIONER [--check-bdf2-restart]\n");
         return 2;
     }
     try {
-        Run(argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]);
+        Run(argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], check_restart);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "IRW longitudinal cruise session threw: %s\n",
                      error.what());
