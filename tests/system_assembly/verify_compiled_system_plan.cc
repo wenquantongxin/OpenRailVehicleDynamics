@@ -315,8 +315,10 @@ void CheckJointReactionAtCurrentRevoluteSpringTorque() {
         model.Finalize();
 
         orvd::forces::VehicleForceElementCollection elements;
+        const orvd::forces::TimeCurve angle{orvd::forces::TimeInterpolation::kNaturalCubic,
+                                             {{-1, 0.2}, {1, 2.2}}};
         elements.revolute_spring_dampers = {
-            {"spring", {parent}, {child}, joint, axis, {2.0, 0.1, 1.2, 0.3}},
+            {"spring", {parent}, {child}, joint, axis, {2.0, 0.1, angle, 0.3}},
             {"bias", {parent}, {child}, joint, axis, {0.0, 0.0, 0.0, -0.4}}};
         const orvd::forces::VehicleForcePlan springs(model, std::move(elements));
         const SystemAssemblyDescription description(model, {.vehicle = &springs});
@@ -324,8 +326,9 @@ void CheckJointReactionAtCurrentRevoluteSpringTorque() {
         const CompiledSystemPlan plan(system);
         auto context = system.CreateDefaultRuntimeContext(0.0);
         for (double speed : {0.0, 2.0}) {
-            system.SetContinuousState(*context, Eigen::Vector2d(0.5, speed));
-            const double torque = 1.7 - 0.1 * speed - 0.4;
+            const double time = speed / 4;
+            system.SetTimeAndContinuousState(*context, time, Eigen::Vector2d(0.5, speed));
+            const double torque = 1.7 + 2 * time - 0.1 * (speed - 1) - 0.4;
             const double acceleration = (torque - damping * speed) / 0.38;
             Eigen::VectorXd derivatives(2);
             plan.CalcStateTimeDerivatives(*context, derivatives);

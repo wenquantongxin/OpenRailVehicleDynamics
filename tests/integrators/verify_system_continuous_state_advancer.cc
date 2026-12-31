@@ -525,6 +525,44 @@ void CheckCommitAndDampingSynchronization(
            "the other context retains its original damping parameter");
 }
 
+void CheckTwoCommandGrids(TestIntegrationMethod recipe) {
+    MultibodyModel model;
+    const auto body = model.AddRigidBody("rotor", MakeInertia(1.0, 1.0));
+    const auto parent = model.world_frame(), child = model.body_frame(body);
+    const Eigen::Vector3d axis = Eigen::Vector3d::UnitZ();
+    const auto hinge = model.AddRevoluteJoint("hinge", parent, child, axis, 0.0);
+    model.Finalize();
+    // The two tables give angle t and torque 4t, so q'' = 4t + 2(1 - q') and q = t^2.
+    using orvd::forces::TimeCurve;
+    using orvd::forces::TimeInterpolation;
+    const TimeCurve angle{TimeInterpolation::kNaturalCubic, {{-.25, -.25}, {.5, .5}, {1.25, 1.25}}};
+    const TimeCurve torque{TimeInterpolation::kNaturalCubic,
+                           {{-.125, -.5}, {.375, 1.5}, {.875, 3.5}, {1.375, 5.5}}};
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.revolute_spring_dampers.push_back(
+        {"drive", {parent}, {child}, hinge, axis, {0.0, 2.0, angle, torque}});
+    const orvd::forces::VehicleForcePlan forces(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &forces});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto state = system.CreateDefaultRuntimeContext(0);
+    auto advance = MakeSystemAdvancer(recipe, system, plan, *state, MakeTolerances(2));
+    std::vector<double> ends;
+    for (int start : {0, 400, 800}) {
+        std::vector<double> times;
+        for (int ms = start; ms <= std::min(start + 400, 1000); ++ms)
+            times.push_back(ms / 1000.0);
+        const auto y = advance->AdvanceToWithDenseStateSamples(
+            times.back(), times, [&](double t) { ends.push_back(t); });
+        for (std::size_t i = 0; i < times.size(); ++i)
+            Expect(Near(y(0, i), times[i] * times[i]) && Near(y(1, i), 2 * times[i]),
+                   "both commands contribute to the dense state across continuation boundaries");
+    }
+    for (int ms : {125, 375, 500, 625, 875})
+        Expect(std::ranges::count(ends, ms * 1000000 * 1e-9) == 1,
+               "the two time grids share some stops and retain the others");
+}
+
 void CheckUnchangedPublicTarget(TestIntegrationMethod recipe) {
     DampedRotorFixture fixture;
     const SystemAssemblyDescription description(fixture.model);
@@ -830,8 +868,10 @@ int main() {
     CheckAtomicAcceptedTimeAndState();
     CheckSystemIntegrationRecipeIdentity();
     for (auto method : {TestIntegrationMethod::kCvodeBdf2, TestIntegrationMethod::kCvodeBdf5,
-                        TestIntegrationMethod::kRadau5})
+                        TestIntegrationMethod::kRadau5}) {
         CheckUnchangedPublicTarget(method);
+        CheckTwoCommandGrids(method);
+    }
     CheckHeldAngleInGravityTorque();
     for (const auto recipe :
          {TestIntegrationMethod::kCvodeBdf2,

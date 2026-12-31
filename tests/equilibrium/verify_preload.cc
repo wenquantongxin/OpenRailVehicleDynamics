@@ -188,14 +188,25 @@ void CheckRevoluteSpringDamper() {
     block.mechanics.force_elements.revolute_spring_dampers.push_back(
         {"return", "hinge", {4.0, 0.1, 0.25, 1.0}});
 
-    const auto solution = SolvePreload(input);
-    ExpectNear(Lift(solution, "spring0"), (2.0 * kGravity * 0.3 - 1.0 - 4.0 * 0.25) / 0.5, 1e-9,
-               "the vertical spring balances the moment left by the given hinge torque");
-    const auto& elements = solution.input.blocks.front().mechanics.force_elements;
-    const auto& [stiffness, damping, angle, torque] =
-        elements.revolute_spring_dampers.at(0).parameters;
-    Expect(stiffness == 4.0 && damping == 0.1 && angle == 0.25 && torque == 1.0,
-           "preload leaves the revolute spring-damper parameters unchanged");
+    auto& p = block.mechanics.force_elements.revolute_spring_dampers.front().parameters;
+    for (double rate : {0.0, 1.0}) {
+        if (rate != 0) {
+            p.nominal_angle_radians = orvd::forces::TimeCurve{
+                orvd::forces::TimeInterpolation::kNaturalCubic, {{-1, -0.75}, {1, 1.25}}};
+            p.additional_torque_newton_meters = orvd::forces::TimeCurve{
+                orvd::forces::TimeInterpolation::kSmoothStep5, {{-2, 0}, {2, 2}}};
+        }
+        const auto solution = SolvePreload(input);
+        const double moment = 1.0 + 4.0 * 0.25 + 0.1 * rate;
+        ExpectNear(Lift(solution, "spring0"), (2.0 * kGravity * 0.3 - moment) / 0.5, 1e-9,
+                   "the initial torque includes the prescribed rate even with the arm at rest");
+        const auto& elements = solution.input.blocks.front().mechanics.force_elements;
+        const auto& [stiffness, damping, angle, torque] =
+            elements.revolute_spring_dampers.at(0).parameters;
+        Expect(stiffness == 4.0 && damping == 0.1 && angle == p.nominal_angle_radians &&
+                   torque == p.additional_torque_newton_meters,
+               "preload leaves the revolute spring-damper parameters unchanged");
+    }
 }
 
 // A block hangs on two point-to-point springs, each 0.5 m longer than its nominal length.

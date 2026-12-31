@@ -193,19 +193,19 @@ struct PointPlaneContactParameters {
     double friction_transition_speed_meters_per_second{0.0};
 };
 
-// T = T0 + k * (nominal_angle - angle) - c * angular_rate.
-// The joint angle counts full turns by the right-hand rule about the joint axis.
+// T = T0(t) + k * (nominal_angle(t) - angle) - c * (angular_rate - nominal_rate(t)).
+// The nominal rate is the derivative of the nominal angle. The joint angle counts
+// full turns by the right-hand rule about the joint axis.
 // The child receives +T about that axis and the parent receives -T.
-// For k > 0, adding T0 is equivalent to increasing the nominal angle by T0/k.
-// For k = 0, T0 supplies a constant torque independently of the angle.
+// For k > 0, a constant T0 is equivalent to increasing the nominal angle by T0/k.
 struct RevoluteSpringDamperParameters {
     static constexpr ForceFamily kFamily{
         "revolute_spring_damper", "revolute spring-damper", 0, 0};
 
     double stiffness_newton_meters_per_radian{0.0};
     double damping_newton_meter_seconds_per_radian{0.0};
-    double nominal_angle_radians{0.0};
-    double additional_torque_newton_meters{0.0};
+    TimeValue nominal_angle_radians{};
+    TimeValue additional_torque_newton_meters{};
 };
 
 // The opposite end receives the signed force at its origin, along a direction

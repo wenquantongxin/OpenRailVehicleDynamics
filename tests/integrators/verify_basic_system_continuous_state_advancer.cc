@@ -402,6 +402,101 @@ struct DrivenMass : SystemFixture {
     }
 };
 
+// Unit inertia, damping 2. For a linear ramp use the exact solution. With three
+// knots only the middle curvature is nonzero. Integrate the resulting quadratic
+// angular rate on each segment separately, without sampling the force plan.
+std::vector<Eigen::Vector2d> RotorResponse(const std::vector<orvd::forces::TimePoint>& points) {
+    const auto width = [&](int i) { return points[i + 1].time_seconds - points[i].time_seconds; };
+    const auto slope = [&](int i) { return (points[i + 1].value - points[i].value) / width(i); };
+    if (points.size() == 2) {
+        const auto exact = [&](double t) {
+            const double speed = -slope(0) * std::expm1(-2 * t);
+            return Eigen::Vector2d(slope(0) * t - speed / 2, speed);
+        };
+        return {exact(width(0) / 2), exact(width(0))};
+    }
+
+    const double curvature = 3 * (slope(1) - slope(0)) / (width(0) + width(1));
+    Eigen::Vector2d state = Eigen::Vector2d::Zero();
+    std::vector<Eigen::Vector2d> result;
+    for (int i : {0, 1}) {
+        const auto rhs = [&](double u, const Eigen::Vector2d& y) {
+            const double x = i == 0 ? u : 1 - u;
+            const double change = width(i) * curvature * (3 * x * x - 1) / 6;
+            const double rate = slope(i) + (i == 0 ? change : -change);
+            return Eigen::Vector2d(y[1], 2 * (rate - y[1]));
+        };
+        constexpr int steps = 200;
+        const double dt = width(i) / steps;
+        for (int j = 0; j < steps; ++j) {
+            const double mid = (j + .5) / steps;
+            const auto a = rhs(double(j) / steps, state);
+            const auto b = rhs(mid, state + dt / 2 * a);
+            const auto c = rhs(mid, state + dt / 2 * b);
+            const auto d = rhs(double(j + 1) / steps, state + dt * c);
+            state += dt / 6 * (a + 2 * b + 2 * c + d);
+            if (j + 1 == steps / 2 || j + 1 == steps) result.push_back(state);
+        }
+    }
+    return result;
+}
+
+void CheckDrivenRotor(std::vector<orvd::forces::TimePoint> points, bool split_at_start = false) {
+    SystemFixture f;
+    const auto rotor = f.model.AddRigidBody("rotor", Inertia(1, Eigen::Vector3d::Ones()));
+    const auto parent = f.model.world_frame(), child = f.model.body_frame(rotor);
+    const Eigen::Vector3d axis = Eigen::Vector3d::UnitZ();
+    const auto joint = f.model.AddRevoluteJoint("hinge", parent, child, axis, 0.0);
+    orvd::forces::VehicleForceElementCollection elements;
+    const TimeCurve angle{TimeInterpolation::kNaturalCubic, points};
+    elements.revolute_spring_dampers.push_back(
+        {"damper", {parent}, {child}, joint, axis, {0.0, 2.0, angle, 0.0}});
+    f.Finish(std::move(elements));
+
+    const auto reference = RotorResponse(points);
+    const double duration = points.back().time_seconds - points.front().time_seconds;
+    std::vector<double> times;
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        const double end = points[i].time_seconds;
+        times.push_back(std::round((points[i - 1].time_seconds + end) * 5e8) * 1e-9);
+        times.push_back(std::round(end * 1e9) * 1e-9);
+    }
+    for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5,
+                        Recipe::kNewmark, Recipe::kZhai}) {
+        const bool fixed = method == Recipe::kNewmark || method == Recipe::kZhai;
+        for (bool fine : {false, true}) {
+            const double r = fine ? 1e-8 : 1e-6;
+            const double h = (times[1] - times[0]) / (fine ? 400 : 200);
+            const double start = fixed ? times[1] - 3 * (times[1] - times[0]) : 0.0;
+            auto accepted = f.system->CreateDefaultRuntimeContext(start);
+            auto settings = fixed ? Settings(method, f, h)
+                                  : Configuration{orvd::integrators::test::OdeMethod(
+                                        method, ContinuousStateErrorTolerances(
+                                            r, Eigen::VectorXd::Constant(2, r / 100)))};
+            auto advance = Make(f, *accepted, std::move(settings));
+            std::vector<double> endpoints;
+            // A rounded stop can precede the initial rate jump by a fraction of
+            // a nanosecond. Exercise continuation at the exact knot in that case.
+            if (split_at_start) advance->AdvanceTo(points.front().time_seconds);
+            std::vector<double> samples{accepted->time_seconds()};
+            samples.insert(samples.end(), times.begin(), times.end());
+            const auto y = advance->AdvanceToWithDenseStateSamples(
+                times.back(), samples, [&](double t) { endpoints.push_back(t); });
+            // The prescribed rate jumps at the first and last knots. A fixed
+            // step can include an extra fraction of a step of that rate.
+            const double error = fixed ? 8 * h / duration : (fine ? 1e-5 : 1e-4);
+            for (std::size_t i = 0; i < times.size(); ++i) {
+                Expect(std::ranges::count(endpoints, times[i]) == 1,
+                       "reach every commanded midpoint and segment end once");
+                Near(y(0, i + 1), reference[i][0], error * duration, "driven rotor angle");
+                Near(y(1, i + 1), reference[i][1], error, "driven rotor speed");
+            }
+            if (points.back().value == 0)
+                Expect(y(1, 1) > 0 && y(1, 4) < 0, "the rotor reverses on the return ramp");
+        }
+    }
+}
+
 void CheckPulse(Recipe recipe, double h) {
     DrivenMass f({TimeCurve{TimeInterpolation::kSmoothStep5,
                             {{3, 0}, {3.1, 30}, {3.3, 30}, {3.4, 0}}}});
@@ -955,6 +1050,10 @@ int main() {
             CheckReplacedQuaternionReference(recipe);
         }
         CheckNewmarkRealRecovery();
+        CheckDrivenRotor({{.2, 0}, {.21, 1}});
+        CheckDrivenRotor({{.2, 0}, {.25, 1}, {.3, 0}});
+        CheckDrivenRotor({{.2, 0}, {.225, .5}, {.3, 1}});
+        CheckDrivenRotor({{.10000000025, 0}, {.10099999975, 1}}, true);
         for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5})
             CheckPulse(method, 0);
         CheckNewmarkFailureClassification();

@@ -29,7 +29,7 @@ class SpringObservationSamples {
     std::vector<forces::PointToPointLinearSpringDamperObservation> linear_;
     std::vector<forces::PointToPointHystereticSpringObservation> hysteretic_;
     std::vector<forces::PointPlaneContactObservation> contacts_;
-    std::vector<double> revolute_torques_;
+    std::vector<forces::RevoluteSpringDamperObservation> revolute_;
     std::vector<forces::PrescribedForceObservation> prescribed_;
 };
 

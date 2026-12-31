@@ -1224,6 +1224,7 @@ void CheckPointPlaneContact() {
 }
 
 void CheckRevoluteSpringDamper() {
+    using namespace orvd::forces;
     MultibodyModel model;
     orvd::multibody_runtime::RigidBodyInertiaParameters inertia;
     inertia.mass_kilograms = 1.0;
@@ -1254,7 +1255,9 @@ void CheckRevoluteSpringDamper() {
     elements.revolute_spring_dampers = {
         {"spring", a, b, joint, axis, {2.0, 0.1, 1.2, 0.3}},
         {"bias", a, b, joint, axis, {0.0, 0.0, 0.0, -0.4}}};
-    const VehicleForcePlan plan(model, std::move(elements));
+    const VehicleForcePlan plan(model, elements);
+    Expect(plan.required_step_times_seconds().empty() && !plan.has_revolute_spring_damper_curves(),
+           "constant hinge inputs request neither step times nor a command table");
     const auto angular_velocity = [&](ForceElementEnd end) {
         return model.CalcFrameSpatialVelocityRelativeToWorldExpressedInWorld(*context, end.frame)
             .angular_velocity_radians_per_second();
@@ -1262,8 +1265,9 @@ void CheckRevoluteSpringDamper() {
     const auto evaluate = [&](double angle) {
         positions[q] = angle;
         model.SetGeneralizedState(context.get(), positions, velocities);
-        std::array<double, 2> torques;
-        plan.CalcRevoluteSpringDamperTorques(*context, torques);
+        std::array<RevoluteSpringDamperObservation, 2> values;
+        plan.CalcRevoluteSpringDamperObservations(0.0, *context, values);
+        const std::array torques{values[0].torque_newton_metres, values[1].torque_newton_metres};
         std::array<AppliedBodyWrench, 4> loads;
         Eigen::VectorXd empty;
         plan.CalcAppliedForces(0.0, *context, empty, empty, loads, empty);
@@ -1293,6 +1297,37 @@ void CheckRevoluteSpringDamper() {
     const auto rates = plan.CalcElasticDeformationJacobian(*context);
     Expect(rates.rows() == 1 && rates.row(0) == Eigen::RowVectorXd::Unit(velocities.size(), v),
            "only the spring contributes a row selecting the hinge speed");
+
+    const TimeCurve ramp{TimeInterpolation::kSmoothStep5, {{0, 0}, {2, 2}}};
+    const TimeCurve bias{TimeInterpolation::kNaturalCubic, {{-1, 2}, {3.0000000002, 6}}};
+    auto& p = elements.revolute_spring_dampers.front().parameters;
+    for (const auto& [angle, torque] :
+         {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}}) {
+        p.nominal_angle_radians = angle ? TimeValue{ramp} : TimeValue{1.2};
+        p.additional_torque_newton_meters = torque ? TimeValue{bias} : TimeValue{0.3};
+        const VehicleForcePlan driven(model, elements);
+        const auto times = driven.required_step_times_seconds();
+        Expect(driven.has_revolute_spring_damper_curves() &&
+                   times.size() == (angle && torque ? 5 : 3) && std::ranges::count(times, 1.0) == 1,
+               "both inputs contribute their own stops and share the rounded midpoint");
+        std::array<RevoluteSpringDamperObservation, 2> values;
+        driven.CalcRevoluteSpringDamperObservations(1.0, *context, values);
+        const auto& load = values[0];
+        const double target = angle ? 1.0 : 1.2;
+        const double rate = angle ? 1.875 : 0.0;
+        const double extra = torque ? 2.0 + 8.0 / 4.0000000002 : 0.3;
+        const double expected = extra + 2 * (target - positions[q]) - 0.1 * (0.7 - rate);
+        Expect(load.nominal_angle_radians == target &&
+                   load.nominal_angular_velocity_radians_per_second == rate &&
+                   std::abs(load.additional_torque_newton_metres - extra) < 1e-12 &&
+                   std::abs(load.torque_newton_metres - expected) < 1e-12,
+               "the torque uses the instantaneous angle, its analytical derivative and the bias");
+        std::array<AppliedBodyWrench, 4> loads;
+        Eigen::VectorXd empty;
+        driven.CalcAppliedForces(1.0, *context, empty, empty, loads, empty);
+        Expect(std::abs(loads[1].torque_about_point_newton_metres.y() - expected) < 1e-12,
+               "the applied torque follows the same command at a multi-turn position");
+    }
 }
 
 void CheckPointToPointLinearRefusals() {

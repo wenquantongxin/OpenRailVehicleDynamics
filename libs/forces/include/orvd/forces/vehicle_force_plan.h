@@ -68,6 +68,13 @@ struct PointPlaneContactObservation {
     Eigen::Vector3d force_on_point_in_world_newtons{Eigen::Vector3d::Zero()};
 };
 
+struct RevoluteSpringDamperObservation {
+    double nominal_angle_radians;
+    double nominal_angular_velocity_radians_per_second;
+    double additional_torque_newton_metres;
+    double torque_newton_metres;
+};
+
 struct PrescribedForceObservation {
     double applied_force_newtons;
     Eigen::Vector3d force_on_opposite_in_world_newtons;
@@ -99,9 +106,10 @@ class VehicleForcePlan {
      // Point-plane contact requires positive normal stiffness, damping transition
      // depth and friction transition speed, and non-negative normal damping and
      // friction coefficient. All five parameters must be finite.
-     // A revolute spring-damper also requires a finite nominal angle and additional torque.
-     // A prescribed force requires a finite nonzero direction and a finite
-     // amplitude or a table with at least two points in increasing time order.
+     // A prescribed force requires a finite nonzero direction. Its magnitude,
+     // the nominal angle of a revolute spring-damper and its additional torque
+     // each take a finite constant or a table of at least two finite samples
+     // in strictly increasing time order.
      // The required times within each table must remain distinct on the step clock.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
@@ -246,10 +254,11 @@ class VehicleForcePlan {
         std::span<PointPlaneContactObservation> observations) const;
 
     [[nodiscard]] std::string_view revolute_spring_damper_name(int ordinal) const;
-    /// Gives the signed torque each element applies to the child about the joint axis.
-    void CalcRevoluteSpringDamperTorques(
-        const multibody_model::MultibodyEvaluationContext& context,
-        std::span<double> torques_newton_metres) const;
+    [[nodiscard]] bool has_revolute_spring_damper_curves() const;
+    /// Gives the commands and the signed torque on the child about the joint axis.
+    void CalcRevoluteSpringDamperObservations(
+        double time_seconds, const multibody_model::MultibodyEvaluationContext& context,
+        std::span<RevoluteSpringDamperObservation> observations) const;
 
     [[nodiscard]] std::string_view prescribed_force_name(int ordinal) const;
     void CalcPrescribedForceObservations(
@@ -280,8 +289,17 @@ class VehicleForcePlan {
     [[nodiscard]] int FindPointToPointHystereticSpringOrdinal(
         std::string_view name) const;
 
+    struct RevoluteSpringDamperInputs {
+        CompiledTimeFunction nominal_angle;
+        CompiledTimeFunction additional_torque;
+    };
+    [[nodiscard]] RevoluteSpringDamperObservation EvaluateRevoluteSpringDamper(
+        double time_seconds, const multibody_model::MultibodyEvaluationContext& context,
+        std::size_t index) const;
+
     const multibody_model::MultibodyModel* model_;
     VehicleForceElementCollection elements_;
+    std::vector<RevoluteSpringDamperInputs> revolute_spring_damper_inputs_;
     std::vector<CompiledTimeFunction> prescribed_force_amplitudes_;
     std::vector<double> required_step_times_seconds_;
     int body_wrench_count_{0};

@@ -351,13 +351,15 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
          .opposite_frame_name = "body_of_zero_mass",
          .parameters = {1e5, 5000, 0.0001, 1, 0.004},
          .force_element_order = NextForceElementOrder(vehicle)});
+    const orvd::forces::TimeCurve input{orvd::forces::TimeInterpolation::kNaturalCubic,
+                                         {{-1, 2}, {.1000000003, 3}}};
+    const orvd::forces::TimeCurve torque{orvd::forces::TimeInterpolation::kSmoothStep5,
+                                          {{0, -0.3}, {1, 0.5}}};
     vehicle.force_elements.revolute_spring_dampers.push_back(
         {.name = "return_spring",
          .joint_name = "hinge",
-         .parameters = {2.0, 0.1, 1.2, -0.3},
+         .parameters = {2.0, 0.1, input, torque},
          .force_element_order = NextForceElementOrder(vehicle)});
-    const orvd::forces::TimeCurve input{orvd::forces::TimeInterpolation::kNaturalCubic,
-                                         {{-1, 2}, {.1000000003, 3}}};
     vehicle.force_elements.prescribed_forces.push_back(
         {.name = "drive",
          .reference_frame_name = "world",

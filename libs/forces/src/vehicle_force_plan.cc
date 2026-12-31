@@ -285,14 +285,6 @@ std::pair<double, double> RevoluteAngleAndSpeed(const MultibodyModel& model,
             context.generalized_velocities()[model.GetJointVelocityRange(joint).start()]};
 }
 
-double CalcRevoluteSpringDamperTorque(const RevoluteSpringDamperParameters& parameters,
-                                      double angle, double speed) {
-    return parameters.additional_torque_newton_meters +
-           parameters.stiffness_newton_meters_per_radian *
-               (parameters.nominal_angle_radians - angle) -
-           parameters.damping_newton_meter_seconds_per_radian * speed;
-}
-
 void RequireValidParameters(const TranslationalSpringDamper& element, const std::string& what) {
     const auto& parameters = element.parameters;
     RequirePassive(parameters.stiffness_newtons_per_meter, what + " stiffness");
@@ -426,12 +418,7 @@ void RequireValidParameters(const PointPlaneContact& element, const std::string&
 }
 
 void RequireValidParameters(const RevoluteSpringDamper& element, const std::string& what) {
-    const auto& parameters = element.parameters;
-    RequireRotationalStiffnessAndDamping(parameters, what);
-    if (!std::isfinite(parameters.nominal_angle_radians) ||
-        !std::isfinite(parameters.additional_torque_newton_meters)) {
-        Reject(what + " needs a finite nominal angle and additional torque");
-    }
+    RequireRotationalStiffnessAndDamping(element.parameters, what);
 }
 
 void RequireValidParameters(const PrescribedForce& element, const std::string& what) {
@@ -560,8 +547,7 @@ ReferenceForce CalcForce(const PointPlaneContact& element, const RelativeMotion&
 }
 
 PureCouple CalcForce(const RevoluteSpringDamper& element, const RelativeMotion& motion,
-                     double angle, double speed) {
-    const double torque = CalcRevoluteSpringDamperTorque(element.parameters, angle, speed);
+                     double torque) {
     return {-torque * (motion.rotation_of_reference_in_world * element.unit_axis_in_parent_frame)};
 }
 
@@ -618,7 +604,14 @@ VehicleForcePlan::VehicleForcePlan(
                     Reject(what + " names one frame as both of its ends");
                 }
                 RequireValidParameters(element, what);
-                if constexpr (std::same_as<Element, PrescribedForce>) {
+                if constexpr (std::same_as<Element, RevoluteSpringDamper>) {
+                    const auto& p = element.parameters;
+                    revolute_spring_damper_inputs_.push_back({
+                        {p.nominal_angle_radians, what + ".nominal_angle_radians",
+                         required_step_times_seconds_},
+                        {p.additional_torque_newton_meters,
+                         what + ".additional_torque_newton_meters", required_step_times_seconds_}});
+                } else if constexpr (std::same_as<Element, PrescribedForce>) {
                     auto& direction = element.parameters.direction_in_reference_frame;
                     direction = direction.stableNormalized();
                     prescribed_force_amplitudes_.emplace_back(
@@ -748,17 +741,35 @@ std::string_view VehicleForcePlan::revolute_spring_damper_name(int ordinal) cons
     return elements_.revolute_spring_dampers[static_cast<std::size_t>(ordinal)].name;
 }
 
-void VehicleForcePlan::CalcRevoluteSpringDamperTorques(
-    const MultibodyEvaluationContext& context, std::span<double> torques_newton_metres) const {
-    if (torques_newton_metres.size() != elements_.revolute_spring_dampers.size()) {
-        Reject("the revolute spring-damper torque output has the wrong length");
-    }
-    for (std::size_t index = 0; index < torques_newton_metres.size(); ++index) {
-        const auto& element = elements_.revolute_spring_dampers[index];
-        const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
-        torques_newton_metres[index] =
-            CalcRevoluteSpringDamperTorque(element.parameters, angle, speed);
-    }
+bool VehicleForcePlan::has_revolute_spring_damper_curves() const {
+    return std::ranges::any_of(elements_.revolute_spring_dampers, [](const auto& element) {
+        const auto& p = element.parameters;
+        return std::holds_alternative<TimeCurve>(p.nominal_angle_radians) ||
+               std::holds_alternative<TimeCurve>(p.additional_torque_newton_meters);
+    });
+}
+
+RevoluteSpringDamperObservation VehicleForcePlan::EvaluateRevoluteSpringDamper(
+    double time_seconds, const MultibodyEvaluationContext& context, std::size_t index) const {
+    const auto& element = elements_.revolute_spring_dampers[index];
+    const auto& inputs = revolute_spring_damper_inputs_[index];
+    const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
+    const auto nominal = inputs.nominal_angle.Evaluate(time_seconds);
+    const double additional = inputs.additional_torque.Evaluate(time_seconds).value;
+    const auto& p = element.parameters;
+    const double torque =
+        additional + p.stiffness_newton_meters_per_radian * (nominal.value - angle) -
+        p.damping_newton_meter_seconds_per_radian * (speed - nominal.derivative_per_second);
+    return {nominal.value, nominal.derivative_per_second, additional, torque};
+}
+
+void VehicleForcePlan::CalcRevoluteSpringDamperObservations(
+    double time_seconds, const MultibodyEvaluationContext& context,
+    std::span<RevoluteSpringDamperObservation> observations) const {
+    if (observations.size() != revolute_spring_damper_inputs_.size())
+        Reject("the revolute spring-damper observation output has the wrong length");
+    for (std::size_t index = 0; index < observations.size(); ++index)
+        observations[index] = EvaluateRevoluteSpringDamper(time_seconds, context, index);
 }
 
 std::string_view VehicleForcePlan::prescribed_force_name(int ordinal) const {
@@ -953,8 +964,8 @@ void VehicleForcePlan::CalcAppliedForces(
             } else if constexpr (nominal_components == 1) {
                 apply(element, motion, CalcForce(element, motion, nominal_forces[nominal_index]));
             } else if constexpr (std::same_as<Element, RevoluteSpringDamper>) {
-                const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
-                apply(element, motion, CalcForce(element, motion, angle, speed));
+                const auto load = EvaluateRevoluteSpringDamper(time_seconds, context, index);
+                apply(element, motion, CalcForce(element, motion, load.torque_newton_metres));
             } else if constexpr (std::same_as<Element, PrescribedForce>) {
                 const double amplitude =
                     prescribed_force_amplitudes_[index].Evaluate(time_seconds).value;

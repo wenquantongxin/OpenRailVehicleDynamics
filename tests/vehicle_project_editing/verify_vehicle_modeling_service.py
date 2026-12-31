@@ -1476,6 +1476,35 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
         write_bad(address)
         error = service.refused("open_vehicle_project", **bad)
         assert address in error["message"] and "return" in error["message_zh"], error
+    commands = {"nominal_angle_radians": ("名义角度", "natural_cubic", -.1),
+                "additional_torque_newton_meters": ("附加力矩", "smooth_step5", -.2)}
+    for key, (_, interpolation, start) in commands.items():
+        record[key] = dict(interpolation=interpolation, points=[
+            dict(time_seconds=start, value=1), dict(time_seconds=.1000000003, value=3)])
+    write_bad("copy/axle")
+    service.accepted("open_vehicle_project", **bad)
+    fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
+    for key, (name, interpolation, _) in commands.items():
+        field = next(p for p in fields if p["name"] == key)
+        assert not field["editable"] and field["value"] == interpolation + " (2)", field
+        error = service.refused("set_property", subject=subject, property=key, value=0)
+        assert f"{name}（{key}）" in error["message_zh"], error
+    service.accepted("set_property", subject=subject,
+                     property="stiffness_newton_meters_per_radian", value=4)
+    service.accepted("save_vehicle_project")
+    record["stiffness_newton_meters_per_radian"] = 4
+    assert json.loads((directory / "bad_joint.vehicle_project.json").read_text()) == project
+    service.accepted("open_vehicle_project", **bad)
+    assert service.accepted("check")["result"]["passed"]
+    for key, (name, _, _) in commands.items():
+        record[key]["points"].reverse()
+        write_bad("copy/axle")
+        service.accepted("open_vehicle_project", **bad)
+        reason, = service.accepted("check")["result"]["refusals"]
+        assert all(word in reason["message_zh"] for word in
+                   ("转动铰弹簧阻尼“return”", f"{name}（{key}）", "第 2 行")), reason
+        record[key] = parameters[key]
+
     record["constant_torque_newton_meters"] = record.pop("additional_torque_newton_meters")
     write_bad("axle")
     error = service.refused("open_vehicle_project", **bad)

@@ -255,8 +255,6 @@ constexpr Sentence kSentences[] = {
     {"vehicle force plan: <> '{}' <> has a negative component", "{0}“{1}”的{2}有负的分量。"},
     {"vehicle force plan: <> '{}' needs finite non-negative stiffness and damping",
      "{0}“{1}”的扭转刚度和扭转阻尼必须是有限的非负数。"},
-    {"vehicle force plan: <> '{}' needs a finite nominal angle and additional torque",
-     "{0}“{1}”的名义角度和附加力矩都必须是有限值。"},
     {"{} '{}' refers to '{}', which is not a revolute joint",
      "力元“{1}”引用的“{2}”不是转动铰。请填写本层的转动铰名，"
      "或用“实例名/铰名”指定下级实例中的转动铰。"},
@@ -578,6 +576,8 @@ constexpr Sentence kPhrases[] = {
     {"body '{}' along {}", "刚体“{0}”沿世界坐标系 {1} 轴的分量"},
     {"the turning of body '{}'", "刚体“{0}”的转动"},
 
+    {"nominal_angle_radians", "名义角度（nominal_angle_radians）"},
+    {"additional_torque_newton_meters", "附加力矩（additional_torque_newton_meters）"},
     {"force_newtons", "力（force_newtons）"},
     {"stiffness", "刚度"},
     {"damping", "阻尼"},

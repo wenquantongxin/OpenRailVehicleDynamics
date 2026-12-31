@@ -255,6 +255,7 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
     # I q'' + c q' + k(q - 1.35) = 0, released from rest.
     decay = .1 / (2 * .38)
     frequency = math.sqrt(2 / .38 - decay**2)
+    commands = "revolute_spring_damper_commands.tsv"
     table = "revolute_spring_dampers.tsv"
     for turns in (0, 1):
         angle = .5 + turns * math.tau
@@ -274,6 +275,7 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
         simulate(command, source, root, output)
         with (output / table).open() as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
+        assert not (output / commands).exists()
         assert len(rows) == 21 and list(rows[0]) == [
             "sample_index", "time_nanoseconds", "time_seconds",
             "element_name", "torque_newton_metres"]
@@ -300,6 +302,41 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
                 contacts = list(csv.DictReader(stream, delimiter="\t"))
             assert [c["time_nanoseconds"] for c in contacts] == [
                 r["time_nanoseconds"] for r in rows]
+
+    spring = mechanics["force_elements"][0]
+    bias = dict(spring, name="constant")
+    spring.update(
+        nominal_angle_radians=dict(interpolation="natural_cubic", points=[
+            dict(time_seconds=-1, value=-1), dict(time_seconds=1, value=3)]),
+        additional_torque_newton_meters=dict(interpolation="smooth_step5", points=[
+            dict(time_seconds=0, value=0), dict(time_seconds=.1, value=1)]))
+    mechanics["force_elements"] = [spring, bias]
+    source = scratch / "driven.vehicle_project.json"
+    output = scratch / "driven"
+    write_json(source, project)
+    simulate(command, source, root, output)
+
+    def records(file):
+        with (output / file).open() as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    inputs, loads = records(commands), records(table)
+    assert len(inputs) == len(loads) == 42
+    for i, state in enumerate(records("continuous_states.tsv")):
+        t = float(state["time_seconds"])
+        u = t / .1
+        ramp = (1 + 2*t, 2, u**3 * (10 - 15*u + 6*u*u))
+        for j, (name, expected) in enumerate([("return", ramp), ("constant", (1.2, 0, .3))]):
+            command_row, load = inputs[2*i+j], loads[2*i+j]
+            assert command_row["time_seconds"] == load["time_seconds"] == state["time_seconds"]
+            assert command_row["element_name"] == load["element_name"] == name
+            for column, value in zip(("nominal_angle_radians",
+                                      "nominal_angular_velocity_radians_per_second",
+                                      "additional_torque_newton_metres"), expected, strict=True):
+                assert abs(float(command_row[column]) - value) < 1e-12
+            q, w, extra = expected
+            torque = extra + 2*(q - float(state["q.0"])) - .1*(float(state["v.0"]) - w)
+            assert abs(float(load["torque_newton_metres"]) - torque) < 1e-12
 
 
 def verify_hanging_spring(command, reader, template, root, scratch):

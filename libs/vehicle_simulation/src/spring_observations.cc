@@ -15,10 +15,10 @@ SpringObservationSamples::SpringObservationSamples(const forces::VehicleForcePla
       linear_(plan ? sample_count * plan->point_to_point_linear_spring_damper_count() : 0),
       hysteretic_(plan ? sample_count * plan->point_to_point_hysteretic_spring_count() : 0),
       contacts_(plan ? sample_count * plan->point_plane_contact_count() : 0),
-      revolute_torques_(plan ? sample_count * plan->revolute_spring_damper_count() : 0),
+      revolute_(plan ? sample_count * plan->revolute_spring_damper_count() : 0),
       prescribed_(plan ? sample_count * plan->prescribed_force_count() : 0) {
     if (!linear_.empty() || !hysteretic_.empty() || !contacts_.empty() ||
-        !revolute_torques_.empty() || !prescribed_.empty()) {
+        !revolute_.empty() || !prescribed_.empty()) {
         times_.resize(sample_count);
     }
 }
@@ -43,10 +43,10 @@ void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanosecon
         plan_->CalcPointPlaneContactObservations(
             context, std::span(contacts_).subspan(index * count, count));
     }
-    if (!revolute_torques_.empty()) {
+    if (!revolute_.empty()) {
         const std::size_t count = plan_->revolute_spring_damper_count();
-        plan_->CalcRevoluteSpringDamperTorques(
-            context, std::span(revolute_torques_).subspan(index * count, count));
+        plan_->CalcRevoluteSpringDamperObservations(
+            seconds, context, std::span(revolute_).subspan(index * count, count));
     }
     if (!prescribed_.empty()) {
         const std::size_t count = plan_->prescribed_force_count();
@@ -100,9 +100,17 @@ void SpringObservationSamples::WriteTables(const std::filesystem::path& director
                                 contact.tangential_force_newtons,
                                 force.x(), force.y(), force.z()};
           });
-    write(revolute_torques_, kRevoluteSpringDampersFile, kRevoluteSpringDamperColumns,
+    write(revolute_, kRevoluteSpringDampersFile, kRevoluteSpringDamperColumns,
           &forces::VehicleForcePlan::revolute_spring_damper_name,
-          [](double torque) { return std::array{torque}; });
+          [](const auto& load) { return std::array{load.torque_newton_metres}; });
+    if (!revolute_.empty() && plan_->has_revolute_spring_damper_curves()) {
+        write(revolute_, kRevoluteSpringDamperCommandsFile, kRevoluteSpringDamperCommandColumns,
+              &forces::VehicleForcePlan::revolute_spring_damper_name, [](const auto& load) {
+                  return std::array{load.nominal_angle_radians,
+                                    load.nominal_angular_velocity_radians_per_second,
+                                    load.additional_torque_newton_metres};
+              });
+    }
     write(prescribed_, kPrescribedForcesFile, kPrescribedForceColumns,
           &forces::VehicleForcePlan::prescribed_force_name, [](const auto& load) {
               const auto& force = load.force_on_opposite_in_world_newtons;
