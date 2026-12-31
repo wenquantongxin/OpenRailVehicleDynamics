@@ -1,0 +1,18 @@
+# Local developer identity and Xcode state
+LocalSigning.xcconfig
+xcuserdata/
+project.xcworkspace/
+DerivedData/
+*.mobileprovision
+*.p12
+*.xcuserstate
+
+# Generated kit, UI and binaries
+/ORVDEngine.xcframework/
+/ORVDData/
+/ModelingWeb/
+/Assets.xcassets/AppIcon.appiconset/Icon.png
+*.app/
+*.xcarchive/
+*.dSYM/
+*.ipa

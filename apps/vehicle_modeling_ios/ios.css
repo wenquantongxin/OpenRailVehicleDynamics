@@ -1,0 +1,69 @@
+/* WKWebView is already inset to the device's landscape safe area. */
+:root {
+  --tree-width: clamp(165px, 24vw, 240px);
+  --properties-width: clamp(260px, 35vw, 320px);
+  --top-height: 42px;
+  -webkit-text-size-adjust: 100%;
+}
+body { -webkit-user-select: none; overscroll-behavior: none; }
+input,textarea,code,.value.text { -webkit-user-select: text; }
+button, select, label, input { touch-action: manipulation; }
+input:not([type=checkbox]):not([type=radio]):focus, textarea:focus, select:focus { font-size: 16px; }
+.top-bar { gap: 3px 6px; padding-right: 6px; }
+.top-bar .toolbar-group { padding-inline-start: 4px; }
+.top-bar .brand .title { display: none; }
+.top-bar .icon-button { min-width: 33px; min-height: 33px; }
+.top-bar .edited-name { max-width: 16vw; }
+.top-bar .job-summary { padding: 3px 8px; font-variant-numeric: tabular-nums; }
+.top-bar .job-timing { font-size: 11px; }
+.job-detail:not([role=alert]) { font-size: 0; }
+.job-detail:not([role=alert]) > code, .job-detail:not([role=alert]) > .zh { display:none; }
+.job-detail:not([role=alert]) .chip { display: inline-flex; flex-direction: row; }
+.open-stage { padding: 4px; }
+.open-card { width: 100%; }
+.open-column { padding: 8px 10px; }
+.project-file-form, .open-column-note, .result-manual, .result-heading code { display:none; }
+.result-drawings { padding: 5px; }
+.result-heading h2 { font-size: 15px; }
+.result-timeline { gap: 3px 8px; padding: 4px 0; margin-top: 4px; }
+.result-gesture { margin: 5px 0; }
+.result-sidebar { padding: 8px; }
+.result-pane, .result-curve-area, .panel, .open-column { overscroll-behavior: contain; }
+@media (max-width: 740px) {
+  .top-bar .edited-name { max-width: 10vw; }
+  .top-bar .tile { width: 47px; }
+  .top-bar .tile .slashes { display: none; }
+}
+/* Keep the original 3D controls clear of the model on a short screen. */
+:root { --world-axes-width: 92px; }
+.world-axes { right: 5px; bottom: 5px; }
+.recorded-scene-viewport .world-axes { width: 68px; }
+.view-toolbars { inset: 6px 5px auto; gap: 3px; }
+.legend { padding: 3px 5px; left: 5px; bottom: 6px; gap: 3px 9px; max-width: calc(100% - var(--world-axes-width) - 15px); }
+.legend > span { font-size: 0; }
+.legend .axis-letter, .legend .zh { font-size: 11px; }
+.legend .swatch { margin-right: 1px; }
+.job-detail .chip { gap: 4px; min-height: 28px; }
+.save-as-dialog .dialog-note, .open-card .open-column-note { overflow-wrap: anywhere; }
+.save-as-dialog p:has(.projects-folder) { display: none; }
+
+/* On the iPad use the desktop's three panels, with touch-sized controls. */
+@media (min-width: 1000px) and (min-height: 620px) {
+  :root {
+    --tree-width: clamp(240px, 20vw, 300px);
+    --properties-width: clamp(330px, 27vw, 400px);
+    --top-height: 52px;
+    --world-axes-width: 124px;
+  }
+  .top-bar .brand .title { display: grid; }
+  .top-bar .icon-button, .view-toolbar .icon-button { min-width: 40px; min-height: 40px; }
+  .top-bar .edited-name { max-width: 20vw; }
+  .top-bar .job-timing { font-size: 13px; }
+  .open-card { max-width: 920px; }
+  .open-column, .result-drawings, .result-sidebar { padding: 14px; }
+  .result-timeline { padding: 10px 0; gap: 8px 14px; }
+  .result-heading h2 { font-size: 18px; }
+  .recorded-scene-viewport .world-axes { width: 98px; }
+  .legend > span, .legend .axis-letter, .legend .zh { font-size: 12px; }
+  .legend { padding: 4px 9px; gap: 4px 14px; }
+}
