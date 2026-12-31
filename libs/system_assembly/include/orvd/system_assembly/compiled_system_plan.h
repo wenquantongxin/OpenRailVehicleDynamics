@@ -110,6 +110,9 @@ class CompiledSystemPlan {
         SystemRuntimeContext& context,
         Eigen::VectorXd& state_time_derivatives) const;
 
+    /// The owner and physical quantity of one entry in [qdot; vdot; zdot].
+    [[nodiscard]] std::string DescribeStateDerivative(int index) const;
+
     /// All declared joints at the current evaluation point, with the same
     /// applied loads as a derivative evaluation. The parent acts on the child
     /// at the child joint origin, with force and moment expressed in world axes.

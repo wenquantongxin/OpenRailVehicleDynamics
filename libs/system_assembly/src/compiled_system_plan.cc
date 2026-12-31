@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "orvd/forces/active_torque_couple_plan.h"
@@ -119,6 +121,51 @@ void CompiledSystemPlan::CalcStateTimeDerivatives(
     const auto z = system_->internal_state_range();
     state_time_derivatives.head(z.start()) = context.multibody_state_time_derivatives_;
     state_time_derivatives.tail(z.size()) = context.internal_state_derivatives_;
+}
+
+std::string CompiledSystemPlan::DescribeStateDerivative(int index) const {
+    if (index < 0 || index >= system_->continuous_state_size()) {
+        throw std::out_of_range("compiled system plan: derivative index out of range");
+    }
+    const auto tyres = system_->tyre_lateral_force_state_range();
+    if (index >= tyres.start()) {
+        return std::format("tyre '{}' lateral force rate",
+                           system_->tyre_road_contact_force_plan()->tyre_name(index - tyres.start()));
+    }
+    const auto series = system_->series_spring_damper_force_state_range();
+    if (index >= series.start()) {
+        return std::format("series damper '{}' force rate",
+                           system_->force_plan()->series_force_name(index - series.start()));
+    }
+
+    const auto& model = system_->multibody_model();
+    const int v_start = system_->generalized_velocities_state_range().start();
+    const bool acceleration = index >= v_start;
+    for (const auto& block : model.coordinate_blocks()) {
+        const int local = acceleration ? index - v_start - block.velocities.start()
+                                       : index - block.positions.start();
+        const int size = acceleration ? block.velocities.size() : block.positions.size();
+        if (local < 0 || local >= size) continue;
+        using enum multibody_model::MechanicalCoordinateKind;
+        if (const auto* body = std::get_if<multibody_model::RigidBodyHandle>(&block.owner)) {
+            const auto name = model.GetRigidBodyName(*body);
+            if (block.kind == kFreeQuaternion && !acceleration) {
+                return std::format("body '{}' quaternion {} rate", name, "wxyz"[local]);
+            }
+            const char* quantity = block.kind == kFreeQuaternion
+                ? "angular acceleration" : (acceleration ? "linear acceleration" : "linear velocity");
+            return std::format("body '{}' {} {}", name, quantity, "xyz"[local]);
+        }
+        const auto name = model.GetJointName(std::get<multibody_model::JointHandle>(block.owner));
+        if (block.kind == kBallRpy) {
+            constexpr const char* rates[] = {"roll rate", "pitch rate", "yaw rate"};
+            if (!acceleration) return std::format("joint '{}' {}", name, rates[local]);
+            return std::format("joint '{}' angular acceleration {}", name, "xyz"[local]);
+        }
+        return std::format("joint '{}' {} {}", name, block.kind == kRevolute ? "angular" : "linear",
+                           acceleration ? "acceleration" : "velocity");
+    }
+    throw std::logic_error("compiled system plan: derivative outside coordinate blocks");
 }
 
 void CompiledSystemPlan::CalcMultibodyStateTimeDerivatives(

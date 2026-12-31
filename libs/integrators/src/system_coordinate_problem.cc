@@ -228,7 +228,6 @@ class SystemCoordinateProblem::Implementation final {
         RecoverVelocity(q, s);
         PackPhysicalState(z, physical_work_);
         rhs_.CalcTimeDerivatives(time, physical_work_, derivatives_);
-        RequireFiniteMapping(derivatives_);
         a_work_ = derivatives_.segment(v_range_.start(), nv_);
         const auto component = system_.GetMultibodyComponentView(
             trial_context_, plan_.derivative_component());

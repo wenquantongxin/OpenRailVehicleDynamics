@@ -108,6 +108,15 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
 
     auto& accepted = *assembled.initial_context;
     const auto& plan = assembled.vehicle_system->compiled_plan();
+    if (with_series_force) {
+        Require(plan.DescribeStateDerivative(series.start()).contains("'series' force rate") &&
+                    plan.DescribeStateDerivative(series.start() + 1).contains("'second' force rate"),
+                "series force rates must name the corresponding element");
+    }
+    if (with_tyre) {
+        Require(plan.DescribeStateDerivative(tyres.start()) == "tyre 'tyre' lateral force rate",
+                "tyre derivative must use the tyre index after any series forces");
+    }
     auto trial = system.CreateDefaultRuntimeContext(0.0);
     Eigen::VectorXd state(system.continuous_state_size());
     system.CopyContinuousState(accepted, state);

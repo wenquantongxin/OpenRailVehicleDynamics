@@ -11,6 +11,7 @@
 #error "OpenMP compile semantics are required: _OPENMP is not defined"
 #endif
 
+#include "jacobian_evaluation.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
 
@@ -72,6 +73,7 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
         const auto baseline_begin = timed ? Clock::now() : Clock::time_point{};
         result.attempted_right_hand_side_evaluation_count = 1;
         try {
+            const JacobianEvaluation evaluation;
             baseline.rhs->CalcTimeDerivatives(
                 time_seconds, baseline_state, baseline_derivatives_);
         } catch (...) {
@@ -101,6 +103,7 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
         if (omp_get_thread_num() == 0)
             peak_worker_count_ = std::max(peak_worker_count_, omp_get_num_threads());
         Worker& worker = workers_[static_cast<std::size_t>(omp_get_thread_num())];
+        const JacobianEvaluation evaluation;
 #pragma omp for schedule(dynamic, 1)
         for (int column = 0; column < point_count; ++column) {
             const auto column_begin = timed ? Clock::now() : Clock::time_point{};

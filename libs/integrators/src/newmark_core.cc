@@ -12,6 +12,7 @@
 
 #include "coordinate_core_state.h"
 #include "derivative_batch.h"
+#include "jacobian_evaluation.h"
 
 namespace orvd::integrators::internal {
 namespace {
@@ -203,6 +204,7 @@ class NewmarkCore::Implementation final {
 
     void CalcJacobian(double h, double end) {
         if (!batch_) {
+            const JacobianEvaluation evaluation;
             for (Eigen::Index j = 0; j < unknown_.size(); ++j) {
                 ComposeColumn(j, h, end);
                 state_.Evaluate(perturbed_state_, perturbed_b_, perturbed_g_, true);

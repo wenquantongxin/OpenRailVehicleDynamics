@@ -4,6 +4,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 
 #include <Eigen/Dense>
@@ -195,6 +196,14 @@ void CheckModelAwareQuaternionGate() {
     model.Finalize();
     const SystemAssemblyDescription description(model);
     const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    Expect(plan.DescribeStateDerivative(0) == "body 'free' quaternion w rate" &&
+               plan.DescribeStateDerivative(3) == "body 'free' quaternion z rate" &&
+               plan.DescribeStateDerivative(6) == "body 'free' linear velocity z" &&
+               plan.DescribeStateDerivative(7) == "body 'free' angular acceleration x" &&
+               plan.DescribeStateDerivative(9) == "body 'free' angular acceleration z" &&
+               plan.DescribeStateDerivative(12) == "body 'free' linear acceleration z",
+           "derivative names must follow separate quaternion and angular velocity ranges");
     auto context = system.CreateDefaultRuntimeContext(0.0);
     Eigen::VectorXd before(system.continuous_state_size());
     system.CopyContinuousState(*context, before);
@@ -315,6 +324,32 @@ void CheckTrialForceTime() {
     }
 }
 
+void CheckNonFiniteForceRate() {
+    OneDofFixture fixture;
+    const auto& model = fixture.model;
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.series_spring_viscous_dampers.push_back({
+        "series", {model.world_frame()}, {model.body_frame(model.GetRigidBodyByName("body"))},
+        orvd::forces::ForceElementAxis::kLongitudinal, {4.0, 2.0}});
+    const orvd::forces::VehicleForcePlan loads(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &loads});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto trial = system.CreateDefaultRuntimeContext(0.0);
+    SystemRhsBridge bridge(system, plan, *trial, NoCallTimeAppliedForces{});
+    Eigen::VectorXd output = Eigen::Vector3d::Constant(19.0);
+    try {
+        bridge.CalcTimeDerivatives(0.125, Eigen::Vector3d(0, 0, 1e308), output);
+        Expect(false, "overflow in the series force rate must stop evaluation");
+    } catch (const orvd::integrators::ContinuousStateNumericalFailure& failure) {
+        const std::string_view text = failure.what();
+        Expect(text.contains("t=0.125 s") && text.contains("Jacobian=no") &&
+                   text.contains("derivative[2]") && text.contains("'series' force rate=-inf"),
+               "the reported quantity must identify the failing internal state");
+    }
+    Expect((output.array() == 19.0).all(), "a bad derivative leaves all caller entries untouched");
+}
+
 void CheckPlanAndTrialBelongToTheSameSystem() {
     OneDofFixture fixture;
     const SystemAssemblyDescription first_description(fixture.model);
@@ -339,6 +374,7 @@ int main() {
     CheckModelAwareQuaternionGate();
     CheckTrialForceTime();
     CheckDedicatedTrialRhs();
+    CheckNonFiniteForceRate();
     CheckPlanAndTrialBelongToTheSameSystem();
     if (failure_count != 0) {
         std::printf("%d system RHS bridge checks failed\n", failure_count);

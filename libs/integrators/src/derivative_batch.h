@@ -9,6 +9,7 @@
 
 #include <Eigen/Core>
 
+#include "jacobian_evaluation.h"
 #include "orvd/integrators/continuous_state_advancer.h"
 
 namespace orvd::integrators::internal {
@@ -59,6 +60,7 @@ class SerialDerivativeBatch final : public DerivativeBatch {
         const Eigen::Ref<const Eigen::MatrixXd>& trial_states,
         Eigen::Ref<Eigen::MatrixXd> derivatives) override {
         DerivativeBatchResult result;
+        const JacobianEvaluation evaluation;
         for (Eigen::Index column = 0; column < trial_states.cols(); ++column) {
             auto& failure = failures_[static_cast<std::size_t>(column)];
             ++result.attempted_right_hand_side_evaluation_count;

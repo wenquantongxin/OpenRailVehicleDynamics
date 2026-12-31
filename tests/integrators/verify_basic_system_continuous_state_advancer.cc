@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include "system_integration_test_configuration.h"
 #include "newmark_continuous_state_advancer.h"
 #include "system_coordinate_problem.h"
+#include "system_derivative_batch.h"
 
 void VerifyBasicSystemHeldInputSynchronization();
 
@@ -915,6 +917,101 @@ void CheckNonFiniteStateClassification(Recipe recipe) {
            "overflowing trial cannot count as a successful internal step");
 }
 
+void CheckNonFiniteBaseline() {
+    using orvd::integrators::internal::SystemDerivativeBatch;
+    SliderMaxwellFixture fixture;
+    const auto& system = *fixture.system;
+    const auto source = system.CreateDefaultRuntimeContext(0.0);
+    const auto worker = [&] {
+        auto context = system.CreateFiniteDifferenceRuntimeContext(0.0);
+        auto rhs = std::make_unique<orvd::integrators::SystemRhsBridge>(
+            system, *fixture.plan, *context, NoCallTimeAppliedForces{});
+        return SystemDerivativeBatch::Worker{std::move(context), std::move(rhs)};
+    };
+    std::vector<SystemDerivativeBatch::Worker> workers;
+    workers.push_back(worker());
+    SystemDerivativeBatch batch(system, *fixture.plan, *source, std::move(workers), worker());
+    Eigen::MatrixXd output = Eigen::MatrixXd::Ones(3, 2);
+    const auto result = batch.Evaluate(0.5, Eigen::Vector3d(0, 0, 1e308),
+                                       Eigen::MatrixXd::Zero(3, 2), output);
+    Expect(result.baseline_failure && result.attempted_right_hand_side_evaluation_count == 1 &&
+               result.failures.empty() && output.isOnes(),
+           "no column may run after a non-finite independent baseline");
+    try {
+        std::rethrow_exception(result.baseline_failure);
+    } catch (const Failure& failure) {
+        Expect(std::string_view(failure.what()).contains("Jacobian=yes"),
+               "the separate baseline is part of the Jacobian");
+    }
+}
+
+void CheckNonFiniteDerivative(Recipe recipe, int cores, bool jacobian,
+                              orvd::integrators::BdfJacobianIncrementRule rule =
+                                  orvd::integrators::BdfJacobianIncrementRule::kCvode) {
+    // The light slider's damping force is finite but its acceleration overflows
+    // at nonzero speed. The second slider makes the Newton residual nonzero
+    // even when the light slider moves only in a perturbed column.
+    SystemFixture fixture;
+    auto& model = fixture.model;
+    const auto light = model.AddRigidBody("light", Inertia(1e-80));
+    const auto slide = model.AddPrismaticJoint("slide", model.world_frame(),
+        model.body_frame(light), Eigen::Vector3d::UnitZ(), 1e300);
+    const auto other = model.AddRigidBody("other", Inertia());
+    model.AddPrismaticJoint("drive", model.world_frame(), model.body_frame(other),
+                            Eigen::Vector3d::UnitX(), 1.0);
+    const bool coordinate = recipe == Recipe::kNewmark || recipe == Recipe::kZhai;
+    fixture.Finish({}, coordinate && !jacobian ? -1.0 : 0.0);
+    auto& system = *fixture.system;
+    auto accepted = system.CreateDefaultRuntimeContext(0.25);
+    accepted->SetCoreCount(cores);
+    auto initial = fixture.DefaultPhysicalState();
+    const int row = system.generalized_velocities_state_range().start() +
+                    model.GetJointVelocityRange(slide).start();
+    initial.tail(2).setOnes();
+    if (coordinate || jacobian) initial[row] = 0.0;
+    system.SetContinuousState(*accepted, initial);
+    auto config = coordinate ? Settings(recipe, fixture, 0.125)
+        : Configuration{orvd::integrators::test::OdeMethod(
+              recipe, {1e-6, Eigen::Vector4d::Constant(1e-8)})};
+    std::visit([&](auto& method) {
+        if constexpr (requires { method.jacobian_increment_rule; }) method.jacobian_increment_rule = rule;
+    }, config.method);
+    auto advancer = Make(fixture, *accepted, std::move(config));
+    try {
+        advancer->AdvanceTo(0.375);
+        throw std::runtime_error("accepted a non-finite acceleration");
+    } catch (const Failure& failure) {
+        const std::string message = failure.what();
+        Expect(failure.reason() == Failure::Reason::kNonFiniteRightHandSide &&
+                   failure.backend_code() == 0 &&
+                   message.contains("derivative[" + std::to_string(row) + "]") &&
+                   message.contains("joint 'slide' linear acceleration") &&
+                   message.contains(jacobian ? "Jacobian=yes" : "Jacobian=no") &&
+                   message.contains(coordinate && !jacobian ? "=+inf" : "=-inf"),
+               "wrong failed derivative or evaluation purpose: " + message);
+        if (coordinate || !jacobian || recipe == Recipe::kRadau5) {
+            Expect(message.contains(coordinate ? "t=0.375 s" : "t=0.25 s"),
+                   "diagnostic should report the trial time");
+        }
+    }
+    Unchanged(fixture, *accepted, 0.25, initial, "failed derivative published a trial");
+    const auto work = advancer->integration_statistics();
+    const bool parallel = work.requested_dense_finite_difference_jacobian_worker_count > 1;
+    const int failed_column = model.GetJointVelocityRange(slide).start() + (coordinate ? 0 : 2);
+    const int tried = parallel ? (coordinate ? 2 : 4) : failed_column + 1;
+    Expect(work.successful_internal_step_count == 0 && work.jacobian_evaluation_count == jacobian &&
+               work.linear_solver_right_hand_side_evaluation_count ==
+                   static_cast<std::uint64_t>(jacobian ? tried : 0),
+           "derivative failure reported in the wrong phase");
+    Throws<std::logic_error>([&] { advancer->AdvanceTo(0.375); },
+                             "failed derivative allowed advance before synchronization");
+    const auto component = system.GetMultibodyComponentView(*accepted, system.multibody_component());
+    model.SetPrismaticJointDampingCoefficient(&component.context(), slide, 0.0);
+    advancer->SynchronizeAfterAcceptedContextChange();
+    advancer->AdvanceTo(0.375);
+    Expect(accepted->time_seconds() == 0.375, "failed derivative prevented recovery");
+}
+
 template <class Fixture>
 Eigen::VectorXd Integrate(Recipe recipe, Fixture& fixture, double end, int steps) {
     auto accepted = fixture.system->CreateDefaultRuntimeContext(0.0);
@@ -1063,6 +1160,20 @@ void CheckReplacedQuaternionReference(Recipe recipe) {
 
 int main() {
     try {
+        CheckNonFiniteBaseline();
+        for (const auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5,
+                                  Recipe::kNewmark, Recipe::kZhai}) {
+            CheckNonFiniteDerivative(method, 1, false);
+            if (method != Recipe::kZhai) {
+                for (int cores : {1, 4}) {
+                    CheckNonFiniteDerivative(method, cores, true);
+                    if (method == Recipe::kCvodeBdf2 || method == Recipe::kCvodeBdf5) {
+                        CheckNonFiniteDerivative(method, cores, true,
+                            orvd::integrators::BdfJacobianIncrementRule::kToleranceRatio);
+                    }
+                }
+            }
+        }
         CheckColumnCountLimitsWorkers();
         CheckNewmarkWorkers(FreeTopFixture{});
         CheckNewmarkWorkers(SliderMaxwellFixture{});

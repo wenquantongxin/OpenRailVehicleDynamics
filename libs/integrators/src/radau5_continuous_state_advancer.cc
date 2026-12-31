@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "derivative_batch.h"
+#include "jacobian_evaluation.h"
 #include "orvd/integrators/system_integration_configuration.h"
 #include "orvd/radau5/radau5_core.h"
 
@@ -85,6 +86,7 @@ class Radau5ContinuousStateAdvancer::Implementation final {
             Eigen::Ref<Eigen::MatrixXd> derivatives,
             std::span<radau5::RhsEvaluationStatus> statuses) noexcept override {
             if (!batch_) {
+                const internal::JacobianEvaluation evaluation;
                 return RhsEvaluator::EvaluateBatch(
                     time_seconds, baseline_state, trial_states, derivatives, statuses);
             }

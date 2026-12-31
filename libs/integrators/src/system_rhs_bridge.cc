@@ -1,7 +1,10 @@
 #include "orvd/integrators/system_rhs_bridge.h"
 
+#include <cmath>
+#include <format>
 #include <stdexcept>
 
+#include "jacobian_evaluation.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
@@ -53,6 +56,17 @@ void SystemRhsBridge::CalcTimeDerivatives(
     system_->SetTimeAndContinuousState(*trial_context_, time_seconds,
                                        continuous_state);
     plan_->CalcStateTimeDerivatives(*trial_context_, derivative_buffer_);
+    for (int i = 0; i < derivative_buffer_.size(); ++i) {
+        const double value = derivative_buffer_[i];
+        if (!std::isfinite(value)) {
+            throw ContinuousStateNumericalFailure(
+                ContinuousStateNumericalFailure::Reason::kNonFiniteRightHandSide, 0,
+                std::format("non-finite system derivative at t={} s, Jacobian={}, derivative[{}], {}={}",
+                            time_seconds, internal::JacobianEvaluation::active() ? "yes" : "no", i,
+                            plan_->DescribeStateDerivative(i),
+                            std::isnan(value) ? "NaN" : value > 0 ? "+inf" : "-inf"));
+        }
+    }
     state_time_derivatives = derivative_buffer_;
 }
 
