@@ -77,8 +77,6 @@ flowchart LR
 
 Joints connect the rigid bodies into a tree. Force elements such as springs and dampers apply loads in response to the relative motion of their ends. For a mechanism with closed loops, selected connections are cut so that the rest is a tree, and constraints close the cuts. A constraint can restrict the relative pose of two frames, maintain the distance between two points or impose a linear relation between joint coordinates. The constraint forces are found together with the accelerations, and at the end of every integration step the positions and velocities are corrected onto the constraints. To obtain the joint reactions, ORVD uses these accelerations and the same loads, constraint forces included, in an inverse dynamics calculation.
 
-The [mechanism projects](mechanism_library/README.md) (Chinese) are seven mechanisms that are ready to run, from a double pendulum to a pantograph. Constraints can also be used in models of rail and road vehicles.
-
 ## Vehicle-level validation
 
 SIMPACK serves as the vehicle-level reference. Wheel–rail forces are summed per wheel over the contact patches, and RMS and maximum differences are evaluated at common time instants; the common statistics step is `0.5 ms` for GZ18 and `10 ms` for IRW. The figures retain the native sample times; solid blue is ORVD BDF, dashed orange is SIMPACK. The IRW figures also include dotted olive Radau5 curves as an internal reference.
