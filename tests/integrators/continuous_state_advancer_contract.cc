@@ -133,15 +133,9 @@ void AdvanceFully(ContinuousStateAdvancer& advancer,
         Expect(interval.has_value() &&
                    interval->end_time_seconds == step.end_time_seconds,
                "dense output ends at the returned internal endpoint");
-        if (interval.has_value()) {
-            const double time_tolerance =
-                64.0 * std::numeric_limits<double>::epsilon() *
-                std::max(1.0, std::abs(step.start_time_seconds));
-            ExpectNear(interval->start_time_seconds, step.start_time_seconds,
-                       time_tolerance,
-                       "the dense interval starts at the preceding accepted "
-                       "endpoint");
-        }
+        Expect(interval.has_value() &&
+                   interval->start_time_seconds == step.start_time_seconds,
+               "the dense interval starts at the preceding accepted endpoint");
         expected_step_begin = step.end_time_seconds;
         if (step.reached_stop) return;
     }
@@ -503,6 +497,16 @@ void CheckEndpointDenseAndInputContract(
         ConstantAccelerationState(kInitialTime, initial_state, kAcceleration,
                                   interval->start_time_seconds),
         "dense output matches the analytic state at its first boundary");
+    const double first_inside = std::nextafter(interval->start_time_seconds,
+                                              interval->end_time_seconds);
+    Expect(first_inside < interval->end_time_seconds,
+           "the last step has a representable interior time");
+    advancer->CopyDenseState(first_inside, output);
+    ExpectStateNear(
+        output,
+        ConstantAccelerationState(kInitialTime, initial_state, kAcceleration,
+                                  first_inside),
+        "dense output covers the first time after the accepted step start");
     advancer->CopyDenseState(midpoint, output);
     ExpectStateNear(
         output,
@@ -515,15 +519,17 @@ void CheckEndpointDenseAndInputContract(
 
     const auto statistics_before_dense_refusals =
         advancer->integration_statistics();
-    output.setConstant(29.0);
-    ExpectInvalidArgument(
-        [&] {
-            advancer->CopyDenseState(interval->start_time_seconds - 1.0,
-                                     output);
-        },
-        "dense output outside the reported interval is refused");
-    Expect((output.array() == 29.0).all(),
-           "dense-output refusal preserves caller storage");
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    for (double outside : {interval->start_time_seconds - 1.0,
+                           std::nextafter(interval->start_time_seconds, -infinity),
+                           std::nextafter(interval->end_time_seconds, infinity)}) {
+        output.setConstant(29.0);
+        ExpectInvalidArgument(
+            [&] { advancer->CopyDenseState(outside, output); },
+            "dense output outside the reported interval is refused");
+        Expect((output.array() == 29.0).all(),
+               "dense-output refusal preserves caller storage");
+    }
     output.setConstant(30.0);
     ExpectInvalidArgument(
         [&] {

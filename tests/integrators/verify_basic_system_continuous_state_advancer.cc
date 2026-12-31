@@ -125,8 +125,8 @@ struct SystemFixture {
     std::unique_ptr<SystemInstance> system;
     std::unique_ptr<CompiledSystemPlan> plan;
 
-    void Finish(orvd::forces::VehicleForceElementCollection elements = {}) {
-        model.SetGravityVector(Eigen::Vector3d::Zero());
+    void Finish(orvd::forces::VehicleForceElementCollection elements = {}, double gravity = 0) {
+        model.SetGravityVector({0, 0, gravity});
         model.Finalize();
         forces = std::make_unique<orvd::forces::VehicleForcePlan>(model, std::move(elements));
         const SystemAssemblyDescription description(model, {.vehicle = forces.get()});
@@ -390,15 +390,16 @@ using orvd::forces::TimeCurve;
 using orvd::forces::TimeInterpolation;
 
 struct DrivenMass : SystemFixture {
-    explicit DrivenMass(std::vector<orvd::forces::TimeValue> loads) {
-        const auto body = model.AddRigidBody("mass", Inertia());
+    explicit DrivenMass(std::vector<orvd::forces::TimeValue> loads, double mass = 1,
+                        double gravity = 0) {
+        const auto body = model.AddRigidBody("mass", Inertia(mass));
         model.DeclareFreeBody(body);
         orvd::forces::VehicleForceElementCollection elements;
         for (auto& load : loads)
             elements.prescribed_forces.push_back(
                 {"push_" + std::to_string(elements.prescribed_forces.size()),
                  {model.world_frame()}, {model.body_frame(body)}, {{1, 0, 0}, std::move(load)}});
-        Finish(std::move(elements));
+        Finish(std::move(elements), gravity);
     }
 };
 
@@ -494,6 +495,39 @@ void CheckDrivenRotor(std::vector<orvd::forces::TimePoint> points, bool split_at
             if (points.back().value == 0)
                 Expect(y(1, 1) > 0 && y(1, 4) < 0, "the rotor reverses on the return ramp");
         }
+    }
+}
+
+// A sample on the millisecond grid can fall just a few ulps past a step
+// boundary. Free fall gives an independent check of every sample.
+void CheckDenseSamplesAcrossBdfStops(Recipe recipe) {
+    DrivenMass f({TimeCurve{TimeInterpolation::kSmoothStep5,
+                            {{-.5, 1}, {0, 2}, {.9, 5}, {1, 5}, {2, 0}}}}, 52, 9.81);
+    auto sampled = f.system->CreateDefaultRuntimeContext(0);
+    auto plain = f.system->CreateDefaultRuntimeContext(0);
+    Eigen::VectorXd absolute = Eigen::VectorXd::Constant(13, 1e-6);
+    absolute.head(7).setConstant(1e-7);
+    const Configuration settings{orvd::integrators::test::OdeMethod(
+        recipe, ContinuousStateErrorTolerances(1e-6, absolute))};
+    auto dense = Make(f, *sampled, settings);
+    auto direct = Make(f, *plain, settings);
+    const auto work = [](const SystemContinuousStateAdvancer& advancer) {
+        const auto s = advancer.integration_statistics();
+        return std::array{s.successful_internal_step_count, s.right_hand_side_evaluation_count,
+                          s.linear_solver_right_hand_side_evaluation_count, s.error_test_failure_count,
+                          s.nonlinear_solver_iteration_count, s.nonlinear_solver_convergence_failure_count,
+                          s.linear_solver_setup_count, s.jacobian_evaluation_count};
+    };
+    for (int start = 0; start < 1000; start += 250) {
+        std::array<double, 251> times;
+        for (int i = 0; i <= 250; ++i) times[i] = (start + i) / 1000.0;
+        const auto samples = dense->AdvanceToWithDenseStateSamples(times.back(), times);
+        direct->AdvanceTo(times.back());
+        Expect(samples.cols() == 251, "one sample per requested time including both ends");
+        for (int i = 0; i <= 250; ++i)
+            Near(samples(12, i), 9.81 * times[i], 1e-6, "vertical velocity at each millisecond");
+        Unchanged(f, *sampled, times.back(), Physical(f, *plain), "sampling changed the endpoint");
+        Expect(work(*dense) == work(*direct), "sampling changed BDF work");
     }
 }
 
@@ -1054,6 +1088,8 @@ int main() {
         CheckDrivenRotor({{.2, 0}, {.25, 1}, {.3, 0}});
         CheckDrivenRotor({{.2, 0}, {.225, .5}, {.3, 1}});
         CheckDrivenRotor({{.10000000025, 0}, {.10099999975, 1}}, true);
+        for (auto method : {Recipe::kCvodeBdf5, Recipe::kCvodeBdf2})
+            CheckDenseSamplesAcrossBdfStops(method);
         for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5})
             CheckPulse(method, 0);
         CheckNewmarkFailureClassification();

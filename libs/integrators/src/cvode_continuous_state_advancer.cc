@@ -331,7 +331,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
         public_time_seconds_ = backend_time;
         endpoint_continuous_state = public_state_;
         dense_interval_ = ContinuousStateDenseOutputInterval{
-            backend_time - last_step, backend_time};
+            step_begin_time_seconds, backend_time};
         return ContinuousStateInternalStep{
             step_begin_time_seconds, backend_time,
             backend_time == stop_time_seconds};
