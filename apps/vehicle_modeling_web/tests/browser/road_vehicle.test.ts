@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { BoxGeometry, CylinderGeometry, Mesh } from 'three';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser, observeRenderedScene, type RenderedCanvas } from './modeling_browser.ts';
+import { modelingBrowser, selectResultChannel, observeRenderedScene, type RenderedCanvas } from './modeling_browser.ts';
 
 test('the road vehicle starting point displays the three VTT bodies and twelve wheels, passes its check and plots tyre and joint forces after the run', async t => {
   const { page, origin } = await modelingBrowser(t);
@@ -41,9 +41,7 @@ test('the road vehicle starting point displays the three VTT bodies and twelve w
     ['continuous_states.tsv', 'car1_fl_tyre', 'Lateral force 横向力'],
     ['joint_reactions.tsv', 'joint12', 'Joint reaction force X 关节反力 X 分量'],
   ] as const) {
-    await page.getByRole('combobox', { name: 'Table 数据表' }).selectOption(table);
-    await page.getByRole('combobox', { name: 'Object 对象' }).selectOption(object);
-    await page.getByRole('checkbox', { name: title }).check();
+    await selectResultChannel(page, table, object, title);
     await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
     await page.getByRole('img', { name: title }).locator('polyline').waitFor({ state: 'attached' });
   }

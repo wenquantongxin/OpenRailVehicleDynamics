@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser, openMessages } from './modeling_browser.ts';
+import { modelingBrowser, selectResultChannel, openMessages } from './modeling_browser.ts';
 import { pickMiddleBogie, readJson } from './three_car_fixture.ts';
 
 async function addFromExample(page: Page, name: string, example: string, row = 'subsystems') {
@@ -120,9 +120,8 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   const scene = (await (await readingScene).json()).result;
   for (const car of cars) {
     assert.ok(scene.description.bodies.some((body: { name: string }) => body.name === car.name + '.carbody'));
-    await page.getByRole('combobox', { name: 'Object 对象' }).selectOption(car.name + '.front_leading_wheelset');
-    await page.getByRole('checkbox', { name: /Lateral displacement.*横移/ }).check();
-    await page.getByRole('img', { name: /Lateral displacement/ }).locator('polyline').waitFor({ state: 'attached' });
+    await selectResultChannel(page, 'observations.tsv', car.name + '.front_leading_wheelset', /Lateral displacement.*横移/);
+    await page.getByRole('img', { name: car.name + '.front_leading_wheelset · Lateral displacement' }).locator('polyline').waitFor({ state: 'attached' });
   }
   const playback = page.getByRole('region', { name: 'Playback 回放' });
   await playback.locator('canvas').waitFor();

@@ -8,7 +8,7 @@ import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_li
 import { modelingServerCommandChannel } from '../../src/service/modeling_server_command_channel.ts';
 import { readProperties } from '../../src/service/vehicle_modeling_service_protocol.ts';
 import { formatResultTime, formatResultValue } from '../../src/ui/result_display_format.ts';
-import { modelingBrowser, openMessages } from './modeling_browser.ts';
+import { modelingBrowser, selectResultChannel, openMessages } from './modeling_browser.ts';
 import { openThreeCarProject, pickMiddleBogie } from './three_car_fixture.ts';
 
 async function frameAt(page: Page, seconds: number) {
@@ -49,7 +49,7 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   const canvas = playback.locator('canvas');
   const sceneOnly = await canvas.boundingBox();
   assert.ok(sceneOnly);
-  await page.getByRole('checkbox', { name: /Position Z.*位置 Z/ }).check();
+  await selectResultChannel(page, 'observations.tsv', 'body', /Position Z.*位置 Z/);
   const plot = page.getByRole('img', { name: /Position Z/ });
   await plot.locator('polyline').waitFor({ state: 'attached' });
   const frame = page.getByLabel('Frame time (s) 帧时刻 (s)');
@@ -279,8 +279,7 @@ test('opening the three-car project checks and runs the train, then plays it on 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Run 运行', disabled: false }).click();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
-  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('car_1.front_leading_wheelset');
-  await page.getByRole('checkbox', { name: /Lateral displacement.*横移/ }).check();
+  await selectResultChannel(page, 'observations.tsv', 'car_1.front_leading_wheelset', /Lateral displacement.*横移/);
   await page.getByRole('img', { name: /Lateral displacement/ }).locator('polyline').waitFor({ state: 'attached' });
   const frame = page.getByLabel('Frame time (s) 帧时刻 (s)');
   await frame.filter({ hasText: '0 s' }).waitFor();

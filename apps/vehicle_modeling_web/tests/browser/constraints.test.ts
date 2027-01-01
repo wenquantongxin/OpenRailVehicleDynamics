@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, selectResultChannel } from './modeling_browser.ts';
 
 test('the four bars show their pin under Constraints, refuse a second pin until it is undone, and plot the pin’s force after the run', async t => {
   const { page, origin } = await modelingBrowser(t);
@@ -48,9 +48,7 @@ test('the four bars show their pin under Constraints, refuse a second pin until 
 
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
   const title = 'Joint reaction force X 关节反力 X 分量';
-  await page.getByRole('combobox', { name: 'Table 数据表' }).selectOption('joint_reactions.tsv');
-  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('coupler_pin');
-  await page.getByRole('checkbox', { name: title }).check();
+  await selectResultChannel(page, 'joint_reactions.tsv', 'coupler_pin', title);
   await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
   await page.getByRole('img', { name: title }).locator('polyline').waitFor({ state: 'attached' });
 });
@@ -252,12 +250,9 @@ test('change the gear ratio, close the start and plot both joint torques', async
   await job.getByRole('button', { name: 'Run 运行' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
-  const table = page.getByRole('combobox', { name: 'Table 数据表' });
-  await table.selectOption('coupling_torques.tsv');
-  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('gears');
   for (const name of ['pivot', 'axle']) {
     const title = name + ' · Coupling torque 耦合力矩';
-    await page.getByRole('checkbox', { name: title }).check();
+    await selectResultChannel(page, 'coupling_torques.tsv', 'gears', title);
     await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
     const curve = page.getByRole('img', { name: title }).locator('polyline');
     await curve.waitFor({ state: 'attached' });
@@ -273,25 +268,19 @@ test('Bricard reaction plots warn for the affected components and show the flags
   await job.getByText('Completed', { exact: true }).waitFor();
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
 
-  const table = page.getByRole('combobox', { name: 'Table 数据表' });
-  const object = page.getByRole('combobox', { name: 'Object 对象' });
-  const plot = async (name: RegExp) => {
-    await page.getByRole('checkbox', { name }).check();
+  const plot = async (table: string, object: string, name: RegExp) => {
+    await selectResultChannel(page, table, object, name);
     const figure = page.locator('figure').filter({ hasText: name });
     await figure.locator('polyline').first().waitFor({ state: 'attached' });
     return figure;
   };
-  await table.selectOption('joint_reactions.tsv');
-  await object.selectOption('P3');
-  const force = await plot(/Joint reaction force X/);
+  const force = await plot('joint_reactions.tsv', 'P3', /Joint reaction force X/);
   const warning = await force.getByRole('note').innerText();
   assert.match(warning, /not unique/);
   assert.match(warning, /不唯一/);
-  const axial = await plot(/Joint reaction torque Z/);
+  const axial = await plot('joint_reactions.tsv', 'P3', /Joint reaction torque Z/);
   assert.equal(await axial.getByRole('note').count(), 0);
 
-  await table.selectOption('joint_reaction_uniqueness.tsv');
-  await object.selectOption('P1');
-  const flag = await plot(/Unique torque Y/);
+  const flag = await plot('joint_reaction_uniqueness.tsv', 'P1', /Unique torque Y/);
   assert.equal(await flag.getByRole('note').count(), 0);
 });

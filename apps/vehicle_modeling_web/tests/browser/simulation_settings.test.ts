@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Locator, Page } from 'playwright-core';
 
-import { modelingBrowser, openMessages } from './modeling_browser.ts';
+import { modelingBrowser, selectResultChannel, openMessages } from './modeling_browser.ts';
 
 function numericValues(inputs: Locator) {
   return inputs.evaluateAll(fields => fields.map(field => {
@@ -120,9 +120,7 @@ async function runVtt(page: Page, method: string) {
   assert.equal(performance.integrator_recipe_identifier, method);
 
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
-  await page.getByRole('combobox', { name: 'Table 数据表' }).selectOption('continuous_states.tsv');
-  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('car1_fl_tyre');
-  await page.getByRole('checkbox', { name: 'Lateral force 横向力' }).check();
+  await selectResultChannel(page, 'continuous_states.tsv', 'car1_fl_tyre', 'Lateral force 横向力');
   await page.getByRole('img', { name: 'Lateral force 横向力' }).locator('polyline').waitFor({ state: 'attached' });
   await page.getByRole('region', { name: 'Playback 回放' }).locator('canvas').waitFor();
   const jump = page.getByRole('spinbutton', { name: /Jump to time/ });

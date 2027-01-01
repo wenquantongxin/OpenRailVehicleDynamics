@@ -55,3 +55,13 @@ export async function modelingBrowser(t: TestContext, dataRoot = bundledDataRoot
   t.after(() => browser.close());
   return { directory, page: await browser.newPage(), origin: `http://127.0.0.1:${server.port}` };
 }
+
+export async function selectResultChannel(page: Page, table: string, object: string, name: string | RegExp) {
+  const root = page.locator(`.result-table[data-table="${table}"]`);
+  const group = root.locator(`.result-object[data-object="${object}"]`);
+  for (const branch of [root, group]) {
+    const button = branch.locator(':scope > .result-branch');
+    if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+  }
+  await group.getByRole('checkbox', { name }).check();
+}

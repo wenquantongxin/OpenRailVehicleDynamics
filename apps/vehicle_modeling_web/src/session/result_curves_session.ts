@@ -19,37 +19,41 @@ interface CursorSample {
   values: (number | null)[];
 }
 
+// The index belongs to the original list_channels response, before grouping by object.
+export interface IndexedChannel extends ResultChannel {
+  table: string;
+  index: number;
+}
+
+interface TableData {
+  channels: IndexedChannel[];
+  curves: Map<number, PlotRange[][]>;
+  sample: { time: number | null; values: Map<number, number | null> };
+}
+
+export type ResultTable = {
+  [K in keyof TableData]?: { data?: TableData[K]; error?: string };
+};
+
 export interface ResultCurvesState {
   results: { project_name: string; result_directory: string }[];
   listing: boolean;
   listError: string | null;
   directory: string;
-  tables: string[];
-  table: string;
-  channels: ResultChannel[];
-  object: string;
-  selected: number[];
-  /** Curves keyed by channel index; each segment holds [seconds, value] points. */
-  curves: Map<number, PlotRange[][]>;
+  tables: Map<string, ResultTable>;
+  selected: IndexedChannel[];
   extent: PlotRange;
   window: PlotRange;
   cursor: number;
-  cursorSample: CursorSample | null;
-  sampleError: string | null;
   hasScene: boolean;
   scene: RecordedScene | null;
   frame: RecordedSceneFrame | null;
   speed: number;
   playing: boolean;
-  loading: 'open' | 'channels' | 'curves' | null;
+  opening: boolean;
   error: string | null;
 }
 
-const emptySample = { cursorSample: null, sampleError: null };
-const emptySelection = {
-  ...emptySample,
-  channels: [], object: '', selected: [], curves: new Map<number, PlotRange[][]>(),
-};
 const nanosecondsPerSecond = 1e9;
 const intervalsPerFrameBlock = 32;
 
@@ -74,12 +78,12 @@ export class ResultCurvesSession {
   private readonly send: SendCommand;
   private readonly listeners = new Set<() => void>();
   private pixelWidth = 0;
-  private cursorRead: Promise<void> | null = null;
+  private cursorReads = new Map<string, Promise<void>>();
   private frameBlock: FrameBlock | null = null;
   private readonly latest = { list: 0, view: 0, scene: 0, frames: 0 };
   private current: ResultCurvesState = {
-    results: [], listing: false, listError: null, directory: '', tables: [], table: '',
-    ...emptySelection, extent: [0, 0], window: [0, 0], cursor: 0, loading: null, error: null,
+    results: [], listing: false, listError: null, directory: '', tables: new Map(), selected: [],
+    extent: [0, 0], window: [0, 0], cursor: 0, opening: false, error: null,
     hasScene: false, scene: null, frame: null, speed: 1, playing: false,
   };
 
@@ -115,7 +119,7 @@ export class ResultCurvesSession {
       if (requested !== this.latest[target]) return;
       const message = problem instanceof Error ? problem.message : String(problem);
       if (target === 'list') this.publish({ listing: false, listError: message });
-      else if (target === 'view') this.publish({ loading: null, error: message });
+      else if (target === 'view') this.publish({ opening: false, error: message });
       else this.publish({ playing: false, error: message });
     }
   }
@@ -130,39 +134,88 @@ export class ResultCurvesSession {
     ++this.latest.scene;
     ++this.latest.frames;
     this.frameBlock = null;
-    this.publish({ directory, tables: [], table: '', ...emptySelection, extent: [0, 0], window: [0, 0], cursor: 0,
-      hasScene: false, scene: null, frame: null, playing: false, loading: 'open', error: null });
+    this.cursorReads = new Map();
+    this.publish({ directory, tables: new Map(), selected: [], extent: [0, 0], window: [0, 0], cursor: 0,
+      hasScene: false, scene: null, frame: null, playing: false, opening: true, error: null });
     return this.query<{ tables: string[]; start_time_nanoseconds: number; terminal_time_nanoseconds: number; has_scene: boolean }>(
       'view', 'open_result', { result_directory: directory }, async (opened) => {
         const extent: PlotRange = [opened.start_time_nanoseconds / nanosecondsPerSecond, opened.terminal_time_nanoseconds / nanosecondsPerSecond];
-        this.publish({ tables: opened.tables, extent, window: extent, cursor: extent[0], hasScene: opened.has_scene, loading: null });
-        await Promise.all([
-          opened.tables.length && this.selectTable(opened.tables[0]!),
-          opened.has_scene && this.query<RecordedScene>('scene', 'read_scene', { result_directory: directory }, (scene) => {
-            this.publish({ scene });
-            return this.setCursor(this.current.cursor);
-          }),
-        ]);
+        const tables = new Map(opened.tables.map(table => [table, {}]));
+        this.publish({ tables, extent, window: extent, cursor: extent[0], hasScene: opened.has_scene, opening: false });
+        if (opened.has_scene) await this.query<RecordedScene>('scene', 'read_scene', { result_directory: directory }, (scene) => {
+          this.publish({ scene });
+          return this.setCursor(this.current.cursor);
+        });
       },
     );
   }
 
-  selectTable(table: string): Promise<void> {
-    this.publish({ table, ...emptySelection, loading: 'channels', error: null });
-    return this.query<{ channels: ResultChannel[] }>('view', 'list_channels', { result_directory: this.current.directory, table },
-      ({ channels }) => this.publish({ channels, object: channels[0]?.object ?? '', loading: null }));
+  // A reply can fill only its own pending slot. A new read, a cancellation or
+  // opening even the same directory again replaces that slot.
+  private async readTable<K extends keyof TableData>(
+    table: string, field: K, read: () => Promise<TableData[K]>,
+  ) {
+    const pending = {};
+    this.updateTable(table, { [field]: pending });
+    let result;
+    try {
+      result = { data: await read() };
+    } catch (problem) {
+      result = { error: problem instanceof Error ? problem.message : String(problem) };
+    }
+    if (this.current.tables.get(table)?.[field] === pending) this.updateTable(table, { [field]: result });
   }
 
-  selectObject(object: string) {
-    if (object === this.current.object) return;
-    ++this.latest.view;
-    this.publish({ object, selected: [], curves: new Map(), ...emptySample, loading: null, error: null });
+  private updateTable(table: string, change: ResultTable, selected = this.current.selected) {
+    const tables = new Map(this.current.tables);
+    tables.set(table, { ...tables.get(table), ...change });
+    this.publish({ tables, selected });
   }
 
-  async toggleChannel(index: number): Promise<void> {
-    const { selected } = this.current;
-    const next = selected.includes(index) ? selected.filter((chosen) => chosen !== index) : [...selected, index];
-    await Promise.all([this.sample({ selected: next, ...emptySample }), this.readCursorSample()]);
+  private async request<T>(command: string, table: string, fields: Record<string, unknown> = {}) {
+    const answer = await this.send(command, { result_directory: this.current.directory, table, ...fields });
+    if (!answer.ok) throw new Error(answer.refusal.message);
+    return answer.result as T;
+  }
+
+  async loadChannels(table: string) {
+    const entry = this.current.tables.get(table);
+    if (!entry || (entry.channels && !entry.channels.error)) return;
+    await this.readTable(table, 'channels', async () => {
+      const { channels } = await this.request<{ channels: ResultChannel[] }>('list_channels', table);
+      return channels.map((channel, index) => ({ ...channel, table, index }));
+    });
+  }
+
+  async retry(table: string) {
+    const entry = this.current.tables.get(table)!;
+    await Promise.all([
+      entry.channels?.error && this.loadChannels(table),
+      entry.curves?.error && this.readCurves(table),
+      entry.sample?.error && this.readSample(table),
+    ]);
+  }
+
+  private selectedTables() {
+    return new Set(this.current.selected.map(channel => channel.table));
+  }
+
+  private indices(table: string) {
+    return this.current.selected.filter(channel => channel.table === table).map(channel => channel.index);
+  }
+
+  async toggleChannel(table: string, index: number) {
+    const { selected, tables } = this.current;
+    const channel = tables.get(table)!.channels!.data![index]!;
+    const next = selected.includes(channel) ? selected.filter(item => item !== channel) : [...selected, channel];
+    this.updateTable(table, { curves: undefined, sample: undefined }, next);
+    if (next.some(item => item.table === table)) await Promise.all([this.readCurves(table), this.readSample(table)]);
+  }
+
+  clearSelection() {
+    const tables = new Map(this.current.tables);
+    for (const table of this.selectedTables()) tables.set(table, { channels: tables.get(table)!.channels });
+    this.publish({ selected: [], tables });
   }
 
   async setWindow(seconds: PlotRange): Promise<void> {
@@ -172,7 +225,8 @@ export class ResultCurvesSession {
       this.publish({ error: 'Choose a time window within the result range. 请选择结果范围内的有效时间窗。' });
       return;
     }
-    await Promise.all([this.placeCursor(cursor, false, window), this.sample({ window, curves: new Map() })]);
+    this.publish({ error: null });
+    await Promise.all([this.placeCursor(cursor, false, window), this.readSelectedCurves()]);
   }
 
   resetWindow(): Promise<void> {
@@ -210,10 +264,16 @@ export class ResultCurvesSession {
     const moved = cursor !== this.current.cursor;
     const block = this.frameBlock;
     const inBlock = block && block.start <= tick && tick <= block.end;
-    this.publish({ cursor, window, playing, frame: inBlock && block.frames ? frameAt(block.frames, tick) : frame,
-      ...(moved && emptySample) });
-    const sample = moved ? this.readCursorSample() : undefined;
-    if (!scene || inBlock) return sample;
+    const tables = new Map(this.current.tables);
+    if (moved) {
+      for (const name of this.selectedTables()) tables.set(name, { ...tables.get(name), sample: undefined });
+    }
+    this.publish({ cursor, window, playing, tables, frame: inBlock && block.frames ? frameAt(block.frames, tick) : frame });
+    const sample = moved ? Promise.all(Array.from(this.selectedTables(), name => this.readSample(name))) : undefined;
+    if (!scene || inBlock) {
+      await sample;
+      return;
+    }
     const origin = nanoseconds(extent[0]);
     const width = nanoseconds(scene.description.nominal_sample_period_seconds) * intervalsPerFrameBlock;
     const start = origin + Math.floor((tick - origin) / width) * width;
@@ -228,60 +288,51 @@ export class ResultCurvesSession {
     })]);
   }
 
-  private readCursorSample() {
-    if (this.current.selected.length) return this.cursorRead ??= this.readLatestSample();
-  }
-
-  private async readLatestSample() {
-    // Keep at most one row read in flight. If the cursor or selection moves,
-    // discard that reply and read only the latest position and channels.
-    while (this.current.selected.length) {
-      const { directory, table, selected, cursor } = this.current;
-      const stillCurrent = () => this.current.selected === selected && this.current.cursor === cursor;
-      try {
-        const answer = await this.send('read_sample', {
-          result_directory: directory, table, channel_indices: selected, time_nanoseconds: nanoseconds(cursor),
+  private readSample(table: string) {
+    const reads = this.cursorReads;
+    const pending = reads.get(table);
+    if (pending) return pending;
+    // One row in flight per table. Moving the cursor or changing the selection
+    // clears its slot, so after a late reply only the newest row is requested.
+    const latest = async () => {
+      do {
+        const indices = this.indices(table);
+        if (!indices.length) break;
+        await this.readTable(table, 'sample', async () => {
+          const row = await this.request<CursorSample>('read_sample', table, {
+            channel_indices: indices, time_nanoseconds: nanoseconds(this.current.cursor),
+          });
+          return { time: row.time_nanoseconds, values: new Map(indices.map((index, i) => [index, row.values[i]!])) };
         });
-        if (!stillCurrent()) continue;
-        if (!answer.ok) throw new Error(answer.refusal.message);
-        this.publish({ cursorSample: answer.result as CursorSample });
-      } catch (problem) {
-        if (!stillCurrent()) continue;
-        this.publish({ sampleError: problem instanceof Error ? problem.message : String(problem) });
-      }
-      break;
-    }
-    this.cursorRead = null;
+      } while (this.cursorReads === reads && !this.current.tables.get(table)?.sample);
+      reads.delete(table);
+    };
+    const promise = latest();
+    reads.set(table, promise);
+    return promise;
   }
 
-  async setPixelWidth(width: number): Promise<void> {
+  async setPixelWidth(width: number) {
     if (width === this.pixelWidth) return;
     this.pixelWidth = width;
-    if (this.current.selected.length) await this.sample({});
+    await this.readSelectedCurves();
   }
 
-  private async sample(change: Partial<ResultCurvesState>): Promise<void> {
-    const { directory, table, channels, selected, window } = { ...this.current, ...change };
-    if (!channels.length) {
-      // The first channel list for this table can still be in flight.
-      this.publish(change);
-      return;
-    }
-    if (!selected.length || !this.pixelWidth) {
-      ++this.latest.view;
-      this.publish({ ...change, curves: new Map(), loading: null, error: null });
-      return;
-    }
-    this.publish({ ...change, loading: 'curves', error: null });
-    await this.query<{ curves: { segments: PlotRange[][] }[] }>('view', 'read_curves', {
-      result_directory: directory, table, channel_indices: selected, pixel_width: this.pixelWidth,
-      start_nanoseconds: nanoseconds(window[0]), end_nanoseconds: nanoseconds(window[1]),
-    }, ({ curves }) => {
-      const sampled = new Map<number, PlotRange[][]>();
-      curves.forEach(({ segments }, index) => {
-        sampled.set(selected[index]!, segments.map(points => points.map(([time, value]) => [time / nanosecondsPerSecond, value])));
+  private readSelectedCurves() {
+    return Promise.all(Array.from(this.selectedTables(), table => this.readCurves(table)));
+  }
+
+  private async readCurves(table: string) {
+    if (!this.pixelWidth) return this.updateTable(table, { curves: undefined });
+    const { window } = this.current;
+    const indices = this.indices(table);
+    await this.readTable(table, 'curves', async () => {
+      const { curves } = await this.request<{ curves: { segments: PlotRange[][] }[] }>('read_curves', table, {
+        channel_indices: indices, pixel_width: this.pixelWidth,
+        start_nanoseconds: nanoseconds(window[0]), end_nanoseconds: nanoseconds(window[1]),
       });
-      this.publish({ curves: sampled, loading: null });
+      return new Map(curves.map(({ segments }, i) => [indices[i]!,
+        segments.map(points => points.map(([time, value]): PlotRange => [time / nanosecondsPerSecond, value]))]));
     });
   }
 }
