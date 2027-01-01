@@ -611,6 +611,18 @@ VehicleForcePlan::VehicleForcePlan(
                          required_step_times_seconds_},
                         {p.additional_torque_newton_meters,
                          what + ".additional_torque_newton_meters", required_step_times_seconds_}});
+                    const auto* curve = std::get_if<TimeCurve>(&p.nominal_angle_radians);
+                    if (curve && p.damping_newton_meter_seconds_per_radian != 0.0) {
+                        auto& inputs = revolute_spring_damper_inputs_.back();
+                        const auto record_jump = [&](double time, std::optional<double>& jump) {
+                            if (inputs.nominal_angle.Evaluate(time).derivative_per_second == 0.0)
+                                return;
+                            jump = RoundStepTimeToNanosecond(time);
+                            rate_jump_times_seconds_.push_back(*jump);
+                        };
+                        record_jump(curve->points.front().time_seconds, inputs.first_rate_jump);
+                        record_jump(curve->points.back().time_seconds, inputs.last_rate_jump);
+                    }
                 } else if constexpr (std::same_as<Element, PrescribedForce>) {
                     auto& direction = element.parameters.direction_in_reference_frame;
                     direction = direction.stableNormalized();
@@ -626,9 +638,10 @@ VehicleForcePlan::VehicleForcePlan(
         }
     };
     VisitForceElementFamilies(validate, elements_);
-    auto& times = required_step_times_seconds_;
-    std::ranges::sort(times);
-    times.erase(std::unique(times.begin(), times.end()), times.end());
+    for (auto* times : {&required_step_times_seconds_, &rate_jump_times_seconds_}) {
+        std::ranges::sort(*times);
+        times->erase(std::unique(times->begin(), times->end()), times->end());
+    }
 }
 
 int VehicleForcePlan::FindTranslationalSpringDamperOrdinal(std::string_view name) const {
@@ -750,13 +763,32 @@ bool VehicleForcePlan::has_revolute_spring_damper_curves() const {
 }
 
 RevoluteSpringDamperObservation VehicleForcePlan::EvaluateRevoluteSpringDamper(
-    double time_seconds, const MultibodyEvaluationContext& context, std::size_t index) const {
+    double time_seconds, const MultibodyEvaluationContext& context, std::size_t index,
+    std::optional<double> interval_start_seconds) const {
     const auto& element = elements_.revolute_spring_dampers[index];
     const auto& inputs = revolute_spring_damper_inputs_[index];
     const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
-    const auto nominal = inputs.nominal_angle.Evaluate(time_seconds);
-    const double additional = inputs.additional_torque.Evaluate(time_seconds).value;
     const auto& p = element.parameters;
+    const auto nominal = [&]() -> TimeFunctionSample {
+        double time = time_seconds;
+        if (interval_start_seconds && (inputs.first_rate_jump || inputs.last_rate_jump)) {
+            const auto& points = std::get<TimeCurve>(p.nominal_angle_radians).points;
+            // The step clock can put the interior side just outside the stated table.
+            // Use the slope at that endpoint, without shifting the rest of the spline.
+            if (inputs.first_rate_jump) {
+                if (*interval_start_seconds < *inputs.first_rate_jump)
+                    return {points.front().value, 0.0};
+                time = std::max(time, points.front().time_seconds);
+            }
+            if (inputs.last_rate_jump) {
+                if (*interval_start_seconds >= *inputs.last_rate_jump)
+                    return {points.back().value, 0.0};
+                time = std::min(time, points.back().time_seconds);
+            }
+        }
+        return inputs.nominal_angle.Evaluate(time);
+    }();
+    const double additional = inputs.additional_torque.Evaluate(time_seconds).value;
     const double torque =
         additional + p.stiffness_newton_meters_per_radian * (nominal.value - angle) -
         p.damping_newton_meter_seconds_per_radian * (speed - nominal.derivative_per_second);
@@ -769,7 +801,7 @@ void VehicleForcePlan::CalcRevoluteSpringDamperObservations(
     if (observations.size() != revolute_spring_damper_inputs_.size())
         Reject("the revolute spring-damper observation output has the wrong length");
     for (std::size_t index = 0; index < observations.size(); ++index)
-        observations[index] = EvaluateRevoluteSpringDamper(time_seconds, context, index);
+        observations[index] = EvaluateRevoluteSpringDamper(time_seconds, context, index, std::nullopt);
 }
 
 std::string_view VehicleForcePlan::prescribed_force_name(int ordinal) const {
@@ -894,7 +926,8 @@ void VehicleForcePlan::CalcAppliedForces(
     const Eigen::Ref<const Eigen::VectorXd>& series_forces,
     const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
     std::span<AppliedBodyWrench> body_wrenches,
-    Eigen::Ref<Eigen::VectorXd> series_force_derivatives) const {
+    Eigen::Ref<Eigen::VectorXd> series_force_derivatives,
+    std::optional<double> interval_start_seconds) const {
     if (series_forces.size() != series_spring_damper_force_state_count()) {
         Reject("the series force state has the wrong length; nothing was "
                "written");
@@ -964,7 +997,8 @@ void VehicleForcePlan::CalcAppliedForces(
             } else if constexpr (nominal_components == 1) {
                 apply(element, motion, CalcForce(element, motion, nominal_forces[nominal_index]));
             } else if constexpr (std::same_as<Element, RevoluteSpringDamper>) {
-                const auto load = EvaluateRevoluteSpringDamper(time_seconds, context, index);
+                const auto load = EvaluateRevoluteSpringDamper(
+                    time_seconds, context, index, interval_start_seconds);
                 apply(element, motion, CalcForce(element, motion, load.torque_newton_metres));
             } else if constexpr (std::same_as<Element, PrescribedForce>) {
                 const double amplitude =

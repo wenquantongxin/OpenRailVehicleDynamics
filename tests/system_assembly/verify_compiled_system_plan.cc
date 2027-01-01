@@ -342,6 +342,28 @@ void CheckJointReactionAtCurrentRevoluteSpringTorque() {
             ExpectNear(reactions.at(0).torque_in_world_newton_metres.z(), -damping * speed,
                        "only the hinge's own damping contributes to its axial reaction torque");
         }
+
+        auto trial = system.CreateDefaultRuntimeContext(-2);
+        plan.BeginTrialInterval(*trial);
+        for (double end : {-1., 1.}) {
+            const Eigen::Vector2d state(0, 0);
+            system.SetTimeAndContinuousState(*trial, end, state);
+            Expect(plan.ReachedDerivativeJump(*trial), "include the reached table end");
+            const double spring = 0.3 + 2 * (1.2 + end) - 0.4;
+            Eigen::VectorXd derivative(2);
+            plan.CalcStateTimeDerivatives(*trial, derivative);
+            ExpectNear(derivative[1] * 0.38, spring + (end < 0 ? 0.0 : 0.1),
+                       "arrive with the left rate");
+            plan.BeginTrialInterval(*trial);
+            Expect(!plan.ReachedDerivativeJump(*trial), "exclude the current interval start");
+            plan.CalcStateTimeDerivatives(*trial, derivative);
+            ExpectNear(derivative[1] * 0.38, spring + (end < 0 ? 0.1 : 0.0),
+                       "depart with the right rate");
+            plan.SetStateWithHistory(*context, end, state, *trial);
+            plan.CalcStateTimeDerivatives(*context, derivative);
+            ExpectNear(derivative[1] * 0.38, spring + 0.1,
+                       "the public endpoint keeps the interior slope after a commit");
+        }
     }
 }
 

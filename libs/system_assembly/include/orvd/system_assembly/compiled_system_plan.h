@@ -67,6 +67,13 @@ class CompiledSystemPlan {
     [[nodiscard]] std::optional<double> NextRequiredStepTime(
         double current_time_seconds, double target_time_seconds) const;
 
+    /// Select the forward side for derivative evaluations, starting at the
+    /// installed endpoint. A trial keeps this selection across step retries.
+    void BeginTrialInterval(SystemRuntimeContext& trial) const;
+
+    /// At a reached stop, has the right-hand side changed since the interval began?
+    [[nodiscard]] bool ReachedDerivativeJump(const SystemRuntimeContext& trial) const;
+
     /// The last and only derivative-producing operation in the current static
     /// order.
     [[nodiscard]] MultibodyComponentIndex derivative_component() const {
@@ -160,7 +167,9 @@ class CompiledSystemPlan {
         SystemRuntimeContext& context) const;
 
    private:
-    MultibodyComponentView EvaluateForceSources(SystemRuntimeContext& context) const;
+    MultibodyComponentView EvaluateForceSources(
+        SystemRuntimeContext& context,
+        std::optional<double> interval_start_seconds = std::nullopt) const;
     // [qdot; vdot] under the force sources last evaluated, into the scratch of the context, and the
     // multipliers of the constraints into their workspace.
     void CalcMultibodyStateTimeDerivatives(SystemRuntimeContext& context,

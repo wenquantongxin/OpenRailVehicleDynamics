@@ -1307,6 +1307,8 @@ void CheckRevoluteSpringDamper() {
         p.additional_torque_newton_meters = torque ? TimeValue{bias} : TimeValue{0.3};
         const VehicleForcePlan driven(model, elements);
         const auto times = driven.required_step_times_seconds();
+        Expect(driven.rate_jump_times_seconds().empty(),
+               "a smooth command or a time-varying bias needs no restart");
         Expect(driven.has_revolute_spring_damper_curves() &&
                    times.size() == (angle && torque ? 5 : 3) && std::ranges::count(times, 1.0) == 1,
                "both inputs contribute their own stops and share the rounded midpoint");
@@ -1328,6 +1330,29 @@ void CheckRevoluteSpringDamper() {
         Expect(std::abs(loads[1].torque_about_point_newton_metres.y() - expected) < 1e-12,
                "the applied torque follows the same command at a multi-turn position");
     }
+
+    // The first and last stops round outwards. The interior side must still
+    // use the slope of the original table, even just outside its endpoints.
+    p.stiffness_newton_meters_per_radian = 0;
+    p.damping_newton_meter_seconds_per_radian = 1;
+    p.additional_torque_newton_meters = 0.0;
+    const TimeCurve turn{TimeInterpolation::kNaturalCubic, {{.2e-9, 0}, {1 - .2e-9, 1}}};
+    p.nominal_angle_radians = turn;
+    elements.revolute_spring_dampers[1].parameters.nominal_angle_radians = bias;
+    const VehicleForcePlan driven(model, elements);
+    Expect(std::ranges::equal(driven.rate_jump_times_seconds(), std::array{0., 1.}),
+           "only the damped spline ends have rate jumps");
+    const auto torque = [&](double time, double start) {
+        std::array<AppliedBodyWrench, 4> loads;
+        Eigen::VectorXd empty;
+        driven.CalcAppliedForces(time, *context, empty, empty, loads, empty, start);
+        return loads[1].torque_about_point_newton_metres.y();
+    };
+    const double rate = 1 / (turn.points.back().time_seconds - turn.points.front().time_seconds);
+    Expect(std::abs(torque(0, -1) + 0.7) < 1e-12 && std::abs(torque(1, 1) + 0.7) < 1e-12 &&
+               std::abs(torque(0, 0) - (rate - 0.7)) < 1e-12 &&
+               std::abs(torque(1, 0) - (rate - 0.7)) < 1e-12,
+           "each rounded stop has a held side and a moving side");
 }
 
 void CheckPointToPointLinearRefusals() {

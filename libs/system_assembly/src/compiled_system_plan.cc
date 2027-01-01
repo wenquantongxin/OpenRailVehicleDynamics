@@ -117,7 +117,8 @@ void CompiledSystemPlan::CalcStateTimeDerivatives(
             " entries, but this system has " + std::to_string(state_size) +
             "; nothing was written");
     }
-    CalcMultibodyStateTimeDerivatives(context, EvaluateForceSources(context));
+    CalcMultibodyStateTimeDerivatives(
+        context, EvaluateForceSources(context, context.trial_interval_start_seconds_));
     const auto z = system_->internal_state_range();
     state_time_derivatives.head(z.start()) = context.multibody_state_time_derivatives_;
     state_time_derivatives.tail(z.size()) = context.internal_state_derivatives_;
@@ -291,8 +292,21 @@ std::optional<double> CompiledSystemPlan::NextRequiredStepTime(
     return *next;
 }
 
+void CompiledSystemPlan::BeginTrialInterval(SystemRuntimeContext& trial) const {
+    const auto* plan = system_->force_plan();
+    if (plan && !plan->rate_jump_times_seconds().empty())
+        trial.trial_interval_start_seconds_ = forces::RoundStepTimeToNanosecond(trial.time_seconds());
+}
+
+bool CompiledSystemPlan::ReachedDerivativeJump(const SystemRuntimeContext& trial) const {
+    if (!trial.trial_interval_start_seconds_) return false;
+    const auto jumps = system_->force_plan()->rate_jump_times_seconds();
+    const auto next = std::ranges::upper_bound(jumps, *trial.trial_interval_start_seconds_);
+    return next != jumps.end() && *next <= forces::RoundStepTimeToNanosecond(trial.time_seconds());
+}
+
 MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
-    SystemRuntimeContext& context) const {
+    SystemRuntimeContext& context, std::optional<double> interval_start_seconds) const {
     const MultibodyComponentView component =
         system_->GetMultibodyComponentView(context, derivative_component_);
 
@@ -307,7 +321,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
         vehicle->CalcAppliedForces(
             context.time_seconds(), component.context(), context.series_spring_damper_forces(),
             context.nominal_forces_, WrenchesIn(layout.vehicle, context.body_wrenches_),
-            zdot(states.series_force));
+            zdot(states.series_force), interval_start_seconds);
     }
     if (const auto* wheel_rail = system_->wheel_rail_contact_force_plan()) {
         const Stopwatch timed(context.wheel_rail_contact_is_timed_

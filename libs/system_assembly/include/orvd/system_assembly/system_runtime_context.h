@@ -53,7 +53,7 @@ struct HeldInputUpdate {
 
 /// The root runtime context for one `SystemInstance`.
 ///
-/// It owns exactly one time value, one multibody evaluation context, the
+/// It owns the current time, one multibody evaluation context, the
 /// force-element state that belongs to no body, and all admitted context-local
 /// data including the held inputs. Its owner decides whether a particular
 /// instance is the publicly accepted context or an integrator trial context.
@@ -104,6 +104,12 @@ class SystemRuntimeContext {
     [[nodiscard]] const HeldInputs& held_inputs() const { return held_inputs_; }
 
     [[nodiscard]] double time_seconds() const { return time_seconds_; }
+
+    /// A derivative worker evaluates the same side as the unperturbed trial.
+    /// This is not step history and is never committed to an accepted context.
+    void CopyTrialIntervalFrom(const SystemRuntimeContext& trial) {
+        trial_interval_start_seconds_ = trial.trial_interval_start_seconds_;
+    }
 
     /// The local projection branch currently held by this context for each
     /// unique wheel-rail carrier. It is accepted history in a public context
@@ -181,6 +187,7 @@ class SystemRuntimeContext {
     /// than this system's state.  It belongs to the context and not to the
     /// frozen plan, so two contexts never write the same buffer.
     Eigen::VectorXd multibody_state_time_derivatives_;
+    std::optional<double> trial_interval_start_seconds_;
 };
 
 }  // namespace orvd::system_assembly

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -165,6 +166,10 @@ class VehicleForcePlan {
     [[nodiscard]] std::span<const double> required_step_times_seconds() const {
         return required_step_times_seconds_;
     }
+    // Subset at which a commanded rate changes discontinuously across a table end.
+    [[nodiscard]] std::span<const double> rate_jump_times_seconds() const {
+        return rate_jump_times_seconds_;
+    }
 
     /// One force component of continuous state per series element, and none for
     /// any other family. The number of state components is therefore a property
@@ -211,7 +216,9 @@ class VehicleForcePlan {
     /// One wrench per end carried by a rigid body.
     [[nodiscard]] int body_wrench_count() const { return body_wrench_count_; }
 
-    /// Evaluates every element once against `context`.
+    /// Evaluates every element once against `context`. During integration the
+    /// interval start on the step clock selects the side of each rate jump.
+    /// Omit it for point values, including the interior slope at either knot.
     ///
     /// `series_forces` holds the current force state of each series element;
     /// fixed-axis linear elements precede point-to-point bilinear elements.
@@ -234,7 +241,8 @@ class VehicleForcePlan {
         const Eigen::Ref<const Eigen::VectorXd>& series_forces,
         const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
         std::span<multibody_model::AppliedBodyWrench> body_wrenches,
-        Eigen::Ref<Eigen::VectorXd> series_force_derivatives) const;
+        Eigen::Ref<Eigen::VectorXd> series_force_derivatives,
+        std::optional<double> interval_start_seconds = std::nullopt) const;
 
     /// Names and observations follow this family's input order.
     [[nodiscard]] std::string_view point_to_point_linear_spring_damper_name(int ordinal) const;
@@ -292,16 +300,19 @@ class VehicleForcePlan {
     struct RevoluteSpringDamperInputs {
         CompiledTimeFunction nominal_angle;
         CompiledTimeFunction additional_torque;
+        std::optional<double> first_rate_jump{};
+        std::optional<double> last_rate_jump{};
     };
     [[nodiscard]] RevoluteSpringDamperObservation EvaluateRevoluteSpringDamper(
         double time_seconds, const multibody_model::MultibodyEvaluationContext& context,
-        std::size_t index) const;
+        std::size_t index, std::optional<double> interval_start_seconds) const;
 
     const multibody_model::MultibodyModel* model_;
     VehicleForceElementCollection elements_;
     std::vector<RevoluteSpringDamperInputs> revolute_spring_damper_inputs_;
     std::vector<CompiledTimeFunction> prescribed_force_amplitudes_;
     std::vector<double> required_step_times_seconds_;
+    std::vector<double> rate_jump_times_seconds_;
     int body_wrench_count_{0};
 };
 
