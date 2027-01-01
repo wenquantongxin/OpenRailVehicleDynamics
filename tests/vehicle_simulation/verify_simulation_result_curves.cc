@@ -248,6 +248,67 @@ void VerifyCurves(const fs::path& directory) {
             "spring torque belongs to the element alone");
 }
 
+void VerifyTimeInputs(const fs::path& directory) {
+    fs::create_directories(directory);
+    auto metadata = OpenSimulationResultFile(directory / "metadata.json");
+    metadata << R"json({
+        "continuous_state_observation_contract":{"start_time_nanoseconds":0,
+          "terminal_time_nanoseconds":4000000,"sample_period_nanoseconds":1000000},
+        "physical_observation_contract":{}
+    })json";
+    metadata.close();
+    const auto forces = "prescribed_forces.tsv";
+    const auto commands = "revolute_spring_damper_commands.tsv";
+    constexpr auto header = "sample_index\ttime_nanoseconds\ttime_seconds\telement_name\t";
+    auto push = OpenSimulationResultFile(directory / forces);
+    push << header << "applied_force_newtons\tforce_on_opposite_in_world_x_newtons\t"
+         << "force_on_opposite_in_world_y_newtons\tforce_on_opposite_in_world_z_newtons\t"
+         << "application_point_in_world_x_meters\tapplication_point_in_world_y_meters\t"
+         << "application_point_in_world_z_meters\n";
+    auto motor = OpenSimulationResultFile(directory / commands);
+    motor << header << "nominal_angle_radians\tnominal_angular_velocity_radians_per_second\t"
+          << "additional_torque_newton_metres\n";
+    constexpr std::array scale{0, 2, -1, -2, 0};
+    for (std::size_t i = 0; i < scale.size(); ++i) {
+        const auto keys = std::to_string(i) + '\t' + std::to_string(i * kPeriod) +
+                          '\t' + std::to_string(i * 0.001) + '\t';
+        const int s = scale[i];
+        push << keys << "unit.push\t" << 7 * s << '\t' << 2 * s << '\t' << -3 * s << '\t' << 6 * s << "\t0.25\t-0.5\t1\n";
+        motor << keys << "motor\t" << 0.504 - 0.002 * i << "\t-2\t" << s << '\n';
+    }
+    push.close();
+    motor.close();
+
+    SimulationResultCurves result(directory);
+    const auto& f = result.channels(forces);
+    const std::array load{
+        Channel(f, "applied_force_newtons", "unit.push", "N"),
+        Channel(f, "force_on_opposite_in_world_x_newtons", "unit.push", "N"),
+        Channel(f, "force_on_opposite_in_world_y_newtons", "unit.push", "N"),
+        Channel(f, "force_on_opposite_in_world_z_newtons", "unit.push", "N"),
+        Channel(f, "application_point_in_world_x_meters", "unit.push", "m"),
+        Channel(f, "application_point_in_world_y_meters", "unit.push", "m"),
+        Channel(f, "application_point_in_world_z_meters", "unit.push", "m")};
+    Require(f.size() == load.size() && f[load.front()].reference_frame.empty(), "expected a signed scalar force");
+    for (std::size_t i = 1; i < load.size(); ++i)
+        Require(f[load[i]].reference_frame == "world", "the force vector and application point use world axes");
+    const auto peaks = result.ReadWindow(forces, load, 0, 4 * kPeriod, 1);
+    CheckSegment(peaks.at(0).segments.at(0), {{0, 0}, {kPeriod, 14}, {3 * kPeriod, -14}, {4 * kPeriod, 0}});
+    using Values = std::vector<std::optional<double>>;
+    const auto sample = result.ReadSample(forces, load, 3 * kPeriod - 1);
+    Require(sample.time_nanoseconds == 2 * kPeriod && sample.values == Values{-7, -2, 3, -6, 0.25, -0.5, 1},
+            "the cursor must read the original signed load and position between the plotted extrema");
+    const auto& c = result.channels(commands);
+    const std::array inputs{Channel(c, "nominal_angle_radians", "motor", "rad"),
+                            Channel(c, "nominal_angular_velocity_radians_per_second", "motor", "rad/s"),
+                            Channel(c, "additional_torque_newton_metres", "motor", "N·m")};
+    Require(c.size() == inputs.size() && std::ranges::all_of(c, [](const auto& ch) { return ch.reference_frame.empty(); }) &&
+                result.ReadSample(commands, inputs, 2 * kPeriod).values == Values{0.5, -2, -1},
+            "wrong revolute spring-damper commands");
+    const auto zoom = result.ReadWindow(commands, inputs, kPeriod, 3 * kPeriod, 8);
+    CheckSegment(zoom.at(2).segments.at(0), {{kPeriod, 2}, {2 * kPeriod, -1}, {3 * kPeriod, -2}});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -255,6 +316,7 @@ int main(int argc, char** argv) {
     try {
         WriteFixture(argv[1]);
         VerifyCurves(argv[1]);
+        VerifyTimeInputs(fs::path(argv[1]) / "time-inputs");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

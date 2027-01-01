@@ -153,8 +153,9 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
     assert "$.run.outputs" in failure.stderr and "unknown key" in failure.stderr, failure
 
 
-def verify_prescribed_force(command, template, root, scratch):
+def verify_prescribed_force(command, reader, template, root, scratch):
     rail = scratch / "straight/gz18.vehicle_project.json"
+    table = "prescribed_forces.tsv"
     for name, path in (("mechanical", template), ("rail", rail)):
         project = read_json(path)
         mechanics = project["model"]["vehicle_definition"]
@@ -171,13 +172,24 @@ def verify_prescribed_force(command, template, root, scratch):
         source = result.with_suffix(".vehicle_project.json")
         write_json(source, project)
         simulate(command, source, root, result)
-        with (result / "prescribed_forces.tsv").open() as stream:
+        with (result / table).open() as stream:
             for value, row in zip((0, 1, 2), csv.DictReader(stream, delimiter="\t"), strict=True):
                 assert row["element_name"] == "push"
                 assert float(row["applied_force_newtons"]) == value
                 for axis, component in zip("xyz", (.6, .8, 0)):
                     assert math.isclose(float(row[f"force_on_opposite_in_world_{axis}_newtons"]),
                                         value * component)
+        with result_reader(reader, result) as query:
+            assert table in query("open_result")["tables"]
+            channels = query("list_channels", table=table)["channels"]
+            titles = {c["quantity"]: c["title"] for c in channels}
+            assert len(titles) == 7 and all(c["object"] == "push" for c in channels)
+            assert titles["applied_force_newtons"] == {"en": "Applied force (signed)", "zh": "定向力（有符号）"}
+            for axis in "XYZ":
+                assert titles[f"force_on_opposite_in_world_{axis.lower()}_newtons"] == {
+                    "en": f"Force on opposite end {axis} (world)", "zh": f"对端受力 {axis} 分量（世界系）"}
+                assert titles[f"application_point_in_world_{axis.lower()}_meters"] == {
+                    "en": f"Application point {axis} (world)", "zh": f"作用点 {axis} 坐标（世界系）"}
 
 
 def verify_point_plane_contact(command, reader, template, root, scratch):
@@ -293,6 +305,7 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
                 torque = 2 * (1.35 - q) - .1 * speed
                 assert abs(float(row["torque_newton_metres"]) - torque) < 1e-8
         with result_reader(reader, output) as query:
+            assert commands not in query("open_result")["tables"]
             torque, = query("list_channels", table=table)["channels"]
             assert torque["unit"] == "N·m" and "joint_name" not in torque
             assert torque["title"] == {"en": "Revolute spring-damper torque",
@@ -322,6 +335,18 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
 
     inputs, loads = records(commands), records(table)
     assert len(inputs) == len(loads) == 42
+    with result_reader(reader, output) as query:
+        tables = query("open_result")["tables"]
+        assert commands in tables and table in tables and "prescribed_forces.tsv" not in tables
+        channels = query("list_channels", table=commands)["channels"]
+        assert len(channels) == 6 and {c["object"] for c in channels} == {"return", "constant"}
+        assert {c["quantity"]: c["title"] for c in channels} == {
+            "nominal_angle_radians": {"en": "Nominal angle", "zh": "名义角度"},
+            "nominal_angular_velocity_radians_per_second": {"en": "Nominal angular velocity", "zh": "名义角速度"},
+            "additional_torque_newton_metres": {"en": "Additional torque", "zh": "附加力矩"}}
+        sample = query("read_sample", table=commands, channel_indices=list(range(6)), time_nanoseconds=50_000_000)
+        rows = {r["element_name"]: r for r in inputs if r["time_nanoseconds"] == "50000000"}
+        assert sample["values"] == [float(rows[c["object"]][c["quantity"]]) for c in channels]
     for i, state in enumerate(records("continuous_states.tsv")):
         t = float(state["time_seconds"])
         u = t / .1
@@ -1170,7 +1195,7 @@ def main():
         ):
             verify_contact_case(command, service, executable, root, scratch / name, vehicle, line, dataset, recipe)
         verify_joint_reactions(command, reader, template, scratch / "smooth/irw.vehicle_project.json", root, scratch)
-        verify_prescribed_force(command, template, root, scratch)
+        verify_prescribed_force(command, reader, template, root, scratch)
         verify_track_without_contact(command, template, root, scratch)
         verify_project_snapshots(command, service, root, scratch / "smooth/irw.vehicle_project.json", scratch)
 

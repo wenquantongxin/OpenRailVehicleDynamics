@@ -154,6 +154,8 @@ class IndexedCurveTable {
             if (table == kHystereticSpringsFile) quantities = kHystereticSpringColumns;
             if (table == kPointPlaneContactsFile) quantities = kPointPlaneContactColumns;
             if (table == kRevoluteSpringDampersFile) quantities = kRevoluteSpringDamperColumns;
+            if (table == kRevoluteSpringDamperCommandsFile) quantities = kRevoluteSpringDamperCommandColumns;
+            if (table == kPrescribedForcesFile) quantities = kPrescribedForceColumns;
             if (table == kTyreObservationsFile) quantities = kTyreColumns;
             if (table == kJointReactionsFile) quantities = kJointReactionColumns;
             if (table == kJointReactionUniquenessFile) quantities = kJointReactionUniquenessColumns;
@@ -205,6 +207,7 @@ class SimulationResultCurves::Catalogue {
         for (const auto* file : {kObservationsFile, kContinuousStatesFile, kContactPatchesFile,
                                  kLinearDampersFile, kHystereticSpringsFile,
                                  kPointPlaneContactsFile, kRevoluteSpringDampersFile,
+                                 kRevoluteSpringDamperCommandsFile, kPrescribedForcesFile,
                                  kTyreObservationsFile, kJointReactionsFile,
                                  kJointReactionUniquenessFile, kCouplingTorquesFile,
                                  kCouplingForcesFile}) {
