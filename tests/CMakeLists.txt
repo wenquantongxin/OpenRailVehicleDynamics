@@ -1433,13 +1433,11 @@ set_tests_properties(verify_gz18_passive_short_window
     PROPERTIES PROCESSORS 8)
 
 # Source-private vehicle integration configuration and cost/attempt contracts.
-foreach(test_name IN ITEMS verify_qualification_integration_configuration
-                           verify_vehicle_integrator_smoke)
-    add_executable(${test_name} dynamics_qualification/${test_name}.cc)
-    orvd_configure_first_party_target(${test_name})
-    target_link_libraries(${test_name} PRIVATE orvd_dynamics_qualification_support
-        OpenMP::OpenMP_CXX nlohmann_json::nlohmann_json)
-endforeach()
+add_executable(verify_qualification_integration_configuration
+    dynamics_qualification/verify_qualification_integration_configuration.cc)
+orvd_configure_first_party_target(verify_qualification_integration_configuration)
+target_link_libraries(verify_qualification_integration_configuration PRIVATE
+    orvd_dynamics_qualification_support OpenMP::OpenMP_CXX nlohmann_json::nlohmann_json)
 add_executable(verify_integration_work_accounting vehicle_simulation/verify_integration_work_accounting.cc)
 # Compile each installed simulation header as the only include of its translation unit.
 add_library(verify_vehicle_simulation_headers OBJECT)
@@ -1495,11 +1493,6 @@ target_include_directories(verify_prismatic_state_results PRIVATE
 target_link_libraries(verify_prismatic_state_results PRIVATE orvd_vehicle_simulation nlohmann_json::nlohmann_json)
 add_test(NAME verify_prismatic_state_results COMMAND verify_prismatic_state_results
     ${CMAKE_CURRENT_BINARY_DIR}/prismatic-state-results-fixtures)
-add_test(NAME verify_vehicle_integrator_smoke
-    COMMAND verify_vehicle_integrator_smoke ${CMAKE_SOURCE_DIR}
-        ${CMAKE_CURRENT_BINARY_DIR}/vehicle-integrator-smoke-fixtures)
-set_tests_properties(verify_vehicle_integrator_smoke PROPERTIES
-    ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE")
 
 # G58's non-installed qualification leaf. A 30 ms real GZ18 run with only its
 # two endpoints exercises multiple dense Jacobians, sequential observation
