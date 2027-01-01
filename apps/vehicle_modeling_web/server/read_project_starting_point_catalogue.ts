@@ -57,8 +57,18 @@ function openingOf(value: unknown, what: string, catalogueDirectory: string, dat
     return { open: { command: 'new_project_from_template', arguments: { directory: path(fields, 'directory'), name } } };
   }
   if (kind === 'mechanism') {
-    const name = text(fieldsOf(source, ['name'], `${what}.${kind}`)['name'], `${what}.${kind}.name`);
-    return { open: { command: 'new_project_from_template', arguments: { directory: resolve(dataRoot, 'mechanism_library', name), name } } };
+    const at = `${what}.${kind}`;
+    const hasDirectory = typeof source === 'object' && source !== null && 'directory' in source;
+    const fields = fieldsOf(source, hasDirectory ? ['directory', 'name'] : ['name'], at);
+    const name = text(fields['name'], `${at}.name`);
+    let directory = name;
+    if (hasDirectory) {
+      directory = text(fields['directory'], `${at}.directory`);
+      if (directory === '.' || directory === '..' || /[\\/]|^[A-Za-z]:/.test(directory)) {
+        throw refused(`${at}.directory`, 'must be a single directory name');
+      }
+    }
+    return { open: { command: 'new_project_from_template', arguments: { directory: resolve(dataRoot, 'mechanism_library', directory), name } } };
   }
   if (kind === 'example') {
     const fields = fieldsOf(source, ['file', 'resources', 'run_template_path', 'simulation_settings_path'], `${what}.${kind}`);

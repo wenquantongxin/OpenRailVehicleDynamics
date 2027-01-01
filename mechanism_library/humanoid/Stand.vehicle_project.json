@@ -1,0 +1,202 @@
+{
+  "model": {
+    "vehicle_definition": {
+      "vehicle_name": "Stand",
+      "mechanical_definition_identifier": "Stand",
+      "mechanical_track_station_layout": {
+        "wheel_pair_station_reference_body_names": []
+      },
+      "rigid_bodies": [],
+      "fixed_frames": [],
+      "angle_driven_frames": [],
+      "revolute_joints": [],
+      "prismatic_joints": [],
+      "ball_rpy_joints": [],
+      "weld_joints": [],
+      "constraints": [],
+      "force_elements": [
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_A0",
+          "joint_name": "robot/J_Rotor_A0",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 0.0,
+          "additional_torque_newton_meters": 0.027420552272860353
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_A1",
+          "joint_name": "robot/J_Rotor_A1",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 0.0,
+          "additional_torque_newton_meters": -0.027420554269426717
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B00",
+          "joint_name": "robot/J_Rotor_B00",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": -0.48511753403560065,
+          "additional_torque_newton_meters": -0.006440265930623976
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B01",
+          "joint_name": "robot/J_Rotor_B01",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 39.32970263768245,
+          "additional_torque_newton_meters": 0.013925343229196904
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B02",
+          "joint_name": "robot/J_Rotor_B02",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": -7.995435673755845,
+          "additional_torque_newton_meters": 0.061181838758889086
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B03",
+          "joint_name": "robot/J_Rotor_B03",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": -22.680000000000003,
+          "additional_torque_newton_meters": 0.04273147913211432
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B10",
+          "joint_name": "robot/J_Rotor_B10",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 0.48511796794702794,
+          "additional_torque_newton_meters": 0.0064402659804611755
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B11",
+          "joint_name": "robot/J_Rotor_B11",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 39.329700308413535,
+          "additional_torque_newton_meters": 0.013925358448099799
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B12",
+          "joint_name": "robot/J_Rotor_B12",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 7.995435574271159,
+          "additional_torque_newton_meters": -0.061181839330847795
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_B13",
+          "joint_name": "robot/J_Rotor_B13",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 22.67999967028978,
+          "additional_torque_newton_meters": -0.04273147701970236
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_Becken",
+          "joint_name": "robot/J_Rotor_Becken",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 0.0,
+          "additional_torque_newton_meters": 8.171236459468689e-13
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_Spindel0l",
+          "joint_name": "robot/J_Rotor_Spindel0l",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 27.271285887335946,
+          "additional_torque_newton_meters": -0.05903712017321882
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_Spindel0r",
+          "joint_name": "robot/J_Rotor_Spindel0r",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 29.1929439519109,
+          "additional_torque_newton_meters": -0.0610866602199079
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_Spindel1l",
+          "joint_name": "robot/J_Rotor_Spindel1l",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 27.271284838104847,
+          "additional_torque_newton_meters": -0.059037119790308304
+        },
+        {
+          "kind": "revolute_spring_damper",
+          "name": "Motor_Spindel1r",
+          "joint_name": "robot/J_Rotor_Spindel1r",
+          "stiffness_newton_meters_per_radian": 1.34,
+          "damping_newton_meter_seconds_per_radian": 0.025,
+          "nominal_angle_radians": 29.19294465146091,
+          "additional_torque_newton_meters": -0.06108666064789879
+        }
+      ],
+      "active_torque_couples": [],
+      "tyre_road_contacts": []
+    },
+    "initial_state": {
+      "reference_frame": "world",
+      "free_bodies": [],
+      "revolute_joints": [],
+      "prismatic_joints": [],
+      "ball_rpy_joints": [],
+      "translational_spring_dampers": [],
+      "series_spring_viscous_dampers": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "point_to_point_hysteretic_springs": [],
+      "contact_carriers": [],
+      "tyre_lateral_forces": []
+    },
+    "wheel_rail_contact_declaration": null,
+    "visual_definition": null,
+    "element_groups": [],
+    "subsystems": [
+      {
+        "name": "robot",
+        "definition": {
+          "file": "Humanoid.json"
+        },
+        "initial_values": {}
+      }
+    ]
+  },
+  "run": {
+    "load_condition_identifier": "",
+    "gravitational_acceleration_meters_per_second_squared": 9.81,
+    "simulation": {
+      "core_count": 1,
+      "duration_nanoseconds": 6000000000,
+      "sample_period_nanoseconds": 5000000,
+      "frame_period_nanoseconds": 5000000,
+      "integration": {
+        "method": "radau5",
+        "relative_tolerance": 1e-09,
+        "generalized_position_absolute_tolerance": 1e-10,
+        "generalized_velocity_absolute_tolerance": 1e-09,
+        "maximum_internal_steps_per_advance": 1000000
+      }
+    },
+    "track": null,
+    "wheel_rail_contact": null
+  }
+}

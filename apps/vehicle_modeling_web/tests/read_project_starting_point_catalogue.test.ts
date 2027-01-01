@@ -71,7 +71,7 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
     [[{ ...fromExample, source: { example: { ...fromExample.source.example, file: 3 } } }], /A\.source\.example\.file/],
     [[{ ...fromTemplate, source: { vehicle_project_template: { directory: '../templates' } } }], /T\.source\.vehicle_project_template lacks 'name'/],
     [[{ ...fromTemplate, source: { vehicle_project_template: { directory: '', name: 'made_up' } } }], /T\.source\.vehicle_project_template\.directory/],
-    [[{ ...fromMechanism, source: { mechanism: { name: 'made_up', directory: '/data' } } }], /M\.source\.mechanism has the unknown key 'directory'/],
+    [[{ ...fromMechanism, source: { mechanism: { name: 'made_up', directory: '/data' } } }], /M\.source\.mechanism\.directory must be a single directory name/],
     [[fromExample, { ...fromTemplate, name: 'A' }], /'A' is listed twice/],
   ] as const) {
     assert.throws(() => parse(entries), message);

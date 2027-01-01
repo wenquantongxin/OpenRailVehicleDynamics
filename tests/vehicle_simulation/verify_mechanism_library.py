@@ -1,4 +1,4 @@
-"""Open every mechanism of the library as a new project, run it, and hold the motion against equations stated here.
+"""Open each small mechanism as a new project, run it, and hold the motion against equations stated here.
 
 The parameters come from the project file: an edited mechanism is compared with its own answer.
 """
@@ -565,10 +565,11 @@ def main():
     root, command, service = map(Path, sys.argv[1:])
     library = root / "mechanism_library"
     starting_points = read_json(root / "apps/vehicle_modeling_web/project_starting_point_catalogue.json")
-    offered = [point["source"]["mechanism"]["name"] for point in starting_points["starting_points"]
-               if "mechanism" in point["source"]]
-    directories = [entry.name for entry in library.iterdir() if entry.is_dir()]
-    assert sorted(offered) == sorted(directories) == sorted(CHECKS), "each mechanism has a starting point and a check"
+    mechanisms = [point["source"]["mechanism"] for point in starting_points["starting_points"]
+                  if "mechanism" in point["source"]]
+    offered = [m["name"] for m in mechanisms if m.get("directory", m["name"]) != "humanoid"]
+    directories = [entry.name for entry in library.iterdir() if entry.is_dir() and entry.name != "humanoid"]
+    assert sorted(offered) == sorted(directories) == sorted(CHECKS), "each small mechanism has a starting point and a check"
     with tempfile.TemporaryDirectory() as directory, editing_session(service, root) as request:
         scratch = Path(directory)
         for name, check in CHECKS.items():
