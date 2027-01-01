@@ -32,6 +32,9 @@ enum class BdfJacobianIncrementRule { kCvode, kToleranceRatio };
 struct CvodeBdf2Configuration final {
     ContinuousStateErrorTolerances tolerances;
     BdfJacobianIncrementRule jacobian_increment_rule{BdfJacobianIncrementRule::kCvode};
+    /// 0 always recomputes. 1 allows the first request after an explicit
+    /// held-torque tick to borrow a Jacobian computed in the preceding tick.
+    int maximum_jacobian_reuse_control_ticks{0};
 };
 struct CvodeBdf5Configuration final {
     ContinuousStateErrorTolerances tolerances;
@@ -80,6 +83,7 @@ struct EffectiveBdfSettings final {
     };
     std::optional<Projection> projection;
     std::optional<std::string> sundials_version;
+    int maximum_jacobian_reuse_control_ticks{};
 };
 
 struct EffectiveRadau5Settings final {

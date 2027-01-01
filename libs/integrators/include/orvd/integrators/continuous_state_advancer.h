@@ -150,6 +150,7 @@ struct ContinuousStateIntegrationStatistics final {
     std::uint64_t nonlinear_solver_iteration_count{};
     std::uint64_t nonlinear_solver_convergence_failure_count{};
     std::uint64_t linear_solver_setup_count{};
+    /// Jacobian requests, including those served from the preceding control tick.
     std::uint64_t jacobian_evaluation_count{};
     // Numerical execution identity, not an observed OpenMP team size. A value
     // of one denotes a serial dense finite-difference path; zero denotes a
@@ -158,6 +159,8 @@ struct ContinuousStateIntegrationStatistics final {
     // Largest teams observed by the system backend. Zero if the operation did not run.
     int peak_jacobian_worker_count{};
     int peak_contact_worker_count{};
+    /// Requests served without any finite-difference RHS evaluations.
+    std::uint64_t previous_tick_jacobian_reuse_count{};
 };
 
 /// The numerical-backend-independent advancement surface.

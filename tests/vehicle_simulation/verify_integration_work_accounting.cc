@@ -56,11 +56,13 @@ void CheckLedgerDeltasAndIdentity() {
                 ledger.epoch_count() == 1,
             "mechanical initialization is counted and worker zero is a real identity");
     auto current = Counted(5);
+    current.previous_tick_jacobian_reuse_count = 1;
     ledger.Capture(current);
     const auto captured = IntegrationWorkToJson(ledger);
     ledger.Capture(current);
     Require(IntegrationWorkToJson(ledger) == captured, "repeated snapshots add no work");
     current = Counted(8);
+    current.previous_tick_jacobian_reuse_count = 1;
     current.peak_jacobian_worker_count = 3;
     current.peak_contact_worker_count = 2;
     ledger.Capture(current);
@@ -76,9 +78,13 @@ void CheckLedgerDeltasAndIdentity() {
     auto next = initial;
     next.right_hand_side_evaluation_count = 4;
     next.successful_internal_step_count = 3;
+    next.jacobian_evaluation_count = 1;
+    next.previous_tick_jacobian_reuse_count = 1;
     next.peak_jacobian_worker_count = 1;
     next.peak_contact_worker_count = 3;
     ledger.Capture(next);
+    Require(ledger.total_statistics().previous_tick_jacobian_reuse_count == 2,
+            "a borrowed Jacobian is counted once per epoch, even across repeated snapshots");
     const auto work = IntegrationWorkToJson(ledger).at("integration_statistics");
     Require(work.at("peak_jacobian_worker_count") == 3 &&
                 work.at("peak_wheel_rail_contact_worker_count") == 3,

@@ -470,6 +470,11 @@ class MultibodyModel {
         const MultibodyEvaluationContext& source,
         MultibodyEvaluationContext* destination) const;
 
+    /// Compare the coefficients themselves, including joints at zero speed.
+    [[nodiscard]] bool SameJointDampingParameters(
+        const MultibodyEvaluationContext& left,
+        const MultibodyEvaluationContext& right) const;
+
     // --- Position kinematics ------------------------------------------------
 
     /// Where this body's own frame is, in the world.

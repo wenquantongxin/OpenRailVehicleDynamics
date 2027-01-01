@@ -1208,6 +1208,22 @@ void MultibodyModel::CopyJointDampingParameters(
     }
 }
 
+bool MultibodyModel::SameJointDampingParameters(
+    const MultibodyEvaluationContext& left,
+    const MultibodyEvaluationContext& right) const {
+    const Implementation& model = *implementation_;
+    Implementation::RequireOwnContext(model, &left, "read joint damping from");
+    Implementation::RequireOwnContext(model, &right, "read joint damping from");
+    for (const auto& index : model.tree_joint_) {
+        const auto& joint = model.tree_.get_joint(index);
+        if (joint.GetDampingVector(left.implementation_->tree_context().state()) !=
+            joint.GetDampingVector(right.implementation_->tree_context().state())) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // --- Position kinematics -----------------------------------------------------
 
 RigidPose MultibodyModel::CalcPoseInWorld(

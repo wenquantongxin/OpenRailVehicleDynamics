@@ -196,6 +196,7 @@ class SystemContinuousStateAdvancer::Implementation final {
             prior.nonlinear_solver_convergence_failure_count;
         work.linear_solver_setup_count += prior.linear_solver_setup_count;
         work.jacobian_evaluation_count += prior.jacobian_evaluation_count;
+        work.previous_tick_jacobian_reuse_count += prior.previous_tick_jacobian_reuse_count;
         work.peak_jacobian_worker_count =
             std::max(work.peak_jacobian_worker_count, prior.peak_jacobian_worker_count);
         work.peak_contact_worker_count =
@@ -393,7 +394,8 @@ class SystemContinuousStateAdvancer::Implementation final {
         system_->TimeWheelRailContact(*candidate_context_, false);
     }
 
-    void SynchronizeAfterAcceptedContextChange() {
+    void SynchronizeAfterAcceptedContextChange(bool held_torque_tick) {
+        const bool completed = !requires_synchronization_;
         requires_synchronization_ = true;
         if (system_->constraints() != nullptr &&
             accepted_context_->held_inputs().angles_radians !=
@@ -402,13 +404,22 @@ class SystemContinuousStateAdvancer::Implementation final {
                 "system continuous-state advancer: input angles cannot change on the way of a "
                 "system with constraints, which they might open");
         }
+        // Compare before the copy overwrites the previous endpoint and the
+        // interval that identifies a derivative jump coinciding with this tick.
+        const bool reuse = held_torque_tick && completed && backend_->has_fresh_jacobian() &&
+            !plan_->ReachedDerivativeJump(*candidate_context_) &&
+            system_->CanContinueWithHeldTorques(*accepted_context_, *candidate_context_);
         system_->CopyContinuousState(*accepted_context_, candidate_state_);
         plan_->SetStateWithHistory(*candidate_context_, accepted_context_->time_seconds(),
                                    candidate_state_, *accepted_context_);
         backend_->SynchronizeContextLocalDataFrom(*accepted_context_);
         plan_->BeginTrialInterval(*candidate_context_);
-        Backend().ReinitializeAfterExternalChange(
-            accepted_context_->time_seconds(), candidate_state_);
+        if (reuse) {
+            backend_->ReinitializeForHeldTorqueTick(accepted_context_->time_seconds(), candidate_state_);
+        } else {
+            Backend().ReinitializeAfterExternalChange(
+                accepted_context_->time_seconds(), candidate_state_);
+        }
         completed_intervals_ = {};
         requires_synchronization_ = false;
     }
@@ -508,7 +519,15 @@ SystemContinuousStateAdvancer::integration_statistics() const {
 }
 
 void SystemContinuousStateAdvancer::SynchronizeAfterAcceptedContextChange() {
-    try { implementation_->SynchronizeAfterAcceptedContextChange(); }
+    Synchronize(false);
+}
+
+void SystemContinuousStateAdvancer::SynchronizeAfterAcceptedContextChange(HeldTorqueControlTick) {
+    Synchronize(true);
+}
+
+void SystemContinuousStateAdvancer::Synchronize(bool held_torque_tick) {
+    try { implementation_->SynchronizeAfterAcceptedContextChange(held_torque_tick); }
     catch (const internal::CoordinateIntegrationFailure& failure) {
         internal::RethrowCoordinateNumericalFailure(failure);
     }

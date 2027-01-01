@@ -363,6 +363,11 @@ class SystemInstance {
     /// and their frame poses unchanged.
     void SetHeldInputs(SystemRuntimeContext& context, HeldInputUpdate update) const;
 
+    /// Before synchronization, check that only held torques may differ from
+    /// the committed state, step history and context-local physical parameters.
+    [[nodiscard]] bool CanContinueWithHeldTorques(
+        const SystemRuntimeContext& accepted, const SystemRuntimeContext& previous) const;
+
     /// Copies every currently admitted item of context-local data.
     ///
     /// These are joint damping, nominal forces, nominal rail offsets and held

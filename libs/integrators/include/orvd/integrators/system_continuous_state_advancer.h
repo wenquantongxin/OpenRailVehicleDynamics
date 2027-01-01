@@ -26,6 +26,9 @@ class SystemRuntimeContext;
 
 namespace orvd::integrators {
 
+/// The controller has supplied a new hold, possibly with the same torque values.
+struct HeldTorqueControlTick final {};
+
 /// The ordered sample times must span the complete accepted-to-target interval.
 void RequireValidStateSampleTimes(double accepted_time_seconds, double target_time_seconds,
                                   std::span<const double> sample_times_seconds);
@@ -144,10 +147,17 @@ class SystemContinuousStateAdvancer final {
     ///
     /// Call this after an external change to the accepted state or context-local
     /// physical parameters, or after a failure once the backend was entered.
-    /// The accepted history must correspond to the new state.
+    /// The accepted history must correspond to the new state. This overload
+    /// always discards any previous Jacobian, even at an identical endpoint.
     void SynchronizeAfterAcceptedContextChange();
 
+    /// Same synchronization for a control tick that only updates held torques.
+    /// With BDF2 reuse enabled, an unchanged endpoint and unchanged physical
+    /// parameters allow the first Jacobian request to use the preceding tick.
+    void SynchronizeAfterAcceptedContextChange(HeldTorqueControlTick);
+
    private:
+    void Synchronize(bool held_torque_tick);
     class Implementation;
     std::unique_ptr<Implementation> implementation_;
 };

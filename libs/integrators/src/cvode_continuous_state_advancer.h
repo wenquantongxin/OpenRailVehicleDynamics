@@ -35,7 +35,8 @@ class CvodeContinuousStateAdvancer final : public ContinuousStateAdvancer {
         Eigen::VectorXd initial_continuous_state,
         ContinuousStateErrorTolerances tolerances,
         internal::MaximumBdfOrder maximum_bdf_order,
-        BdfJacobianIncrementRule increment_rule = BdfJacobianIncrementRule::kCvode);
+        BdfJacobianIncrementRule increment_rule = BdfJacobianIncrementRule::kCvode,
+        int maximum_jacobian_reuse_control_ticks = 0);
     ~CvodeContinuousStateAdvancer() override;
 
     CvodeContinuousStateAdvancer(const CvodeContinuousStateAdvancer&) = delete;
@@ -59,6 +60,9 @@ class CvodeContinuousStateAdvancer final : public ContinuousStateAdvancer {
         double committed_time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& committed_continuous_state)
         override;
+    [[nodiscard]] bool has_fresh_jacobian() const;
+    void ReinitializeForHeldTorqueTick(
+        double time_seconds, const Eigen::Ref<const Eigen::VectorXd>& state);
     [[nodiscard]] std::optional<ContinuousStateDenseOutputInterval>
     dense_output_interval() const override;
     void CopyDenseState(

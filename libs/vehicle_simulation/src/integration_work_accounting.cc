@@ -9,7 +9,7 @@ namespace {
 
 using Statistics = IntegrationWorkLedger::Statistics;
 using CounterMember = std::uint64_t Statistics::*;
-constexpr std::array<CounterMember, 8> kCounters{
+constexpr std::array<CounterMember, 9> kCounters{
     &Statistics::successful_internal_step_count,
     &Statistics::right_hand_side_evaluation_count,
     &Statistics::linear_solver_right_hand_side_evaluation_count,
@@ -17,7 +17,8 @@ constexpr std::array<CounterMember, 8> kCounters{
     &Statistics::nonlinear_solver_iteration_count,
     &Statistics::nonlinear_solver_convergence_failure_count,
     &Statistics::linear_solver_setup_count,
-    &Statistics::jacobian_evaluation_count};
+    &Statistics::jacobian_evaluation_count,
+    &Statistics::previous_tick_jacobian_reuse_count};
 
 }  // namespace
 

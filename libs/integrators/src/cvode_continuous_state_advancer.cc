@@ -157,7 +157,8 @@ class CvodeContinuousStateAdvancer::Implementation final {
                    Eigen::VectorXd initial_continuous_state,
                    ContinuousStateErrorTolerances tolerances,
                    internal::MaximumBdfOrder maximum_bdf_order,
-                   BdfJacobianIncrementRule increment_rule)
+                   BdfJacobianIncrementRule increment_rule,
+                   int maximum_jacobian_reuse_control_ticks)
         : rhs_(&rhs),
           state_size_(rhs.continuous_state_size()),
           maximum_bdf_order_(
@@ -170,6 +171,13 @@ class CvodeContinuousStateAdvancer::Implementation final {
           public_state_(std::move(initial_continuous_state)),
           serial_batch_(rhs, public_state_.size()) {
         ValidateConstruction(tolerances);
+        if (maximum_jacobian_reuse_control_ticks != 0) {
+            if (maximum_bdf_order_ != 2 || maximum_jacobian_reuse_control_ticks != 1) {
+                throw std::invalid_argument(
+                    "maximum_jacobian_reuse_control_ticks must be 0 or 1 for BDF2 and 0 for BDF5");
+            }
+            saved_jacobian_.resize(state_size_, state_size_);
+        }
         InitializeResources(tolerances);
     }
 
@@ -196,7 +204,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
                     N_VGetArrayPointer(resources_.absolute_tolerances), state_size_),
                 kLinearSetupFrequency, kJacobianEvaluationFrequency,
                 internal::kMaximumInternalStepsPerPublicAdvance, kStabilityLimitDetection,
-                projection_, SundialsVersion()};
+                projection_, SundialsVersion(), saved_jacobian_.size() != 0 ? 1 : 0};
     }
 
     [[nodiscard]] ContinuousStateIntegrationStatistics Statistics() const {
@@ -230,7 +238,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
         RequireCvodeSuccess(
             CVodeGetNumJacEvals(resources_.memory, &jacobian_evaluations),
             "CVodeGetNumJacEvals");
-        return ContinuousStateIntegrationStatistics{
+        ContinuousStateIntegrationStatistics work{
             RequireNonnegativeCount(steps, "CVodeGetNumSteps"),
             RequireNonnegativeCount(rhs_evaluations,
                                     "CVodeGetNumRhsEvals"),
@@ -247,6 +255,8 @@ class CvodeContinuousStateAdvancer::Implementation final {
             RequireNonnegativeCount(jacobian_evaluations,
                                     "CVodeGetNumJacEvals"),
             derivative_batch_->requested_worker_count()};
+        work.previous_tick_jacobian_reuse_count = previous_tick_jacobian_reuse_count_;
+        return work;
     }
 
     void AttachDerivativeBatch(internal::DerivativeBatch& batch) {
@@ -361,9 +371,18 @@ class CvodeContinuousStateAdvancer::Implementation final {
             backend_time == stop_time_seconds};
     }
 
+    [[nodiscard]] bool has_fresh_jacobian() const {
+        return jacobian_source_ == JacobianSource::kCurrentTick;
+    }
+
     void Reinitialize(
         double committed_time_seconds,
-        const Eigen::Ref<const Eigen::VectorXd>& committed_continuous_state) {
+        const Eigen::Ref<const Eigen::VectorXd>& committed_continuous_state,
+        bool held_torque_tick) {
+        // Borrowing a matrix never renews it. Only a fresh evaluation in
+        // the tick just completed can supply the next tick's first request.
+        const bool carry = held_torque_tick && has_fresh_jacobian();
+        jacobian_source_ = JacobianSource::kNone;
         if (!std::isfinite(committed_time_seconds)) {
             throw std::invalid_argument(
                 "CVODE continuous-state advancer: committed time must be "
@@ -393,6 +412,8 @@ class CvodeContinuousStateAdvancer::Implementation final {
         public_state_ = committed_continuous_state;
         public_time_seconds_ = committed_time_seconds;
         jacobian_rhs_evaluations_ = 0;
+        previous_tick_jacobian_reuse_count_ = 0;
+        if (carry) jacobian_source_ = JacobianSource::kPreviousTick;
         needs_reinitialization_ = false;
     }
 
@@ -575,6 +596,14 @@ class CvodeContinuousStateAdvancer::Implementation final {
                     "Jacobian callback received incompatible storage");
             }
 
+            if (self.jacobian_source_ == JacobianSource::kPreviousTick) {
+                self.jacobian_source_ = JacobianSource::kNone;
+                std::copy_n(self.saved_jacobian_.data(), self.saved_jacobian_.size(),
+                            SUNDenseMatrix_Data(jacobian));
+                ++self.previous_tick_jacobian_reuse_count_;
+                self.backend_exception_ = nullptr;
+                return 0;
+            }
             self.calc_increments_(self, time_seconds, state, state_derivatives, error_weights);
             const Eigen::Map<const Eigen::VectorXd> state_view(
                 N_VGetArrayPointer(state), self.state_size_);
@@ -619,6 +648,13 @@ class CvodeContinuousStateAdvancer::Implementation final {
                         (self.perturbed_derivatives_(row, column) -
                          baseline_derivative_data[row]);
                 }
+            }
+            // CVODE will overwrite J with I - gamma J and factor it in place.
+            if (self.saved_jacobian_.size() != 0) {
+                self.saved_jacobian_ = Eigen::Map<const Eigen::MatrixXd>(
+                    SUNDenseMatrix_Data(jacobian), self.state_size_, self.state_size_);
+                self.jacobian_source_ = self.saved_jacobian_.allFinite()
+                    ? JacobianSource::kCurrentTick : JacobianSource::kNone;
             }
             self.backend_exception_ = nullptr;
             return 0;
@@ -766,6 +802,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
 
     void MarkBackendFailure() {
         dense_interval_.reset();
+        jacobian_source_ = JacobianSource::kNone;
         needs_reinitialization_ = true;
     }
 
@@ -784,6 +821,10 @@ class CvodeContinuousStateAdvancer::Implementation final {
     Eigen::MatrixXd trial_states_;
     Eigen::MatrixXd perturbed_derivatives_;
     std::uint64_t jacobian_rhs_evaluations_{0};
+    enum class JacobianSource { kNone, kCurrentTick, kPreviousTick };
+    Eigen::MatrixXd saved_jacobian_;
+    JacobianSource jacobian_source_{JacobianSource::kNone};
+    std::uint64_t previous_tick_jacobian_reuse_count_{0};
     std::optional<ContinuousStateDenseOutputInterval> dense_interval_;
     std::exception_ptr backend_exception_;
     bool needs_reinitialization_{false};
@@ -795,10 +836,12 @@ CvodeContinuousStateAdvancer::CvodeContinuousStateAdvancer(
     Eigen::VectorXd initial_continuous_state,
     ContinuousStateErrorTolerances tolerances,
     internal::MaximumBdfOrder maximum_bdf_order,
-    BdfJacobianIncrementRule increment_rule)
+    BdfJacobianIncrementRule increment_rule,
+    int maximum_jacobian_reuse_control_ticks)
     : implementation_(std::make_unique<Implementation>(
           rhs, initial_time_seconds, std::move(initial_continuous_state),
-          std::move(tolerances), maximum_bdf_order, increment_rule)) {}
+          std::move(tolerances), maximum_bdf_order, increment_rule,
+          maximum_jacobian_reuse_control_ticks)) {}
 
 CvodeContinuousStateAdvancer::~CvodeContinuousStateAdvancer() = default;
 
@@ -850,7 +893,16 @@ void CvodeContinuousStateAdvancer::ReinitializeAfterExternalChange(
     double committed_time_seconds,
     const Eigen::Ref<const Eigen::VectorXd>& committed_continuous_state) {
     implementation_->Reinitialize(committed_time_seconds,
-                                  committed_continuous_state);
+                                  committed_continuous_state, false);
+}
+
+bool CvodeContinuousStateAdvancer::has_fresh_jacobian() const {
+    return implementation_->has_fresh_jacobian();
+}
+
+void CvodeContinuousStateAdvancer::ReinitializeForHeldTorqueTick(
+    double time_seconds, const Eigen::Ref<const Eigen::VectorXd>& state) {
+    implementation_->Reinitialize(time_seconds, state, true);
 }
 
 std::optional<ContinuousStateDenseOutputInterval>

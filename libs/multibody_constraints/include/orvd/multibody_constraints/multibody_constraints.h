@@ -33,6 +33,9 @@ class ConstraintWorkspace final {
 
     // Same motion, separate workspaces. Shares only the geometry established at the start.
     void ShareStartFrom(const ConstraintWorkspace& source) { start_ = source.start_; }
+    [[nodiscard]] bool SharesStartWith(const ConstraintWorkspace& other) const {
+        return start_ && start_ == other.start_;
+    }
 
     // g, in metres, or in radians to first order.
     [[nodiscard]] const Eigen::VectorXd& position_errors() const { return position_errors_; }

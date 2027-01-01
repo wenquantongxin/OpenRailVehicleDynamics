@@ -92,11 +92,13 @@ struct CvodeRuntime final {
         const bool distinct = system.uses_distinct_finite_difference_method();
         batch = MakeDerivativeBatch(system, plan, candidate, forces, system.continuous_state_size(),
                                     make_context, distinct ? make_context() : nullptr);
+        int reuse_ticks = 0;
+        if constexpr (Order == 2) reuse_ticks = configuration.maximum_jacobian_reuse_control_ticks;
         advancer = std::make_unique<CvodeContinuousStateAdvancer>(
             rhs, accepted.time_seconds(), initial,
             std::move(configuration.tolerances),
             Order == 2 ? MaximumBdfOrder::kSecond : MaximumBdfOrder::kFifth,
-            configuration.jacobian_increment_rule);
+            configuration.jacobian_increment_rule, reuse_ticks);
         if (batch) {
             DenseFiniteDifferenceJacobianRegistration::Attach(*advancer, *batch);
         }
@@ -256,7 +258,7 @@ class SystemContinuousStateBackend::Implementation final {
         return std::visit([&](const auto& runtime) {
             auto work = runtime->advancer->integration_statistics();
             work.peak_contact_worker_count = candidate_->peak_contact_worker_count();
-            if (work.jacobian_evaluation_count != 0) {
+            if (work.jacobian_evaluation_count > work.previous_tick_jacobian_reuse_count) {
                 work.peak_jacobian_worker_count = 1;
                 if (runtime->batch) runtime->batch->IncludeWorkerCounts(work);
             }
@@ -284,6 +286,14 @@ class SystemContinuousStateBackend::Implementation final {
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& accepted) {
         std::visit([&](auto& runtime) { runtime->SynchronizeContextLocalDataFrom(accepted); }, runtime_);
+    }
+    bool has_fresh_jacobian() const {
+        const auto* bdf2 = std::get_if<std::unique_ptr<CvodeBdf2Runtime>>(&runtime_);
+        return bdf2 && (*bdf2)->advancer->has_fresh_jacobian();
+    }
+    void ReinitializeForHeldTorqueTick(double time, const Eigen::VectorXd& state) {
+        std::get<std::unique_ptr<CvodeBdf2Runtime>>(runtime_)->advancer
+            ->ReinitializeForHeldTorqueTick(time, state);
     }
     void NotifyStepHistoryUpdate() {
         std::visit([](auto& runtime) { runtime->NotifyStepHistoryUpdate(); }, runtime_);
@@ -338,6 +348,15 @@ SystemContinuousStateBackend::parallel_jacobian_timings() const {
 void SystemContinuousStateBackend::SynchronizeContextLocalDataFrom(
     const system_assembly::SystemRuntimeContext& accepted_context) {
     implementation_->SynchronizeContextLocalDataFrom(accepted_context);
+}
+
+bool SystemContinuousStateBackend::has_fresh_jacobian() const {
+    return implementation_->has_fresh_jacobian();
+}
+
+void SystemContinuousStateBackend::ReinitializeForHeldTorqueTick(
+    double time_seconds, const Eigen::VectorXd& state) {
+    implementation_->ReinitializeForHeldTorqueTick(time_seconds, state);
 }
 
 void SystemContinuousStateBackend::NotifyStepHistoryUpdate() {

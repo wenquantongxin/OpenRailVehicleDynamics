@@ -65,6 +65,8 @@ class SystemContinuousStateBackend final {
     parallel_jacobian_timings() const;
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& accepted_context);
+    [[nodiscard]] bool has_fresh_jacobian() const;
+    void ReinitializeForHeldTorqueTick(double time_seconds, const Eigen::VectorXd& state);
 
     /// Account for a step history update outside the continuous state.
     /// Invalidate any affected linearization without restarting the method.

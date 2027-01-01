@@ -104,6 +104,46 @@ int AdvanceFullyAndObserveMaximumOrder(
     return maximum_observed_order;
 }
 
+void CheckFirstRequestAfterControlTick() {
+    struct SwitchedRhs final : ContinuousStateRhs {
+        bool active{};
+        int continuous_state_size() const override { return 1; }
+        void CalcTimeDerivatives(double time, const Eigen::Ref<const Eigen::VectorXd>& y,
+                                 Eigen::Ref<Eigen::VectorXd> result) override {
+            const double damping = active || time < 0.5 ? 32.0 : 0.0;
+            result[0] = (active ? 1.0 : 0.0) - damping * y[0];
+        }
+    } rhs;
+    Eigen::VectorXd state = Eigen::VectorXd::Zero(1);
+    CvodeContinuousStateAdvancer advancer(
+        rhs, 0.0, state, {0.0, Eigen::VectorXd::Ones(1)}, MaximumBdfOrder::kSecond,
+        BdfJacobianIncrementRule::kCvode, 1);
+    // Keep y = 0 while J changes from -32 to zero. Borrowing the first
+    // matrix would avoid the convergence failure below.
+    for (int i = 1; i <= 64; ++i)
+        AdvanceFullyAndObserveMaximumOrder(advancer, i / 64.0);
+    Expect(advancer.integration_statistics().jacobian_evaluation_count >= 2,
+           "the first tick computes a replacement Jacobian");
+    rhs.active = true;
+    advancer.ReinitializeForHeldTorqueTick(1.0, state);
+    // The first trial has h = 1/8. With the borrowed zero Jacobian the
+    // iteration multiplies errors by -4. At h/4 the new J = -32 solves it.
+    const auto step = advancer.AdvanceOneInternalStepToward(5.0, state);
+    const auto work = advancer.integration_statistics();
+    Expect(work.nonlinear_solver_convergence_failure_count == 1 &&
+               work.error_test_failure_count == 0 && step.end_time_seconds == 1.0 + 1.0 / 32 &&
+               state[0] == 1.0 / 64,
+           "a stale Jacobian causes one convergence failure and a quarter-step retry");
+    Expect(work.jacobian_evaluation_count == 2 && work.previous_tick_jacobian_reuse_count == 1 &&
+               work.linear_solver_right_hand_side_evaluation_count == 1,
+           "the retry computes a fresh column");
+    advancer.ReinitializeForHeldTorqueTick(step.end_time_seconds, state);
+    (void)advancer.AdvanceOneInternalStepToward(5.0, state);
+    Expect(advancer.integration_statistics().previous_tick_jacobian_reuse_count == 1 &&
+               advancer.integration_statistics().nonlinear_solver_convergence_failure_count == 0,
+           "the next tick borrows the replacement Jacobian");
+}
+
 class SupportedMass final : public ContinuousStateRhs {
    public:
     static constexpr double kMass = 10.0;
@@ -414,6 +454,7 @@ void CheckPerInstanceBdfOrderIdentity() {
 }  // namespace
 
 int main() {
+    CheckFirstRequestAfterControlTick();
     CheckPerInstanceBdfOrderIdentity();
     CheckSerialFailure();
     Expect(orvd::integrators::CvodeBdf2Configuration{MakeTolerances()}.jacobian_increment_rule ==

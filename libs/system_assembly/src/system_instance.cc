@@ -427,6 +427,25 @@ void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,
     }
 }
 
+bool SystemInstance::CanContinueWithHeldTorques(
+    const SystemRuntimeContext& accepted, const SystemRuntimeContext& previous) const {
+    return accepted.issuer_ == identity_ && previous.issuer_ == identity_ &&
+           held_active_torque_count() != 0 &&
+           accepted.time_seconds() == previous.time_seconds() &&
+           accepted.generalized_positions() == previous.generalized_positions() &&
+           accepted.generalized_velocities() == previous.generalized_velocities() &&
+           accepted.internal_state_ == previous.internal_state_ &&
+           accepted.held_inputs().angles_radians == previous.held_inputs().angles_radians &&
+           accepted.nominal_forces() == previous.nominal_forces() &&
+           accepted.nominal_rail_offsets_meters_ == previous.nominal_rail_offsets_meters_ &&
+           std::ranges::equal(accepted.wheel_rail_projection_station_hints_meters(),
+                              previous.wheel_rail_projection_station_hints_meters()) &&
+           (!accepted.constraint_workspace_ ||
+            accepted.constraint_workspace_->SharesStartWith(*previous.constraint_workspace_)) &&
+           multibody_model().SameJointDampingParameters(
+               *accepted.multibody_context_, *previous.multibody_context_);
+}
+
 void SystemInstance::CopyContextLocalData(
     const SystemRuntimeContext& source,
     SystemRuntimeContext& destination) const {

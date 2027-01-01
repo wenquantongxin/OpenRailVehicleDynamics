@@ -6,12 +6,14 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <Eigen/Dense>
 
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -525,6 +527,100 @@ void CheckCommitAndDampingSynchronization(
            "the other context retains its original damping parameter");
 }
 
+void CheckHeldTorqueTicks() {
+    using orvd::integrators::BdfJacobianIncrementRule;
+    using orvd::integrators::CvodeBdf2Configuration;
+    using orvd::integrators::EffectiveBdfSettings;
+    using orvd::integrators::HeldTorqueControlTick;
+    MultibodyModel model;
+    const auto rotor = model.AddRigidBody("rotor", MakeInertia(1, 1));
+    const auto parent = model.world_frame(), child = model.body_frame(rotor);
+    const Eigen::Vector3d axis = Eigen::Vector3d::UnitY();
+    const auto hinge = model.AddRevoluteJoint("hinge", parent, child, axis, 0.0);
+    for (const auto* name : {"axis", "reaction"}) {
+        const auto body = model.AddRigidBody(name, MakeInertia(1, 1));
+        model.AddWeldJoint(std::string("fixed_") + name, parent, model.body_frame(body));
+    }
+    model.SetGravityVector(Eigen::Vector3d::Zero());
+    model.Finalize();
+    const orvd::forces::ActiveTorqueCouplePlan torque(
+        model, {{"drive", "axis", "rotor", "reaction"}});
+    const orvd::forces::TimeCurve angle{
+        orvd::forces::TimeInterpolation::kNaturalCubic, {{1.0, 0.0}, {2.0, 1.0}}};
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.revolute_spring_dampers.push_back(
+        {"damper", {parent}, {child}, hinge, axis, {0.0, 1.0, angle, 0.0}});
+    const orvd::forces::VehicleForcePlan forces(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &forces, .active_torque = &torque});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    const auto run = [&](int workers, BdfJacobianIncrementRule rule, int limit) {
+        auto state = system.CreateDefaultRuntimeContext(0);
+        state->SetCoreCount(workers);
+        const SystemIntegrationConfiguration config{CvodeBdf2Configuration{MakeTolerances(2), rule, limit}};
+        SystemContinuousStateAdvancer advancer(system, plan, *state, config, NoCallTimeAppliedForces{});
+        Expect(std::get<EffectiveBdfSettings>(advancer.effective_settings().method)
+                       .maximum_jacobian_reuse_control_ticks == limit,
+               "the BDF2 control tick limit is reported");
+        const auto sync = [&] { advancer.SynchronizeAfterAcceptedContextChange(HeldTorqueControlTick{}); };
+        const auto advance = [&](double end, bool borrowed) {
+            advancer.AdvanceTo(end);
+            const auto s = advancer.integration_statistics();
+            Expect(s.jacobian_evaluation_count > 0 &&
+                       s.previous_tick_jacobian_reuse_count == (borrowed ? 1u : 0u) &&
+                       s.linear_solver_right_hand_side_evaluation_count ==
+                           2 * (s.jacobian_evaluation_count - s.previous_tick_jacobian_reuse_count),
+                   "only a new rotor Jacobian evaluates two columns");
+            Expect((s.peak_jacobian_worker_count != 0) ==
+                       (s.linear_solver_right_hand_side_evaluation_count != 0),
+                   "borrowing alone does not start a worker team");
+        };
+        sync();
+        advance(.125, false);
+        sync();
+        advance(.25, limit == 1);
+        sync();
+        advance(.375, false);  // No fresh J in the preceding stationary tick.
+        advancer.SynchronizeAfterAcceptedContextChange();
+        advance(.5, false);
+        auto component = system.GetMultibodyComponentView(*state, system.multibody_component());
+        model.SetRevoluteJointDampingCoefficient(&component.context(), hinge, 1.0);
+        sync();
+        advance(.625, false);  // Same state and damping torque, different derivative.
+        sync();
+        sync();
+        advance(.75, false);
+        system.SetHeldInputs(*state, {.torques_newton_metres = std::array{1.0}});
+        sync();
+        advance(.875, limit == 1);
+        Eigen::Vector2d y;
+        system.CopyContinuousState(*state, y);
+        const double omega = (1 - std::exp(-.25)) / 2;
+        Expect(Near(y[0], (.125 - omega) / 2) && Near(y[1], omega),
+               "a unit torque drives the unit rotor against both dampers");
+        system.SetContinuousState(*state, Eigen::Vector2d::Zero());
+        sync();
+        advance(1.0, false);
+        sync();
+        advance(1.125, false);  // The command rate changed at t = 1.
+        ExpectExceptionContaining([&] {
+            (void)advancer.AdvanceToWithDenseStateSamples(1.25, std::array{1.125, 1.25},
+                [](double) { throw std::runtime_error("stop the advance"); });
+        }, "stop the advance", "the step callback aborts the tick");
+        Expect(state->time_seconds() == 1.125, "a failed tick retains the public endpoint");
+        sync();
+        advance(1.25, false);
+        system.CopyContinuousState(*state, y);
+        return y;
+    };
+    for (int invalid : {-1, 2})
+        ExpectInvalidArgument([&] { run(1, BdfJacobianIncrementRule::kCvode, invalid); },
+                              "BDF2 accepts only zero or one control tick");
+    run(1, BdfJacobianIncrementRule::kCvode, 0);
+    for (auto rule : {BdfJacobianIncrementRule::kCvode, BdfJacobianIncrementRule::kToleranceRatio})
+        Expect(run(1, rule, 1) == run(2, rule, 1), "worker count does not change the rotor state");
+}
+
 void CheckTwoCommandGrids(TestIntegrationMethod recipe) {
     MultibodyModel model;
     const auto body = model.AddRigidBody("rotor", MakeInertia(1.0, 1.0));
@@ -865,6 +961,7 @@ void CheckForeignAcceptedContextIsRejected() {
 }  // namespace
 
 int main() {
+    CheckHeldTorqueTicks();
     CheckAtomicAcceptedTimeAndState();
     CheckSystemIntegrationRecipeIdentity();
     for (auto method : {TestIntegrationMethod::kCvodeBdf2, TestIntegrationMethod::kCvodeBdf5,
