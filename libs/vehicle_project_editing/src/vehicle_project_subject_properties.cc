@@ -1,9 +1,11 @@
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -506,6 +508,64 @@ std::expected<const PropertyDescription*, std::string> DescribeElementProperty(
                                " has no property named '" + std::string(property_name) + "'");
     }
     return std::to_address(described);
+}
+
+std::variant<forces::TimeFunctionSample, TimeCurvePlot> PreviewTimeValue(
+    const forces::TimeValue& input, const std::string& field, bool with_derivative,
+    std::optional<std::array<double, 2>> range, std::size_t pixel_width) {
+    if (pixel_width == 0 || pixel_width > 4096)
+        throw std::invalid_argument("the time plot width must be between 1 and 4096 pixels");
+    if (range && (!std::isfinite((*range)[0]) || !std::isfinite((*range)[1]) ||
+                  (*range)[0] >= (*range)[1]))
+        throw std::invalid_argument("a time plot needs an increasing finite range");
+
+    std::vector<double> stops;
+    const forces::CompiledTimeFunction function(input, field, stops);
+    const auto* curve = std::get_if<forces::TimeCurve>(&input);
+    if (!curve) return function.Evaluate(0.0);
+
+    const auto& points = curve->points;
+    const double first = points.front().time_seconds, last = points.back().time_seconds;
+    const auto [left, right] = range.value_or(std::array{first, last});
+    std::vector<double> times;
+    for (std::size_t i = 0; i <= pixel_width; ++i)
+        times.push_back(std::lerp(left, right, static_cast<double>(i) / pixel_width));
+
+    // Mark the stated knots, even when a nearly uniform spline uses a regular grid.
+    TimeCurvePlot plot;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto [time, value] = points[i];
+        if (left <= time && time <= right) {
+            times.push_back(time);
+            plot.nodes.push_back({time, value});
+        }
+        if (i > 0) {
+            const double mid = std::midpoint(points[i - 1].time_seconds, time);
+            if (left <= mid && mid <= right) times.push_back(mid);
+        }
+    }
+    std::ranges::sort(times);
+    times.erase(std::ranges::unique(times).begin(), times.end());
+
+    // Keep the flat holds separate from the one-sided slopes at the two knots.
+    std::vector<TimeCurvePlot::Point> inside;
+    for (double time : times) {
+        const auto [value, rate] = function.Evaluate(time);
+        if (!std::isfinite(value) || (with_derivative && !std::isfinite(rate)))
+            throw std::invalid_argument(field + " has a non-finite preview value");
+        plot.values.push_back({time, value});
+        if (!with_derivative) continue;
+        if (time == left && left < first)
+            plot.derivative_segments.push_back({{left, rate}, {std::min(first, right), rate}});
+        if (first <= time && time <= last) inside.push_back({time, rate});
+        if (time == first || time == last) plot.derivative_endpoints.push_back({time, rate});
+        if (time == right) {
+            if (!inside.empty()) plot.derivative_segments.push_back(std::move(inside));
+            if (right > last)
+                plot.derivative_segments.push_back({{std::max(last, left), rate}, {right, rate}});
+        }
+    }
+    return plot;
 }
 
 std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(

@@ -392,6 +392,11 @@
 //     A seam indexed beyond the table shifts with insertions and removals before it.
 //     Returns the selected subject. A sequence subject in get_properties also receives
 //     sequence_table with typed columns, units, row labels and cells, and insert choices.
+//   preview_time_value {kind, optional name, property, value, range: null or [start,end], pixel_width}
+//     Samples the given draft without looking up or creating an element. A constant returns
+//     constant and, if applicable, derivative. A table returns values and visible input nodes
+//     as [seconds,value] pairs. Derivative segments keep the outer holds separate from the
+//     interior, with the one-sided rates marked at the visible derivative_endpoints.
 //   get_plot {subject, range: null or [start,end], samples}
 //     Samples the line in the requested station range (null uses the full line), with 2 to 4096
 //     samples. Line profiles also include their boundaries. Data plots keep visible extrema within
@@ -624,10 +629,9 @@
 //                   "datum_in_drawing_frame_meters": <vector>,
 //                   "outward_spin_axis_in_drawing_frame": <vector>,
 //                   "nominal_rolling_radius_meters": <number>}, ...]}}
-//     Every drawing names the element it shows, by kind and name. The kind is
-//     the one the drawing's list implies, a force element's being one of the
-//     eight force-element kinds or a constraint, whose ends are the origins of
-//     its two frames. Each rigid body, fixed frame, revolute, Ball-RPY
+//     Every drawing names the element it shows, by kind and name. The force
+//     drawings include constraints. A prescribed force has both drawing ends
+//     at the application point. Each rigid body, fixed frame, revolute, Ball-RPY
 //     and weld joint, force element, constraint and contact interface has one drawing;
 //     angle-driven frames, prismatic joints, tyre-road contacts and active
 //     torque couples have none.
@@ -663,6 +667,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
@@ -1786,6 +1791,45 @@ Json EncodeSequenceTable(const VehicleProject& project, SequenceSubject table) {
             {"insert_choices", std::move(choices)}};
 }
 
+Json PreviewTimeValue(const Json& id, const Json& request,
+                      const VehicleProjectEditingSession& session) {
+    const ElementReference element{ElementKindNamed(request.at("kind").get<std::string>()),
+                                   request.value("name", std::string{})};
+    const auto name = request.at("property").get<std::string>();
+    const auto property = orvd::vehicle_project_editing::DescribeElementProperty(element.kind, name);
+    if (!property) return Refused(id, element, name, property.error());
+    if ((*property)->value_kind != PropertyValueKind::kTimeValue)
+        return Refused(id, element, name, "'" + name + "' is not a time input");
+    auto value = DecodePropertyValue(request.at("value"), **property, element, false);
+    if (!value) return Refused(id, element, name, value.error());
+
+    std::optional<std::array<double, 2>> range;
+    if (!request.at("range").is_null()) {
+        if (!IsNumbers(request.at("range"), 2))
+            return Refused(id, element, name, "a time plot needs an increasing finite range");
+        range = request.at("range").get<std::array<double, 2>>();
+    }
+    const bool with_derivative = (*property)->derivative_title.has_value();
+    const auto* number = std::get_if<double>(&*value);
+    try {
+        const auto result = orvd::vehicle_project_editing::PreviewTimeValue(
+            number ? orvd::forces::TimeValue{*number} : std::get<orvd::forces::TimeValue>(std::move(*value)),
+            orvd::vehicle_project::DescribeElement(element) + "." + name, with_derivative, range,
+            NonnegativeInteger(request.at("pixel_width"), "time plot width"));
+        if (const auto* constant = std::get_if<orvd::forces::TimeFunctionSample>(&result)) {
+            Json reading{{"constant", constant->value}};
+            if (with_derivative) reading["derivative"] = constant->derivative_per_second;
+            return Accepted(id, session, std::move(reading));
+        }
+        const auto& plot = std::get<orvd::vehicle_project_editing::TimeCurvePlot>(result);
+        return Accepted(id, session, {{"values", plot.values}, {"nodes", plot.nodes},
+                                      {"derivative_segments", plot.derivative_segments},
+                                      {"derivative_endpoints", plot.derivative_endpoints}});
+    } catch (const std::invalid_argument& refusal) {
+        return Refused(id, element, name, refusal.what());
+    }
+}
+
 Json GetPlot(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
     const auto subject = DecodeSubject(request.at("subject"));
     std::optional<std::array<double, 2>> range;
@@ -2172,6 +2216,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                 return Refused(id, row, std::nullopt, malformed_request.what());
             }
         }
+        if (command == "preview_time_value")
+            return PreviewTimeValue(id, request, open_session);
         if (command == "get_plot")
             return GetPlot(id, request, open_session);
         if (command == "set_property") {

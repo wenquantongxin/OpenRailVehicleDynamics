@@ -1,6 +1,6 @@
 import { rowPathOfSubject, rowWithKey } from '../service/find_model_tree_rows.ts';
 import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type RemovableSubject, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
-import type { SessionState, SetProperty } from '../session/vehicle_editing_session.ts';
+import type { SessionState, SetProperty, VehicleEditingSession } from '../session/vehicle_editing_session.ts';
 import { AttachmentChangeForm } from './AttachmentChangeForm.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { BodyAttachingHead } from './BodyAttachingHead.tsx';
@@ -16,6 +16,7 @@ import { PropertyHeading } from './PropertyHeading.tsx';
 import { SelectedElementHead } from './SelectedElementHead.tsx';
 import { SelectedSettingsHead } from './SelectedSettingsHead.tsx';
 import { SettingsActions, type ApplySettingsAction } from './SettingsActions.tsx';
+import { TimeCurveSource } from './TimeCurvePreview.tsx';
 import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropertyList.tsx';
 
 // The property panel. For a selected element: its properties, the control that
@@ -34,6 +35,7 @@ export function SelectionPropertyPanel(props: {
   onAction: ApplySettingsAction;
   focusRequest: PropertyFocusRequest | null;
   onCommit: SetProperty;
+  previewTimeCurve: VehicleEditingSession['previewTimeCurve'];
   onDismissRefusal: () => void;
   onSelect: (subject: PropertySubject) => void;
   onChooseCreationOffer: (offer: CreationOffer) => void;
@@ -50,6 +52,7 @@ export function SelectionPropertyPanel(props: {
   const { selection, creation, attachmentChange } = state;
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
+  const kind = creation?.chosen?.kind ?? selectedElement?.kind;
   const builtinTitle = selectedElement?.builtin ? selectedElement.title : undefined;
   const selectElement = (element: ElementReference) => props.onSelect({ element });
   const selectedPath = selection === null ? null : rowPathOfSubject(tree, selection);
@@ -184,7 +187,11 @@ export function SelectionPropertyPanel(props: {
           <span className="chevron" aria-hidden="true" />
         </button>
       )}
-      <div id="properties-content" className="properties-content" hidden={!props.expanded}>{shown}</div>
+      <div id="properties-content" className="properties-content" hidden={!props.expanded}>
+        <TimeCurveSource.Provider value={kind ? { kind, preview: props.previewTimeCurve } : null}>
+          {shown}
+        </TimeCurveSource.Provider>
+      </div>
     </aside>
   );
 }

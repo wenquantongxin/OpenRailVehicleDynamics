@@ -108,6 +108,8 @@ const propertyNames = ['speed_meters_per_second', 'duration_seconds', 'sample_pe
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  ['Direction frame', '方向坐标系'], ['Application frame', '作用点坐标系'],
+  ['Vector in direction frame', '方向坐标系中的向量'],
   ['Force (N)', '力 (N)'], ['Nominal angle (rad)', '名义角度 (rad)'],
   ['Additional torque (N·m)', '附加力矩 (N·m)'],
   ['Nominal angular velocity (rad/s)', '名义角速度 (rad/s)'],

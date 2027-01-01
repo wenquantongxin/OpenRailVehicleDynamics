@@ -5,6 +5,7 @@ import type { TimeCurve, TimeValueDescription } from '../service/vehicle_modelin
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
 import { CenteredModalDialog } from './CenteredModalDialog.tsx';
 import { EditableCurveTable } from './EditableCurveTable.tsx';
+import { TimeCurvePreview, type PreviewRequest } from './TimeCurvePreview.tsx';
 import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
 import { numberFromText } from './decimal_number_text_reading.ts';
 import {
@@ -53,6 +54,9 @@ function TimeValueDialog({ description, elementName, input, refusal, onDismissRe
   const constant = typed ?? (typeof input === 'string' ? input : '');
   const [original] = useState(() => curveEntryOf(curve?.points ?? [], timeFields));
   const [rows, setRows] = useState(original);
+  const [preview, setPreview] = useState<PreviewRequest | null>(() => curve && { value: curve, range: null });
+  const start = numberFromText(rows[0]?.[0] ?? '');
+  const end = numberFromText(rows.at(-1)?.[0] ?? '');
   const [paste, setPaste] = useState<string | null>(null);
   const [error, setError] = useState<TimeInputError | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -63,6 +67,19 @@ function TimeValueDialog({ description, elementName, input, refusal, onDismissRe
     setConfirm(false);
     if (refusal) onDismissRefusal?.();
   };
+  function editRows(next: typeof rows) {
+    clearError();
+    setPreview(null);
+    setRows(next);
+  }
+  function readDraft(): TimeCurve | null {
+    const read = readTimeRows(rows);
+    if ('message' in read) {
+      setError(read);
+      return null;
+    }
+    return { interpolation: mode, points: read.points };
+  }
   const cancel = () => {
     if (busy) return;
     clearError();
@@ -72,7 +89,7 @@ function TimeValueDialog({ description, elementName, input, refusal, onDismissRe
     const entry = pastedRows(paste!);
     const read = readTimeRows(entry);
     if ('message' in read) return setError(read);
-    setRows(entry);
+    editRows(entry);
     setPaste(null);
   }
   async function apply() {
@@ -84,16 +101,17 @@ function TimeValueDialog({ description, elementName, input, refusal, onDismissRe
       if (typeof input === 'string' && number === numberFromText(input)) return close();
       value = number;
     } else {
-      const read = readTimeRows(rows);
-      if ('message' in read) return setError(read);
-      value = { interpolation: mode, points: read.points };
-      if (curve?.interpolation === mode && curve.points.length === read.points.length &&
-        curve.points.every((point, i) => point.time_seconds === read.points[i]!.time_seconds && point.value === read.points[i]!.value))
+      const draft = readDraft();
+      if (!draft) return;
+      if (curve?.interpolation === mode && curve.points.length === draft.points.length &&
+        curve.points.every((point, i) => point.time_seconds === draft.points[i]!.time_seconds && point.value === draft.points[i]!.value))
         return close();
+      value = draft;
     }
     setBusy(true);
     try {
       if (await onApply(value)) close();
+      else setPreview(null);
     } finally {
       setBusy(false);
     }
@@ -104,7 +122,7 @@ function TimeValueDialog({ description, elementName, input, refusal, onDismissRe
       <div className="time-tools">
         <strong><BilingualTitleText title={description.title} /></strong>
         <select aria-label="Input type · 输入方式" value={mode} disabled={busy || paste !== null}
-          onChange={(event) => { clearError(); setMode(event.target.value); }}>
+          onChange={(event) => { clearError(); setPreview(null); setMode(event.target.value); }}>
           <option value="">{titleText(description.constantTitle)}</option>
           {description.choices.map((word) => <option key={word} value={word}>{titleText(description.choiceTitles[word]!)}</option>)}
         </select>
@@ -112,35 +130,49 @@ function TimeValueDialog({ description, elementName, input, refusal, onDismissRe
       {mode === '' ? <div className="text-field">
         <input type="text" inputMode="decimal" aria-label={label} readOnly={busy} value={constant}
           aria-invalid={error !== null} onChange={(event) => { clearError(); setTyped(event.target.value); }} />
-      </div> : paste !== null ? <>
-        <label className="dialog-field">
-          Paste two tab-separated columns, without headers <span className="zh">粘贴制表符分隔的两列，不含表头</span>
-          <textarea autoFocus rows={10} value={paste} spellCheck={false}
-            onChange={(event) => { clearError(); setPaste(event.target.value); }} />
-        </label>
-        <div className="time-tools">
-          <button type="button" className="chip" onClick={replaceRows}>Replace rows <span className="zh">替换整表</span></button>
-          <button type="button" className="chip" onClick={() => { clearError(); setPaste(null); }}>Back <span className="zh">返回表格</span></button>
+        {description.derivativeTitle && numberFromText(constant) !== null &&
+          <span><BilingualTitleText title={description.derivativeTitle} /> 0</span>}
+      </div> : <div className={description.derivativeTitle ? 'time-columns' : 'time-columns single-plot'}>
+        <div className="time-cells">
+          {paste !== null ? <>
+            <label className="dialog-field">
+              Paste two tab-separated columns, without headers <span className="zh">粘贴制表符分隔的两列，不含表头</span>
+              <textarea autoFocus rows={10} value={paste} spellCheck={false}
+                onChange={(event) => { clearError(); setPaste(event.target.value); }} />
+            </label>
+            <div className="time-tools">
+              <button type="button" className="chip" onClick={replaceRows}>Replace rows <span className="zh">替换整表</span></button>
+              <button type="button" className="chip" onClick={() => { clearError(); setPaste(null); }}>Back <span className="zh">返回表格</span></button>
+            </div>
+          </> : <>
+            <div className="time-tools">
+              <button type="button" className="chip" disabled={busy} onClick={async () => {
+                clearError();
+                const text = rows.map((row) => row.join('\t')).join('\n');
+                try { await navigator.clipboard.writeText(text); }
+                catch { setPaste(text); }
+              }}>Copy table <span className="zh">复制整表</span></button>
+              <button type="button" className="chip" disabled={busy}
+                onClick={() => { clearError(); setPaste(''); }}>Paste table <span className="zh">粘贴整表</span></button>
+            </div>
+            <EditableCurveTable numbered label={label} rowFields={timeFields}
+              titles={{ time_seconds: description.timeTitle, value: description.title }}
+              entry={rows} changed={(i, j) => rows[i]![j] !== original[i]?.[j]}
+              unreadableAt={error?.at ?? null} refused={false} readOnly={busy}
+              onCellText={(i, j, text) => editRows(withCellText(rows, i, j, text))}
+              onAddRow={() => editRows(withRowAdded(rows, timeFields))}
+              onRemoveRow={(i) => editRows(withRowRemoved(rows, i))} />
+          </>}
         </div>
-      </> : <>
-        <div className="time-tools">
-          <button type="button" className="chip" disabled={busy} onClick={async () => {
+        <TimeCurvePreview description={description} elementName={elementName} request={preview} disabled={busy || paste !== null}
+          extent={start !== null && end !== null && start < end ? [start, end] : null}
+          invalidate={() => setPreview(null)}
+          draw={(range) => {
             clearError();
-            const text = rows.map((row) => row.join('\t')).join('\n');
-            try { await navigator.clipboard.writeText(text); }
-            catch { setPaste(text); }
-          }}>Copy table <span className="zh">复制整表</span></button>
-          <button type="button" className="chip" disabled={busy}
-            onClick={() => { clearError(); setPaste(''); }}>Paste table <span className="zh">粘贴整表</span></button>
-        </div>
-        <EditableCurveTable numbered label={label} rowFields={timeFields}
-          titles={{ time_seconds: description.timeTitle, value: description.title }}
-          entry={rows} changed={(i, j) => rows[i]![j] !== original[i]?.[j]}
-          unreadableAt={error?.at ?? null} refused={false} readOnly={busy}
-          onCellText={(i, j, text) => { clearError(); setRows(withCellText(rows, i, j, text)); }}
-          onAddRow={() => { clearError(); setRows(withRowAdded(rows, timeFields)); }}
-          onRemoveRow={(i) => { clearError(); setRows(withRowRemoved(rows, i)); }} />
-      </>}
+            const value = readDraft();
+            if (value) setPreview({ value, range });
+          }} />
+      </div>}
       {error ? <FieldRefusalMessage message={`${elementName || label} · ${description.name} · ${error.message}`} messageZh={error.messageZh} />
         : refusal && <FieldRefusalMessage {...refusal} />}
       {confirm && <strong>Replace the entire table with this number? <span className="zh">确认用这个数替换整张表？</span></strong>}

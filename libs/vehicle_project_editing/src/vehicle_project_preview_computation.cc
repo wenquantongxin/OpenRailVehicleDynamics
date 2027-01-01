@@ -99,7 +99,10 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
                     const Eigen::Vector3d point =
                         pose_of_frame(element.opposite_frame_name).translation();
                     Eigen::Vector3d start = reference.translation();
-                    if (kind == ElementKind::kPointPlaneContact) {
+                    if (kind == ElementKind::kPrescribedForce) {
+                        // The reference reaction and its moment balance the load at this point.
+                        start = point;
+                    } else if (kind == ElementKind::kPointPlaneContact) {
                         const Eigen::Vector3d normal = reference.rotation().col(2);
                         start = point - normal.dot(point - start) * normal;
                     }

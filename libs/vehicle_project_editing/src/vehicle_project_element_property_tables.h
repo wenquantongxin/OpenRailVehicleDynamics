@@ -425,6 +425,15 @@ constexpr auto PropertiesOfRecord(
     return properties;
 }
 
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::ForceElementDefinition<forces::PrescribedForceParameters>>
+        record) {
+    auto properties = PropertiesOfRecord<forces::PrescribedForceParameters>(record);
+    properties[1].title = {"Direction frame", "方向坐标系"};
+    properties[2].title = {"Application frame", "作用点坐标系"};
+    return properties;
+}
+
 template <class Parameters>
 constexpr auto PropertiesOfRecord(
     std::type_identity<configuration::SingleAxisForceElementDefinition<Parameters>>) {
@@ -658,7 +667,7 @@ constexpr auto PropertiesOfRecord(std::type_identity<forces::PrescribedForcePara
     using Record = forces::PrescribedForceParameters;
     return std::to_array<RecordProperty<Record>>({
         {"direction_in_reference_frame",
-         {"Direction in reference frame", "方向（参考端坐标系）"},
+         {"Vector in direction frame", "方向坐标系中的向量"},
          &Record::direction_in_reference_frame},
         {"force_newtons", {"Force (N)", "力 (N)"}, &Record::force_newtons},
     });

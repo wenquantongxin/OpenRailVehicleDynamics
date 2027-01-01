@@ -6,6 +6,7 @@ import {
   readAttachment,
   readSequenceTable,
   readSequencePlot,
+  readTimeCurvePlot,
   readPlotSubject,
   type SequenceTable,
   type SequenceLocation,
@@ -794,6 +795,13 @@ export class VehicleEditingSession {
     const jointProperties = attachment.joint === null ? [] : readProperties((await this.accepted('get_properties', { subject: { element: attachment.joint } })).result);
     return { element, attachment, jointProperties };
   }
+
+  // The draft belongs to the open dialog, including refusals. It never replaces a selection.
+  readonly previewTimeCurve = async (kind: string, name: string | undefined, property: string,
+    value: TimeCurve, range: PlotRange | null, pixelWidth: number) => {
+    const answer = await this.send('preview_time_value', { kind, name, property, value, range, pixel_width: pixelWidth });
+    return answer.ok ? { plot: readTimeCurvePlot(answer.result) } : { error: answer.refusal };
+  };
 
   async samplePlot(subject: PropertySubject, range: PlotRange | null, samples: number) {
     const answer = await this.accepted('get_plot', { subject, range, samples });

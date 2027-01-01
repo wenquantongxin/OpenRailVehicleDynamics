@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { Page, Request } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser } from './modeling_browser.ts';
@@ -366,6 +366,11 @@ test('a time table is one edit on creation or replacement and survives refusal, 
   await apply.click();
   await dialog.locator('input[aria-invalid=true]:focus').waitFor();
   await dialog.getByRole('button', { name: 'Remove row 3' }).click();
+  const preview = dialog.getByRole('button', { name: /Preview/ });
+  const plot = dialog.getByRole('img', { name: /Force/ });
+  await preview.click();
+  await plot.locator('circle').nth(1).waitFor();
+  assert.equal(commands.filter((c) => c === 'preview_time_value').length, 1);
   await page.keyboard.press('Control+s');
   await apply.click();
   await property.getByText(/2 rows/).waitFor();
@@ -374,14 +379,48 @@ test('a time table is one edit on creation or replacement and survives refusal, 
   await page.locator('.selection-name').getByText('load', { exact: true }).waitFor();
   assert.equal(commands.filter((c) => c === 'add_element').length, 1);
   await edit.click();
+  await plot.locator('circle').nth(1).waitFor();
+  // Hold back the narrow window until the full table has arrived.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const narrow = (request: Request) =>
+    request.url().endsWith('/api/command') && request.postDataJSON().command === 'preview_time_value'
+      && request.postDataJSON().range?.[0] === 0;
+  await page.route('**/api/command', async (route) => {
+    if (!narrow(route.request())) return route.continue();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await dialog.getByRole('spinbutton', { name: /From/ }).fill('0');
+  const sent = page.waitForRequest(narrow);
+  const late = page.waitForResponse((response) => narrow(response.request()));
+  await preview.click();
+  await sent;
+  await dialog.getByRole('button', { name: /Full table/ }).click();
+  await plot.locator('circle').nth(1).waitFor();
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  assert.equal(await plot.locator('circle').count(), 2);
+  await page.unroute('**/api/command');
   await cells.nth(2).fill('9');
+  await dialog.getByText('预览待更新').waitFor();
+  assert.equal(await plot.count(), 0);
   await cells.nth(2).press('Control+z');
   assert.equal(await cells.nth(2).inputValue(), '0.10000000025');
   await cells.nth(2).fill('-0.9999999999');
   await mode.selectOption('natural_cubic');
   await mode.press('Control+z');
   assert.ok(!commands.includes('undo'));
+  await dialog.getByText('预览待更新').waitFor();
+  await preview.click();
+  await dialog.getByRole('alert').filter({ hasText: /第 2 行/ }).waitFor();
+  assert.equal(await plot.count(), 0);
+  assert.equal(await cells.nth(2).inputValue(), '-0.9999999999');
+  assert.ok(!commands.includes('set_property'));
   await apply.click();
+  await dialog.getByText('预览待更新').waitFor();
   await dialog.getByRole('alert').filter({ hasText: /第 2 行/ }).waitFor();
   assert.equal(await cells.nth(2).inputValue(), '-0.9999999999');
   await cells.nth(2).fill('0.10000000025');

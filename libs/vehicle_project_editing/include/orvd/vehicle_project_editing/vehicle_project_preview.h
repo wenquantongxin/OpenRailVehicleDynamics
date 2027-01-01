@@ -48,8 +48,9 @@ struct JointLocationDrawing {
     Eigen::Vector3d location_in_drawing_frame_meters{Eigen::Vector3d::Zero()};
 };
 
-// Draw between the two frame origins. For point-plane contact, draw from
-// the point's projection on the plane to the point itself.
+// Draw between the frame origins, or from the projection to the point for
+// point-plane contact. Coincident ends mark a joint or the application point
+// of a prescribed force, whose direction frame need not be at that point.
 struct ForceElementDrawing {
     vehicle_project::ElementReference element;
     Eigen::Vector3d reference_end_in_drawing_frame_meters{Eigen::Vector3d::Zero()};

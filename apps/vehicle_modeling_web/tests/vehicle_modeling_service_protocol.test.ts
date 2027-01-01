@@ -11,6 +11,7 @@ import {
   readModelTree,
   readPreview,
   readSequencePlot,
+  readTimeCurvePlot,
   readSequenceTable,
   readProperties,
   readSelectionProperties,
@@ -438,6 +439,16 @@ test('indexed tables decode their own columns, row addresses and choices', () =>
   assert.deepEqual(readSequenceTable({ sequence_table: data }).rows, [{ subject, label: 'A', cells: [title] }]);
   assert.throws(() => readSequenceTable({ sequence_table: { ...data, rows: [{ subject: { sequence }, cells: ['one'] }] } }), /row subject/);
   assert.throws(() => readSequenceTable({ sequence_table: { ...data, columns: [without(column, 'unit')] } }), /unit/);
+});
+
+test('a time preview keeps the original nodes and the separate one-sided derivative segments', () => {
+  const plot = { values: [[0, 2], [1, 3]], nodes: [[0, 2]],
+    derivative_segments: [[[-1, 0], [0, 0]], [[0, 1], [1, 1]]], derivative_endpoints: [[0, 1]] };
+  assert.deepEqual(readTimeCurvePlot(plot), {
+    values: plot.values, nodes: plot.nodes, derivativeSegments: plot.derivative_segments,
+    derivativeEndpoints: plot.derivative_endpoints,
+  });
+  assert.throws(() => readTimeCurvePlot({ ...plot, values: [[0, null]] }), /time curve/);
 });
 
 test('numeric plots carry axes and finite coordinate pairs for their stated range', () => {

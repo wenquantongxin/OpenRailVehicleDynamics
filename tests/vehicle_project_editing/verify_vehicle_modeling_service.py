@@ -1280,6 +1280,45 @@ def verify_prescribed_force(service_command, templates, directory):
         assert service.accepted("check")["result"]["passed"]
 
     check_curve()
+    before = service.accepted("get_properties", subject=subject)
+    fields = {field["name"]: field for field in before["result"]["properties"]}
+    assert fields["reference_frame_name"]["title"] == dict(en="Direction frame", zh="方向坐标系")
+    assert fields["opposite_frame_name"]["title"] == dict(en="Application frame", zh="作用点坐标系")
+    assert fields["direction_in_reference_frame"]["title"] == dict(
+        en="Vector in direction frame", zh="方向坐标系中的向量")
+
+    # One pixel still includes the original nodes and both narrow transitions.
+    pulse = dict(interpolation="smooth_step5", points=[
+        dict(time_seconds=t, value=f) for t, f in [(0, 0), (.1, 30), (.3, 30), (.4, 0)]])
+    preview = dict(**subject["element"], property="force_newtons", value=pulse, pixel_width=1, range=None)
+    plot = service.accepted("preview_time_value", **preview)["result"]
+    assert near(plot["values"], [[0, 0], [.05, 15], [.1, 30], [.2, 30], [.3, 30], [.35, 15], [.4, 0]])
+    assert plot["nodes"] == [[0, 0], [.1, 30], [.3, 30], [.4, 0]]
+    assert not plot["derivative_segments"] and not plot["derivative_endpoints"]
+    service.accepted("preview_time_value", **dict(preview, pixel_width=4096))
+    for change in (dict(property="reference_frame_name"), dict(range=[.4, .4]), dict(pixel_width=0),
+                   dict(pixel_width=4097), dict(value={"constant_value": 2}),
+                   dict(value=dict(curve, points=points[::-1]))):
+        reason = service.refused("preview_time_value", **dict(preview, **change))
+        assert reason["message_zh"] and reason["subject"] == subject, reason
+    after = service.accepted("get_properties", subject=subject)
+    assert session_of(after) == session_of(before) and after["result"] == before["result"]
+
+    service.accepted("add_element", kind="fixed_frame", name="offset", properties={
+        "body_name": "body", "position_in_body_frame_meters": [.3, 0, -.2]})
+    service.accepted("add_element", kind="rigid_body", name="carrier", properties={
+        "mass_kilograms": 1, "inertia_moments_about_center_of_mass_kilogram_square_meters": [1, 1, 1]},
+                     attachment={"free": True})
+    service.accepted("set_property", subject=subject, property="opposite_frame_name", value="offset")
+    for reference in ("world", "carrier"):
+        if reference != "world":
+            service.accepted("set_property", subject=subject, property="reference_frame_name", value=reference)
+        assert service.accepted("check")["result"]["passed"]
+        drawing, = (d for d in service.accepted("get_preview")["result"]["preview"]["force_elements"]
+                    if d["element"]["name"] == "push")
+        for end in ("reference", "opposite"):
+            assert near(drawing[end + "_end_in_drawing_frame_meters"], [.3, 0, -.7])
+    check_curve()
     error = service.refused("set_property", subject=subject, property="force_newtons", value=2)
     assert all(word in error["message_zh"] for word in ("定向力“push”", "力（force_newtons）", "确认")), error
     error = service.refused("set_property", subject=subject, property="force_newtons",
@@ -1424,6 +1463,30 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
     assert next(p["candidates"] for p in fields if p["name"] == "joint_name") == choices
     torque = next(p for p in fields if p["name"] == "additional_torque_newton_meters")
     assert torque["title"] == {"en": "Additional torque (N·m)", "zh": "附加力矩 (N·m)"}
+    # The motor does not exist yet. Only its angle has a derivative plot.
+    before = service.accepted("get_outline")
+    def preview(points, window, field="nominal_angle_radians"):
+        value = dict(interpolation="natural_cubic", points=[
+            dict(time_seconds=t, value=x) for t, x in points])
+        answer = service.accepted("preview_time_value", kind=spring["kind"], property=field,
+                                  value=value, range=window, pixel_width=4)
+        assert session_of(answer) == session_of(before)
+        return answer["result"]
+
+    line = [(0, 1), (2, 5)]
+    plot = preview(line, [-1, 3])
+    assert plot["values"] == [[-1, 1], [0, 1], [1, 3], [2, 5], [3, 5]]
+    assert plot["derivative_segments"] == [[[-1, 0], [0, 0]], [[0, 2], [1, 2], [2, 2]], [[2, 0], [3, 0]]]
+    assert plot["derivative_endpoints"] == [[0, 2], [2, 2]]
+    assert not preview(line, None, torque["name"])["derivative_segments"]
+    plot = preview([(0, 0), (1, 1), (2, 0)], [.5, 1.5])
+    assert plot["nodes"] == [[1, 1]] and not plot["derivative_endpoints"]
+    rates, = plot["derivative_segments"]
+    assert near(rates[::2], [[.5, 1.125], [1, 0], [1.5, -1.125]])
+    assert preview([(0, 0), (.10000000025, 1)], None)["nodes"][-1] == [.10000000025, 1]
+    assert service.accepted("preview_time_value", **spring, property="nominal_angle_radians",
+                            value=2, range=None, pixel_width=4)["result"] == dict(constant=2, derivative=0)
+    assert service.accepted("get_outline")["result"] == before["result"]
     service.accepted("add_element", **spring, properties=dict(joint_name="copy/axle", **parameters))
 
     def reference():

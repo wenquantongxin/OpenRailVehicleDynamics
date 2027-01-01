@@ -224,6 +224,7 @@ export function VehicleModelingInterface() {
           onAction={(command, args) => session.applyCommand(command, args)}
           focusRequest={focusRequest}
           onCommit={commit}
+          previewTimeCurve={session.previewTimeCurve}
           onDismissRefusal={() => session.dismissEditRefusal()}
           onSelect={select}
           onChooseCreationOffer={(offer) => void session.chooseCreationOffer(offer)}

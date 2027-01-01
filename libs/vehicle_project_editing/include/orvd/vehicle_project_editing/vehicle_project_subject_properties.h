@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <array>
+#include <cstddef>
 #include <expected>
 #include <functional>
 #include <map>
@@ -228,6 +230,20 @@ struct SubjectLink {
 // property.
 [[nodiscard]] std::expected<const PropertyDescription*, std::string> DescribeElementProperty(
     vehicle_project::ElementKind kind, std::string_view property_name);
+
+struct TimeCurvePlot {
+    using Point = std::array<double, 2>;
+    std::vector<Point> values;
+    std::vector<Point> nodes;
+    std::vector<std::vector<Point>> derivative_segments;
+    std::vector<Point> derivative_endpoints;
+};
+
+// Sample one draft without looking up the element or changing the project. A null
+// range shows the entire table. A constant needs no time axis.
+[[nodiscard]] std::variant<forces::TimeFunctionSample, TimeCurvePlot> PreviewTimeValue(
+    const forces::TimeValue& input, const std::string& field, bool with_derivative,
+    std::optional<std::array<double, 2>> range, std::size_t pixel_width);
 
 // The description of the property of `subject` named `property_name`: for an
 // element, its kind's (DescribeElementProperty); for settings, theirs. Or a

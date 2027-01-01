@@ -977,6 +977,23 @@ function polyline(value: unknown, what: string): [number, number][] {
   return list(value, what).map((point) => numericPair(point, what));
 }
 
+export interface TimeCurvePlot {
+  values: PlotRange[];
+  nodes: PlotRange[];
+  derivativeSegments: PlotRange[][];
+  derivativeEndpoints: PlotRange[];
+}
+
+export function readTimeCurvePlot(result: unknown): TimeCurvePlot {
+  const part = (name: string) => field(result, name, 'preview_time_value');
+  return {
+    values: polyline(part('values'), 'time curve'),
+    nodes: polyline(part('nodes'), 'time nodes'),
+    derivativeSegments: list(part('derivative_segments'), 'derivative segments').map((line) => polyline(line, 'derivative')),
+    derivativeEndpoints: polyline(part('derivative_endpoints'), 'one-sided derivatives'),
+  };
+}
+
 interface PlotAxis { title: BilingualTitle; unit: string }
 export interface SequencePlot {
   horizontal: PlotAxis;

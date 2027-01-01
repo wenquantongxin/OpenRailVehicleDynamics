@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useState, type PointerEvent } from 'react';
+import { memo, useEffect, useId, useState, type PointerEvent, type ReactNode } from 'react';
 
 import type { PlotRange } from '../service/vehicle_modeling_service_protocol.ts';
 import { curvePlotAxes } from './curve_plot_axes.ts';
@@ -134,8 +134,8 @@ export function CurvePlot({ label, pixelWidth, interaction, ...content }: PlotCo
   </svg>;
 }
 
-export function PlotRangeForm({ label, range, limits, resetLabel = 'Full range 全范围', apply }: {
-  label: string; range: PlotRange; limits?: PlotRange; resetLabel?: string; apply: (range: PlotRange | null) => void;
+export function PlotRangeForm({ label, range, limits, applyLabel = 'Apply 应用', resetLabel = 'Full range 全范围', apply }: {
+  label: ReactNode; range: PlotRange; limits?: PlotRange; applyLabel?: ReactNode; resetLabel?: ReactNode; apply: (range: PlotRange | null) => void;
 }) {
   const [start, setStart] = useState(String(range[0]));
   const [end, setEnd] = useState(String(range[1]));
@@ -148,7 +148,7 @@ export function PlotRangeForm({ label, range, limits, resetLabel = 'Full range �
       <input aria-label="From 起" type="number" step="any" min={limits?.[0]} max={limits?.[1]} value={start} onChange={(event) => setStart(event.target.value)} />
       <span>–</span>
       <input aria-label="To 止" type="number" step="any" min={limits?.[0]} max={limits?.[1]} value={end} onChange={(event) => setEnd(event.target.value)} />
-      <button className="chip" disabled={!valid}>Apply 应用</button>
+      <button className="chip" disabled={!valid}>{applyLabel}</button>
       <button type="button" className="chip" onClick={() => { setStart(String(range[0])); setEnd(String(range[1])); apply(null); }}>{resetLabel}</button>
     </form>
   );
