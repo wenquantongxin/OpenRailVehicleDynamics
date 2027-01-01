@@ -10,9 +10,6 @@ namespace orvd::vehicle_project_editing::internal {
 namespace {
 
 using Record = vehicle_project::VehicleProject;
-using Ode = configuration::OdeIntegrationParameters;
-using Newmark = configuration::NewmarkIntegrationParameters;
-using Zhai = configuration::ZhaiIntegrationParameters;
 using Member = EditableSettingsMember<Record>;
 using Property = SettingsRecordProperty<Record>;
 using ConvertedText = ConvertedSettingsMember<Record, std::string>;
@@ -91,42 +88,42 @@ Integer ReadSeconds(std::string_view text) {
     return DecimalInteger<Integer>(digits, reason);
 }
 
-template <typename Method>
-bool Holds(const Record& project) {
-    return std::holds_alternative<Method>(project.simulation.integration.method);
+template <auto select>
+bool AppliesToMethod(const Record& project) {
+    return select(project.simulation.integration.method) != nullptr;
 }
 
-template <auto member, auto... nested>
-decltype(auto) MethodMember(auto& project) {
-    using Method = typename ClassOfMember<decltype(member)>::Type;
-    return ReachMember<member, nested...>(std::get<Method>(project.simulation.integration.method));
+template <auto select, auto... members>
+auto& MethodMember(auto& project) {
+    return ReachMember<members...>(*select(project.simulation.integration.method));
 }
 
-template <auto member, auto... nested>
+template <auto select, auto... members>
 Property MethodNumber(std::string_view name, PropertyTitle title,
                       bool (*applies)(const configuration::IntegrationStateFamilies&) = nullptr) {
-    using Method = typename ClassOfMember<decltype(member)>::Type;
-    using Number = std::remove_cvref_t<decltype(MethodMember<member, nested...>(std::declval<Record&>()))>;
+    using Number = std::remove_cvref_t<decltype(MethodMember<select, members...>(std::declval<Record&>()))>;
     return {name, title,
             Member(SettingsRecordMember<Record, Number>{
                 [](const Record& project) -> const Number& {
-                    return MethodMember<member, nested...>(project);
+                    return MethodMember<select, members...>(project);
                 },
                 [](Record& project, const Number& value) {
-                    MethodMember<member, nested...>(project) = value;
+                    MethodMember<select, members...>(project) = value;
                 }}),
-            Holds<Method>, applies};
+            AppliesToMethod<select>, applies};
 }
 
 template <const auto& field>
 Property OdeTolerance(PropertyTitle title) {
-    return MethodNumber<field.member>(field.name, title, field.applies);
+    return MethodNumber<configuration::internal::kOdeTolerances, field.member>(
+        field.name, title, field.applies);
 }
 
 template <const auto& family, const auto& scale>
 Property NewtonScale(PropertyTitle title) {
     static const auto name = configuration::internal::NewtonParameterPath(family.name, scale.name);
-    return MethodNumber<&Newmark::newton, family.member, scale.member>(name, title, family.applies);
+    return MethodNumber<configuration::internal::kNewton.get, family.member, scale.member>(
+        name, title, family.applies);
 }
 
 Property ForSeriesForceStates(Property property) {
@@ -183,7 +180,7 @@ std::string_view SimulationPropertyForField(std::string_view field) {
         {"duration_nanoseconds", "duration_seconds"},
         {"sample_period_nanoseconds", "sample_period_seconds"},
         {"frame_period_nanoseconds", "frame_period_seconds"},
-        {"step_size_nanoseconds", "step_size_seconds"}};
+        {configuration::internal::kStepSize.name, "step_size_seconds"}};
     for (const auto& [record_field, property] : times)
         if (record_field == field)
             return property;
@@ -196,9 +193,7 @@ SimulationSettingsProperties() {
     using namespace configuration::internal;
     using Selection = SettingsSelection<Record, std::string_view>;
     constexpr auto step = [](auto& project) -> auto& {
-        if (auto* method = std::get_if<Newmark>(&project.simulation.integration.method))
-            return method->step_size_nanoseconds;
-        return std::get<Zhai>(project.simulation.integration.method).step_size_nanoseconds;
+        return *kStepSize.get(project.simulation.integration.method);
     };
     using Rule = integrators::BdfJacobianIncrementRule;
     static const auto rules = TokenChoices(std::to_array<TitledChoice>({
@@ -248,40 +243,37 @@ SimulationSettingsProperties() {
          Member(SettingsTokenMember<Record, std::string_view, Selection>{
              {[](const Record& project) {
                   return JacobianIncrementRuleWord(
-                      MethodMember<kJacobianIncrementRule.member>(project));
+                      *kJacobianIncrementRule.get(project.simulation.integration.method));
               },
               [](Record& project, const std::string_view& word) {
-                  auto& rule = MethodMember<kJacobianIncrementRule.member>(project);
+                  auto& rule = *kJacobianIncrementRule.get(project.simulation.integration.method);
                   const auto selected = JacobianIncrementRuleFromWord(word);
                   return std::exchange(rule, selected) != selected;
               }},
              rules.tokens, rules.titles, rules.tokens}),
-         [](const Record& project) {
-             const auto* ode = std::get_if<Ode>(&project.simulation.integration.method);
-             return ode && IsBdf(ode->method);
-         }},
-        {"maximum_internal_steps_per_advance",
+         AppliesToMethod<kJacobianIncrementRule.get>},
+        {kAdvanceBudget,
          {"Internal step budget per run", "每次运行的内部步数预算"},
          Member(IntegerProperty<[](auto& project) -> auto& {
              return project.simulation.integration.maximum_internal_steps_per_advance;
          }>())},
-        MethodNumber<kRelativeTolerance.member>(kRelativeTolerance.name, {"Relative tolerance", "相对容差"}),
+        MethodNumber<kOdeTolerances, kRelativeTolerance.member>(kRelativeTolerance.name, {"Relative tolerance", "相对容差"}),
         OdeTolerance<kPositionTolerance>({"Position absolute tolerance", "广义位置绝对容差"}),
         OdeTolerance<kVelocityTolerance>({"Velocity absolute tolerance", "广义速度绝对容差"}),
         ForSeriesForceStates(OdeTolerance<kSeriesForceTolerance>(
             {"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"})),
         ForTyreStates(OdeTolerance<kTyreLateralForceTolerance>(
             {"Tyre lateral force absolute tolerance (N)", "轮胎横向力绝对容差 (N)"})),
-        {SimulationPropertyForField("step_size_nanoseconds"),
+        {SimulationPropertyForField(kStepSize.name),
          {"Nominal step size (s)", "名义步长 (s)"},
          Member(IntegerProperty<step, true>()),
-         [](const Record& project) { return !Holds<Ode>(project); }},
+         AppliesToMethod<kStepSize.get>},
         {iterations,
          {"Maximum Newton iterations", "Newton 迭代上限"},
          Member(IntegerProperty<[](auto& project) -> auto& {
-             return MethodMember<&Newmark::newton, kMaximumIterations.member>(project);
+             return MethodMember<kNewton.get, kMaximumIterations.member>(project);
          }>()),
-         Holds<Newmark>},
+         AppliesToMethod<kNewton.get>},
         NewtonScale<kTranslation, kPositionCorrection>(
             {"Translation position correction (m)", "平动位置修正尺度 (m)"}),
         NewtonScale<kTranslation, kVelocityCorrection>(

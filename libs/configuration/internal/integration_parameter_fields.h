@@ -19,11 +19,39 @@ inline constexpr auto kHasCoordinates = [](const IntegrationStateFamilies& s) { 
 inline constexpr auto kHasSeriesForce = [](const IntegrationStateFamilies& s) { return s.series_force != 0; };
 inline constexpr auto kHasTyreLateralForce = [](const IntegrationStateFamilies& s) { return s.tyre_lateral_force != 0; };
 
-inline constexpr integrators::IntegrationParameterField kJacobianIncrementRule{
-    "jacobian_increment_rule", &OdeIntegrationParameters::jacobian_increment_rule};
-[[nodiscard]] constexpr bool IsBdf(OdeIntegrationMethod method) {
-    return method == OdeIntegrationMethod::kCvodeBdf2 || method == OdeIntegrationMethod::kCvodeBdf5;
-}
+inline constexpr auto kAdvanceBudget = "maximum_internal_steps_per_advance";
+
+// Each selector returns the field (or group) for the selected method, or
+// nullptr when it does not apply. State families further restrict the group.
+template <class Access>
+struct MethodField {
+    const char* name;
+    Access get;
+};
+
+inline constexpr auto kOdeTolerances = [](auto& method) {
+    return std::get_if<OdeIntegrationParameters>(&method);
+};
+inline constexpr auto kBdfParameters = [](auto& method) {
+    auto* ode = kOdeTolerances(method);
+    return ode && (ode->method == OdeIntegrationMethod::kCvodeBdf2 ||
+                   ode->method == OdeIntegrationMethod::kCvodeBdf5) ? ode : nullptr;
+};
+inline constexpr MethodField kJacobianIncrementRule{"jacobian_increment_rule", [](auto& method) {
+    auto* bdf = kBdfParameters(method);
+    return bdf ? &bdf->jacobian_increment_rule : nullptr;
+}};
+inline constexpr MethodField kStepSize{"step_size_nanoseconds", [](auto& method) {
+    if (auto* newmark = std::get_if<NewmarkIntegrationParameters>(&method))
+        return &newmark->step_size_nanoseconds;
+    auto* zhai = std::get_if<ZhaiIntegrationParameters>(&method);
+    return zhai ? &zhai->step_size_nanoseconds : nullptr;
+}};
+inline constexpr MethodField kNewton{"newton", [](auto& method) {
+    auto* newmark = std::get_if<NewmarkIntegrationParameters>(&method);
+    return newmark ? &newmark->newton : nullptr;
+}};
+
 [[nodiscard]] std::string_view JacobianIncrementRuleWord(
     integrators::BdfJacobianIncrementRule rule);
 [[nodiscard]] integrators::BdfJacobianIncrementRule JacobianIncrementRuleFromWord(

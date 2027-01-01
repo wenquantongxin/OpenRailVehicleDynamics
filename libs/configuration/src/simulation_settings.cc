@@ -43,22 +43,18 @@ void RequireValidOdeTolerances(const OdeIntegrationParameters& method, const Abs
 
 void RequireValidMethodControls(const IntegrationParameters& parameters) {
     if (parameters.maximum_internal_steps_per_advance == 0)
-        throw SimulationSettingsError("maximum_internal_steps_per_advance",
-                                      "advance budget must be positive");
-    std::visit([](const auto& method) {
-        if constexpr (requires { method.step_size_nanoseconds; }) {
-            if (method.step_size_nanoseconds == 0)
-                throw SimulationSettingsError("step_size_nanoseconds", "step size must be positive");
+        throw SimulationSettingsError(internal::kAdvanceBudget, "advance budget must be positive");
+    const auto& method = parameters.method;
+    if (const auto* step = internal::kStepSize.get(method); step && *step == 0)
+        throw SimulationSettingsError(internal::kStepSize.name, "step size must be positive");
+    if (const auto* newton = internal::kNewton.get(method)) {
+        try {
+            integrators::RequireValidNewtonIterationLimit(newton->maximum_iterations);
+        } catch (const integrators::NewtonParameterError& error) {
+            throw SimulationSettingsError(
+                internal::NewtonParameterPath(error.family, error.field), error.what());
         }
-        if constexpr (requires { method.newton; }) {
-            try {
-                integrators::RequireValidNewtonIterationLimit(method.newton.maximum_iterations);
-            } catch (const integrators::NewtonParameterError& error) {
-                throw SimulationSettingsError(
-                    internal::NewtonParameterPath(error.family, error.field), error.what());
-            }
-        }
-    }, parameters.method);
+    }
 }
 
 }  // namespace
@@ -107,14 +103,14 @@ std::string internal::NewtonParameterPath(std::string_view family, std::string_v
 
 void RequireValidIntegrationParameters(const IntegrationParameters& parameters) {
     RequireValidMethodControls(parameters);
-    if (const auto* ode = std::get_if<OdeIntegrationParameters>(&parameters.method))
+    if (const auto* ode = internal::kOdeTolerances(parameters.method))
         RequireValidOdeTolerances(*ode, {});
 }
 
 void RequireValidIntegrationForStates(const IntegrationParameters& parameters,
                                       const IntegrationStateFamilies& states) {
     RequireValidMethodControls(parameters);
-    if (const auto* ode = std::get_if<OdeIntegrationParameters>(&parameters.method)) {
+    if (const auto* ode = internal::kOdeTolerances(parameters.method)) {
         AbsoluteTolerances fields;
         for (const auto& field : internal::kAbsoluteTolerances) {
             if (!field.applies(states)) continue;
@@ -123,11 +119,11 @@ void RequireValidIntegrationForStates(const IntegrationParameters& parameters,
             fields.emplace_back(field.name, *value);
         }
         RequireValidOdeTolerances(*ode, fields);
-    } else if (const auto* newmark = std::get_if<NewmarkIntegrationParameters>(&parameters.method)) {
+    } else if (const auto* newton = internal::kNewton.get(parameters.method)) {
         using namespace internal::newton_fields;
         VisitFamilies([&](const auto& family, const auto& fields) {
             if (!family.applies(states)) return;
-            const auto& scales = newmark->newton.*family.member;
+            const auto& scales = newton->*family.member;
             for (const auto& [name, member] : fields) {
                 const auto value = scales.*member;
                 if (!value)
@@ -160,19 +156,13 @@ void RequireValidSimulationSettings(const SimulationSettings& settings,
     if (settings.core_count == 0)
         throw SimulationSettingsError("core_count", "core_count must be a positive integer");
     RequireValidIntegrationForStates(settings.integration, states);
-    std::visit(
-        [&](const auto& method) {
-            if constexpr (requires { method.step_size_nanoseconds; }) {
-                const auto step = method.step_size_nanoseconds;
-                const auto minimum_steps = duration / step + (duration % step != 0);
-                if (minimum_steps > settings.integration.maximum_internal_steps_per_advance)
-                    throw SimulationSettingsError("maximum_internal_steps_per_advance",
-                                                  "the run requires at least " +
-                                                      std::to_string(minimum_steps) +
-                                                      " internal steps at the nominal step size");
-            }
-        },
-        settings.integration.method);
+    if (const auto* step = internal::kStepSize.get(settings.integration.method)) {
+        const auto minimum_steps = duration / *step + (duration % *step != 0);
+        if (minimum_steps > settings.integration.maximum_internal_steps_per_advance)
+            throw SimulationSettingsError(internal::kAdvanceBudget,
+                                          "the run requires at least " + std::to_string(minimum_steps) +
+                                              " internal steps at the nominal step size");
+    }
 }
 
 }  // namespace orvd::configuration

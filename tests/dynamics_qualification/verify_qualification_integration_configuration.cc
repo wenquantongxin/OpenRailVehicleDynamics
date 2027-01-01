@@ -72,7 +72,15 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     const auto zhai_path = examples / "zhai_explicit_trial.json";
     const auto newmark = dq::ReadIntegrationConfiguration(newmark_path);
     const auto zhai = dq::ReadIntegrationConfiguration(zhai_path);
-    round_trip(zhai, Read(zhai_path));
+    Json fixed{{"method", "zhai"}, {"step_size_nanoseconds", 25000},
+               {"maximum_internal_steps_per_advance", 1000000}};
+    round_trip(zhai, fixed);
+    fixed["method"] = "newmark";
+    fixed["newton"] = Read(newmark_path).at("newton");
+    round_trip(newmark, fixed);
+    for (const auto& method : {zhai, newmark})
+        Require(!dq::RequestMetadata(method, series).contains("jacobian_increment_rule"),
+                "a fixed-step method reported a BDF perturbation rule");
     Reject([&] { static_cast<void>(cfg::ReadIntegrationConfiguration(zhai_path)); },
            "standalone integration file accepted a qualification-only key");
     Require(std::holds_alternative<orvd::configuration::NewmarkIntegrationParameters>(newmark.method), "Newmark tag was lost");

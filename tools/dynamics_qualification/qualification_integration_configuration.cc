@@ -25,9 +25,8 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
         object.at("schema_version") != 1)
         throw std::invalid_argument("integration configuration: expected schema_version 1");
     object.erase("schema_version");
-    if (!object.contains("maximum_internal_steps_per_advance"))
-        object["maximum_internal_steps_per_advance"] =
-            integrators::kDefaultMaximumInternalStepsPerAdvance;
+    if (!object.contains(configuration::internal::kAdvanceBudget))
+        object[configuration::internal::kAdvanceBudget] = integrators::kDefaultMaximumInternalStepsPerAdvance;
     auto parameters = configuration::internal::DecodeIntegrationParameters(object, "$");
     RequireValidIntegrationParameters(parameters);
     return parameters;
@@ -35,18 +34,17 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
 
 Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request,
                      const configuration::IntegrationStateFamilies& states) {
-    Json result{{"integration_configuration_schema_version", 1},
-                {"maximum_internal_steps_per_advance",
-                 integrators::kDefaultMaximumInternalStepsPerAdvance}};
     using namespace configuration::internal;
+    Json result{{"integration_configuration_schema_version", 1},
+                {kAdvanceBudget, integrators::kDefaultMaximumInternalStepsPerAdvance}};
     result[kRelativeTolerance.name] = nullptr;
     if (states.HasMechanicalCoordinates()) {
         result[kPositionTolerance.name] = nullptr;
         result[kVelocityTolerance.name] = nullptr;
     }
     for (const char* field :
-         {"integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
-          "step_size_seconds", "newton"})
+         {"integrator_recipe_identifier", "maximum_bdf_order", kStepSize.name,
+          "step_size_seconds", kNewton.name})
         result[field] = nullptr;
     if (request) {
         configuration::EncodeIntegrationMethodReport(result, *request, states);

@@ -730,6 +730,22 @@ void VerifyReadOnlySettings(const ReferenceVehicle& reference) {
                 std::get<PropertyText>(*identity.value).text == reference.definition.vehicle_name,
             reference.definition.vehicle_name +
                 ": a count, an enumeration or a name reads as another kind");
+
+    constexpr auto settings = ProjectSettings::kSimulationSettings;
+    for (const std::string method : {"cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"}) {
+        if (TokenOf(session.project(), settings, "method") != method)
+            editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{method}),
+                                                  "select " + method);
+        const auto readings = vehicle_project_editing::ReadSubjectProperties(session.project(), settings);
+        const auto has = [&](std::string_view name) {
+            return std::ranges::any_of(readings, [&](const auto& r) { return r.description.name == name; });
+        };
+        const bool fixed = method == "newmark" || method == "zhai";
+        Require(has("maximum_internal_steps_per_advance") && has("relative_tolerance") == !fixed &&
+                    has("jacobian_increment_rule") == method.starts_with("cvode_bdf") &&
+                    has("step_size_seconds") == fixed && has("newton.maximum_iterations") == (method == "newmark"),
+                "wrong integration settings shown for " + method);
+    }
 }
 
 void VerifyContactSettingsNeedAContactRecord(const ReferenceVehicle& gz18) {

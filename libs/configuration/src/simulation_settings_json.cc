@@ -41,32 +41,29 @@ void DecodeOptionalNumbers(const Json& object, const std::string& path, auto& re
 void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
                                   const detail::IntegrationParameterSink& write,
                                   const IntegrationStateFamilies* states = nullptr) {
-    write({"maximum_internal_steps_per_advance"},
-          static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
-    std::visit([&](const auto& method) {
-        if constexpr (requires { method.relative_tolerance; }) {
-            if (internal::IsBdf(method.method))
-                write({internal::kJacobianIncrementRule.name},
-                      internal::JacobianIncrementRuleWord(method.jacobian_increment_rule));
-            write({internal::kRelativeTolerance.name}, method.relative_tolerance);
-            for (const auto& field : internal::kAbsoluteTolerances) {
-                if (states && !field.applies(*states)) continue;
-                if (const auto value = method.*field.member) write({field.name}, *value);
-            }
-        } else {
-            write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
-            if constexpr (requires { method.newton; }) {
-                write({"newton", kMaximumIterations.name}, method.newton.maximum_iterations);
-                VisitFamilies([&](const auto& family, const auto& fields) {
-                    if (states && !family.applies(*states)) return;
-                    for (const auto& [name, member] : fields) {
-                        if (const auto value = (method.newton.*family.member).*member)
-                            write({"newton", "scales", family.name, name}, *value);
-                    }
-                });
-            }
+    using namespace internal;
+    const auto& method = parameters.method;
+    write({kAdvanceBudget}, static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
+    if (const auto* rule = kJacobianIncrementRule.get(method))
+        write({kJacobianIncrementRule.name}, JacobianIncrementRuleWord(*rule));
+    if (const auto* ode = kOdeTolerances(method)) {
+        write({kRelativeTolerance.name}, ode->relative_tolerance);
+        for (const auto& field : kAbsoluteTolerances) {
+            if (states && !field.applies(*states)) continue;
+            if (const auto value = ode->*field.member) write({field.name}, *value);
         }
-    }, parameters.method);
+    }
+    if (const auto* step = kStepSize.get(method)) write({kStepSize.name}, *step);
+    if (const auto* newton = kNewton.get(method)) {
+        write({kNewton.name, kMaximumIterations.name}, newton->maximum_iterations);
+        VisitFamilies([&](const auto& family, const auto& fields) {
+            if (states && !family.applies(*states)) return;
+            for (const auto& [name, member] : fields) {
+                if (const auto value = (newton->*family.member).*member)
+                    write({kNewton.name, "scales", family.name, name}, *value);
+            }
+        });
+    }
 }
 
 }  // namespace
@@ -78,45 +75,38 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
     if (!object.contains("method"))
         ThrowExpected(path + ".method", "present");
     const auto word = RequireString(object.at("method"), path + ".method");
-    const bool newmark = word == integrators::method_words::kNewmark;
-    const bool zhai = word == integrators::method_words::kZhai;
     IntegrationParameters result{};
-    bool bdf = false;
-    if (!newmark && !zhai) {
-        auto& method = std::get<OdeIntegrationParameters>(result.method);
+    auto& method = result.method;
+    if (word == integrators::method_words::kNewmark) {
+        method.emplace<NewmarkIntegrationParameters>();
+    } else if (word == integrators::method_words::kZhai) {
+        method.emplace<ZhaiIntegrationParameters>();
+    } else {
         try {
-            method.method = OdeMethodFromWord(word);
+            std::get<OdeIntegrationParameters>(method).method = OdeMethodFromWord(word);
         } catch (const std::invalid_argument& error) {
             throw std::invalid_argument(path + ".method: " + error.what());
         }
-        bdf = IsBdf(method.method);
     }
     const auto* name = kJacobianIncrementRule.name;
     const auto entry = object.find(name);
-    if (!bdf && entry != object.end())
+    auto* rule = kJacobianIncrementRule.get(method);
+    if (!rule && entry != object.end())
         throw std::invalid_argument(std::format(
             "{}.{} is only allowed with '{}' or '{}'", path, name,
             integrators::method_words::kCvodeBdf2, integrators::method_words::kCvodeBdf5));
-    if (newmark || zhai) {
-        if (newmark)
-            RequireExactKeys(object, path,
-                             {"method", "step_size_nanoseconds", "newton",
-                              "maximum_internal_steps_per_advance"});
+    if (auto* step = kStepSize.get(method)) {
+        auto* solver = kNewton.get(method);
+        if (solver)
+            RequireExactKeys(object, path, {"method", kStepSize.name, kNewton.name, kAdvanceBudget});
         else
-            RequireExactKeys(
-                object, path,
-                {"method", "step_size_nanoseconds", "maximum_internal_steps_per_advance"});
-        const auto step = ReadInteger<std::uint64_t>(object.at("step_size_nanoseconds"),
-                                                     path + ".step_size_nanoseconds");
-        if (zhai) {
-            result.method = ZhaiIntegrationParameters{step};
-        } else {
-            auto& method = result.method.emplace<NewmarkIntegrationParameters>();
-            method.step_size_nanoseconds = step;
-            const auto& newton = object.at("newton");
-            const auto newton_path = path + ".newton";
+            RequireExactKeys(object, path, {"method", kStepSize.name, kAdvanceBudget});
+        *step = ReadInteger<std::uint64_t>(object.at(kStepSize.name), path + "." + kStepSize.name);
+        if (solver) {
+            const auto& newton = object.at(kNewton.name);
+            const auto newton_path = path + "." + kNewton.name;
             RequireExactKeys(newton, newton_path, {kMaximumIterations.name, "scales"});
-            method.newton.maximum_iterations = ReadInteger<int>(
+            solver->maximum_iterations = ReadInteger<int>(
                 newton.at(kMaximumIterations.name), newton_path + "." + kMaximumIterations.name);
             const auto& scales = newton.at("scales");
             std::vector<std::string_view> keys;
@@ -124,36 +114,32 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
                 if (const auto group = scales.find(family.name); group != scales.end()) {
                     keys.push_back(family.name);
                     DecodeOptionalNumbers(*group, newton_path + ".scales." + family.name,
-                                          method.newton.*family.member, fields);
+                                          solver->*family.member, fields);
                 }
             });
             RequireExactKeys(scales, newton_path + ".scales", keys);
         }
-    } else {
-        auto& method = std::get<OdeIntegrationParameters>(result.method);
-        std::vector<std::string_view> keys{
-            "method", "maximum_internal_steps_per_advance", kRelativeTolerance.name};
-        if (bdf) {
-            const auto* rule =
-                entry == object.end() ? nullptr : entry->get_ptr<const std::string*>();
-            method.jacobian_increment_rule =
-                JacobianIncrementRuleFromWord(rule ? *rule : std::string_view{}, path + "." + name);
+    }
+    if (auto* ode = kOdeTolerances(method)) {
+        std::vector<std::string_view> keys{"method", kAdvanceBudget, kRelativeTolerance.name};
+        if (rule) {
+            const auto* value = entry == object.end() ? nullptr : entry->get_ptr<const std::string*>();
+            *rule = JacobianIncrementRuleFromWord(value ? *value : std::string_view{}, path + "." + name);
             keys.push_back(name);
         }
-        DecodeOptionalNumbers(object, path, method, kAbsoluteTolerances, std::move(keys));
-        method.relative_tolerance = RequireFiniteNumber(object.at(kRelativeTolerance.name),
-                                                       path + "." + kRelativeTolerance.name);
+        DecodeOptionalNumbers(object, path, *ode, kAbsoluteTolerances, std::move(keys));
+        ode->relative_tolerance = RequireFiniteNumber(object.at(kRelativeTolerance.name),
+                                                     path + "." + kRelativeTolerance.name);
     }
     result.maximum_internal_steps_per_advance =
-        ReadInteger<std::size_t>(object.at("maximum_internal_steps_per_advance"),
-                                 path + ".maximum_internal_steps_per_advance");
+        ReadInteger<std::size_t>(object.at(kAdvanceBudget), path + "." + kAdvanceBudget);
     return result;
 }
 
 Json EncodeIntegrationParameters(const IntegrationParameters& parameters) {
     Json object{{"method", IntegrationMethodWord(parameters.method)}};
-    if (std::holds_alternative<NewmarkIntegrationParameters>(parameters.method))
-        object["newton"]["scales"] = Json::object();
+    if (kNewton.get(parameters.method))
+        object[kNewton.name]["scales"] = Json::object();
     VisitIntegrationMethodFields(parameters, detail::FieldsInIntegrationRecord(object));
     return object;
 }
@@ -192,13 +178,10 @@ void detail::VisitIntegrationMethodReport(const IntegrationParameters& parameter
                                           const IntegrationStateFamilies& states) {
     VisitIntegrationMethodFields(parameters, write, &states);
     write({"integrator_recipe_identifier"}, IntegrationMethodWord(parameters.method));
-    std::visit([&](const auto& method) {
-        if constexpr (requires { method.step_size_nanoseconds; }) {
-            write({"step_size_seconds"}, IntegrationStepSeconds(method.step_size_nanoseconds));
-        } else if (internal::IsBdf(method.method)) {
-            write({"maximum_bdf_order"}, method.method == OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5);
-        }
-    }, parameters.method);
+    if (const auto* step = internal::kStepSize.get(parameters.method))
+        write({"step_size_seconds"}, IntegrationStepSeconds(*step));
+    if (const auto* bdf = internal::kBdfParameters(parameters.method))
+        write({"maximum_bdf_order"}, bdf->method == OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5);
 }
 
 SimulationSettings ReadSimulationSettings(const std::filesystem::path& path) {
