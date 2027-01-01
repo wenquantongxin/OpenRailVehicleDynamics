@@ -236,6 +236,7 @@ struct RecordProperty {
     std::optional<PropertySection> section{};
     std::span<const PropertyTitle> component_titles{};
     bool color_swatches{};
+    std::optional<PropertyTitle> derivative_title{};
 };
 
 template <typename Record, typename Name, std::size_t count>
@@ -643,9 +644,10 @@ constexpr auto PropertiesOfRecord(std::type_identity<forces::RevoluteSpringDampe
         {"damping_newton_meter_seconds_per_radian",
          {"Damping (N·m·s/rad)", "阻尼 (N·m·s/rad)"},
          &Record::damping_newton_meter_seconds_per_radian},
-        {"nominal_angle_radians",
-         {"Nominal angle (rad)", "名义角度 (rad)"},
-         &Record::nominal_angle_radians},
+        {.name = "nominal_angle_radians",
+         .title = {"Nominal angle (rad)", "名义角度 (rad)"},
+         .member = &Record::nominal_angle_radians,
+         .derivative_title = PropertyTitle{"Nominal angular velocity (rad/s)", "名义角速度 (rad/s)"}},
         {"additional_torque_newton_meters",
          {"Additional torque (N·m)", "附加力矩 (N·m)"},
          &Record::additional_torque_newton_meters},

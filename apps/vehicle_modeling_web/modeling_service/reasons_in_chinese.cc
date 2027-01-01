@@ -274,8 +274,8 @@ constexpr Sentence kSentences[] = {
      "steps on the nanosecond clock",
      "{0}“{1}”的{2}时间表第 {3} 行与上一行间隔过短（{4} 至 {5} 秒）。"
      "请增大时间间隔，变化段的中点也要能与两端区分。"},
-    {"'<>' is a read-only time curve in the web editor. Edit the project file to change it.",
-     "{0}的时间曲线在网页中暂时只能查看。要修改曲线，请编辑工程文件。"},
+    {"<> '{}'.<> needs explicit confirmation to replace the time curve with a constant",
+     "{0}“{1}”的{2}已设为时间曲线。请在曲线编辑器中确认替换为常量。"},
     {"vehicle force plan: <> '{}' needs finite positive normal stiffness",
      "{0}“{1}”的法向刚度必须是有限的正数。"},
     {"vehicle force plan: <> '{}' needs finite non-negative normal damping",
@@ -604,27 +604,31 @@ constexpr Sentence kPhrases[] = {
     {"fade-out start", "渐出段起点"},
 };
 
-// Name the force and the row when a file gives the location of a time curve.
-constexpr Sentence kTimeCurveFileErrors[] = {
-    {"{}] (<> '{}').<> must be a finite number or a time curve",
+// The file path or the property precedes the force and row in a time curve.
+constexpr Sentence kTimeCurveErrors[] = {
+    {"{} (<> '{}').<>.constant_value is only valid on its own in set_property",
+     "{1}“{2}”的{3}只能在修改时单独使用 constant_value。新建时请直接填数值或时间曲线。"},
+    {"{} (<> '{}').<>.constant_value must be a finite JSON number",
+     "{1}“{2}”的{3}常量必须是有限数。"},
+    {"{} (<> '{}').<> must be a finite number or a time curve",
      "{1}“{2}”的{3}应填有限数或包含 interpolation 和 points 的时间曲线。"},
-    {"{}] (<> '{}').<>.interpolation names an unknown interpolation '{}'",
+    {"{} (<> '{}').<>.interpolation names an unknown interpolation '{}'",
      "{1}“{2}”的{3}无法识别插值方式“{4}”。请填 natural_cubic 或 smooth_step5。"},
-    {"{}] (<> '{}').<>.interpolation must be a JSON string",
+    {"{} (<> '{}').<>.interpolation must be a JSON string",
      "{1}“{2}”的{3}插值方式应填 natural_cubic 或 smooth_step5。"},
-    {"{}] (<> '{}').<>.points must be a JSON array", "{1}“{2}”的{3}时间表应填一个列表。"},
-    {"{}] (<> '{}').<> row {n} must be a JSON object",
+    {"{} (<> '{}').<>.points must be a JSON array", "{1}“{2}”的{3}时间表应填一个列表。"},
+    {"{} (<> '{}').<> row {n} must be a JSON object",
      "{1}“{2}”的{3}时间表第 {4} 行须填写时刻和数值。"},
-    {"{}] (<> '{}').<> row {n}.{} is required",
+    {"{} (<> '{}').<> row {n}.{} is required",
      "{1}“{2}”的{3}时间表第 {4} 行缺少“{5}”。"},
-    {"{}] (<> '{}').<> row {n}.{} is an unknown key",
+    {"{} (<> '{}').<> row {n}.{} is an unknown key",
      "{1}“{2}”的{3}时间表第 {4} 行有未知字段“{5}”。请只填 time_seconds 和 value。"},
-    {"{}] (<> '{}').<> row {n}.{} must be a finite JSON number",
+    {"{} (<> '{}').<> row {n}.{} must be a finite JSON number",
      "{1}“{2}”的{3}时间表第 {4} 行的“{5}”必须是有限数。"},
-    {"{}] (<> '{}').<>.{} is required", "{1}“{2}”的{3}时间表缺少“{4}”。"},
-    {"{}] (<> '{}').<>.{} is an unknown key",
+    {"{} (<> '{}').<>.{} is required", "{1}“{2}”的{3}时间表缺少“{4}”。"},
+    {"{} (<> '{}').<>.{} is an unknown key",
      "{1}“{2}”的{3}时间表有未知字段“{4}”。请只填 interpolation 和 points。"},
-    {"{}] (<> '{}').<> is required", "{1}“{2}”缺少{3}。"},
+    {"{} (<> '{}').<> is required", "{1}“{2}”缺少{3}。"},
 };
 
 // Where a reason comes from. The Chinese leaves it out.
@@ -749,7 +753,7 @@ consteval bool HavePlacesThatFit(std::span<const Sentence> sentences) {
 }
 static_assert(HavePlacesThatFit(kSentences));
 static_assert(HavePlacesThatFit(kPhrases));
-static_assert(HavePlacesThatFit(kTimeCurveFileErrors));
+static_assert(HavePlacesThatFit(kTimeCurveErrors));
 
 }  // namespace
 
@@ -759,7 +763,7 @@ std::optional<std::string> ReasonInChinese(std::string_view reason) {
         reason.remove_prefix(source.size());
         break;
     }
-    if (auto message = Translate(reason, kTimeCurveFileErrors)) return message;
+    if (auto message = Translate(reason, kTimeCurveErrors)) return message;
     return Translate(reason, kSentences);
 }
 

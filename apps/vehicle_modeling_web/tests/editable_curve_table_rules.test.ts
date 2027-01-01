@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { curveEntryOf, readCurveEntry, withCellText, withRowAdded, withRowRemoved } from '../src/ui/editable_curve_table_rules.ts';
+import { curveEntryOf, pastedRows, readTimeRows, readCurveEntry, withCellText, withRowAdded, withRowRemoved } from '../src/ui/editable_curve_table_rules.ts';
 
 // A curve table: rows of texts by the row fields, rows added and removed, the
 // whole curve read at once.
@@ -38,4 +38,16 @@ test('a table that states the curve shown is unchanged, and a text that is no nu
   assert.deepEqual(readCurveEntry(withCellText(curveEntryOf(curve, rowFields), 0, 0, '0e0'), rowFields, curve), { outcome: 'unchanged' });
   assert.deepEqual(readCurveEntry(withCellText(curveEntryOf(curve, rowFields), 1, 1, 'fast'), rowFields, curve), { outcome: 'unreadable', at: 3 });
   assert.deepEqual(readCurveEntry(withRowAdded(curveEntryOf(curve, rowFields), rowFields), rowFields, curve), { outcome: 'unreadable', at: 4 });
+});
+
+test('two pasted columns keep all stated times, precision and cell text', () => {
+  const rows = pastedRows('-1e-7\t+.3\r\n0.10000000025\t3e-1\r\n16.4\t0.30000000000000004\r\n');
+  assert.deepEqual(rows[0], ['-1e-7', '+.3']);
+  assert.deepEqual(readTimeRows(rows), { points: [
+    { time_seconds: -1e-7, value: .3 }, { time_seconds: .10000000025, value: .3 },
+    { time_seconds: 16.4, value: .30000000000000004 },
+  ] });
+  for (const text of ['0\t0', 'time\tx\n0\t0', '0\t1\n1', '0\t0\n1\t2\t3',
+    '1\t3\n0\t0', '1\t1\n1\t2', '0\t0\n1\t', '0\t0\n  \t2', '0\t0\n1\t1e999', '0\t0\n1\t2\n\n'])
+    assert.ok('message' in readTimeRows(pastedRows(text)), text);
 });

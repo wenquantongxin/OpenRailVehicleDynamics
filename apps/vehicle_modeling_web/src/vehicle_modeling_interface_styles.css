@@ -2444,6 +2444,38 @@ button.check-warning:hover {
   color: var(--ink0);
 }
 
+.time-value {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.time-value .number-fields { width: 100%; }
+.time-curve-summary { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+
+.time-dialog { width: min(640px, calc(100vw - 32px)); }
+.time-dialog .dialog-body { max-height: 85vh; overflow: auto; }
+.time-dialog .time-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.time-dialog .time-tools:first-child { justify-content: space-between; }
+.time-dialog .time-tools:last-child { justify-content: flex-end; }
+.time-dialog select, .time-dialog textarea {
+  padding: 6px;
+  max-width: 100%;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.time-dialog .curve-rows { min-height: 110px; overflow: auto; }
+.time-dialog .curve-table { table-layout: fixed; border-collapse: separate; }
+.time-dialog .curve-table th:first-child { width: 38px; }
+.time-dialog .curve-table th:last-child { width: 28px; }
+.time-dialog .curve-table thead th { position: sticky; top: 0; background: var(--panel); }
+.time-dialog .curve-table tbody th { color: var(--ink2); border: 0; text-align: right; }
+.time-dialog .curve-table input { scroll-margin-top: 50px; }
+.time-dialog .curve-table .zh { display: block; }
+
 .modal-dialog::backdrop {
   background: rgba(31, 42, 53, 0.24);
 }

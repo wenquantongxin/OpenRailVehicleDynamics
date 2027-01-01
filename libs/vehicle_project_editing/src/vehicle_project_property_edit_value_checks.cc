@@ -11,6 +11,9 @@ namespace {
 constexpr PropertyValueKind ValueKindOf(std::type_identity<double>) {
     return PropertyValueKind::kNumber;
 }
+constexpr PropertyValueKind ValueKindOf(std::type_identity<forces::TimeValue>) {
+    return PropertyValueKind::kTimeValue;
+}
 constexpr PropertyValueKind ValueKindOf(std::type_identity<Eigen::Vector3d>) {
     return PropertyValueKind::kVector3;
 }
@@ -47,6 +50,8 @@ std::string DescribeValueKind(PropertyValueKind kind) {
     switch (kind) {
         case PropertyValueKind::kNumber:
             return "a number";
+        case PropertyValueKind::kTimeValue:
+            return "a number or a time curve";
         case PropertyValueKind::kVector3:
             return "a 3-vector";
         case PropertyValueKind::kRotation:
@@ -86,6 +91,9 @@ std::expected<void, std::string> RequireEditableAndGivenItsValueKind(
         return std::unexpected(quoted_property_name + " is read-only");
     }
     const PropertyValueKind given_kind = ValueKindOf(value);
+    if (description.value_kind == PropertyValueKind::kTimeValue &&
+        given_kind == PropertyValueKind::kNumber)
+        return {};
     if (given_kind != description.value_kind) {
         return std::unexpected(quoted_property_name + " holds " +
                                DescribeValueKind(description.value_kind) +

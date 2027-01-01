@@ -1,3 +1,4 @@
+import { TimeValueEditor } from './TimeValueEditor.tsx';
 import { curveValueKind, type ElementKindDescription, type ElementReference, type PropertyDescription } from '../service/vehicle_modeling_service_protocol.ts';
 import { withCellText, withRowAdded, withRowRemoved } from './editable_curve_table_rules.ts';
 import { ReferenceNumberTable } from './ReferenceNumberTable.tsx';
@@ -13,6 +14,7 @@ import { TokenChoiceSelect } from './TokenChoiceSelect.tsx';
 export function ElementCreationPropertyInput(props: {
   property: PropertyDescription;
   entry: FormEntry;
+  elementName?: string;
   /** Body-specific choices when this field is a joint endpoint. */
   candidates?: readonly ElementReference[];
   kinds: readonly ElementKindDescription[];
@@ -39,6 +41,18 @@ export function ElementCreationPropertyInput(props: {
           />
         </div>
       );
+    case 'time_value':
+      return <TimeValueEditor elementName={props.elementName} description={entry.description} input={entry.input} disabled={disabled}
+        onApply={async (value) => {
+          onEntry({ ...entry, input: typeof value === 'number' ? String(value) : value });
+          return true;
+        }}>
+        {typeof entry.input === 'string' && <div className="number-fields count-1">
+          <NumberTextInputs label={titleText(property.title)} texts={[entry.input]} changed={[false]}
+            unreadableAt={props.unreadableAt} refused={refused} readOnly={disabled}
+            onText={(_, input) => onEntry({ ...entry, input })} />
+        </div>}
+      </TimeValueEditor>;
     case 'number':
     case 'vector3':
       return (

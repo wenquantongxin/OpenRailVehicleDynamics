@@ -1,4 +1,4 @@
-import { curveValueKind, rotationByAngles, type ItemTitles, type ElementKindDescription, type PropertyDescription, type PropertyReading, type Refusal, type TokenChoices, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
+import { curveValueKind, rotationByAngles, type ItemTitles, type ElementKindDescription, type PropertyDescription, type PropertyReading, type Refusal, type TimeCurve, type TimeValueDescription, type TokenChoices, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditValue } from '../session/vehicle_editing_session.ts';
 import { numberFromText } from './decimal_number_text_reading.ts';
 import { readCurveEntry, type CurveEntry } from './editable_curve_table_rules.ts';
@@ -21,6 +21,7 @@ import type { ReferenceDescription } from './element_reference_picker_rules.ts';
  * the property. A choice not made yet is undefined; null names none.
  */
 export type FormEntry =
+  | { valueKind: 'time_value'; description: TimeValueDescription; input: string | TimeCurve }
   | { valueKind: 'number' | 'vector3' | 'rotation'; texts: readonly string[] }
   | { valueKind: 'element_name' | 'text'; text: string }
   | { valueKind: 'element_reference'; description: ReferenceDescription; chosen: string | null | undefined }
@@ -47,6 +48,8 @@ export function fixedPropertyReading(property: PropertyDescription, fixed: Fixed
 
 function blankEntry(property: PropertyDescription): FormEntry {
   switch (property.valueKind) {
+    case 'time_value':
+      return { valueKind: property.valueKind, description: property, input: '' };
     case 'reference_number_rows':
       return { valueKind: property.valueKind, description: property,
         rows: [{ reference: undefined, text: '' }] };
@@ -84,6 +87,15 @@ export function readCreationForm(kind: ElementKindDescription, fixed: FixedPrope
     if (property.name in fixed) continue;
     const entry = entries[property.name]!;
     switch (entry.valueKind) {
+      case 'time_value': {
+        if (typeof entry.input !== 'string') properties[property.name] = entry.input;
+        else if (entry.input.trim() !== '') {
+          const value = numberFromText(entry.input);
+          if (value === null) return { outcome: 'unreadable', property: property.name, at: 0 };
+          properties[property.name] = value;
+        }
+        break;
+      }
       case 'element_name':
         name = entry.text;
         break;

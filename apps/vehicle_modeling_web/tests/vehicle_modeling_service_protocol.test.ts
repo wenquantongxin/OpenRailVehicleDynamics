@@ -449,3 +449,18 @@ test('numeric plots carry axes and finite coordinate pairs for their stated rang
   assert.equal(readSequencePlot({ plot: null }), null);
   assert.throws(() => readSequencePlot({ plot: { ...data, curves: [{ title, points: [[2, 3], [6, null]] }] } }), /coordinates/);
 });
+
+test('time inputs keep the stated curve and use only the methods named by the service', () => {
+  const field = { name: 'level', title, value_kind: 'time_value', editable: true, section: null,
+    choices: ['left', 'right'], choice_titles: sideTitles, time_title: title, constant_title: title,
+    derivative_title: sideTitles.right };
+  const read = (value: unknown) => readProperties({ properties: [{ ...field, value }] })[0]!;
+  const table = { interpolation: 'left', points: [{ time_seconds: 0.10000000025, value: 1 }] };
+  const property = read(table);
+  assert.ok(property.valueKind === 'time_value');
+  assert.deepEqual(property.derivativeTitle, sideTitles.right);
+  assert.deepEqual(property.value, table); // An incomplete table is still available for repair.
+  assert.equal(read(0).value, 0);
+  assert.throws(() => read({ ...table, interpolation: 'other' }));
+  assert.throws(() => read({ constant_value: 2 }));
+});

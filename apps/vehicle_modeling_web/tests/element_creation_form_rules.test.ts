@@ -118,3 +118,18 @@ test('a rotation filled in only in part, or with a text that is no number, is po
     at: 1,
   });
 });
+
+test('an optional time input can be omitted, typed as a number or supplied as an entire table', () => {
+  const title = { en: 'Input', zh: '输入' };
+  const kind = { ...springKind, properties: [{ name: 'load', title, editable: true, section: null,
+    valueKind: 'time_value' as const, constantTitle: title, timeTitle: title,
+    choices: ['method'], choiceTitles: { method: title } }] };
+  const blank = blankEntries(kind, {}).load!;
+  assert.ok(blank.valueKind === 'time_value');
+  const table = { interpolation: 'method', points: [{ time_seconds: 0, value: 1 }, { time_seconds: 1, value: 1 }] };
+  for (const input of ['', '-2e3', table]) {
+    const result = readCreationForm(kind, {}, { load: { ...blank, input } });
+    assert.deepEqual(result, { outcome: 'ready', name: '', properties: input === '' ? {} :
+      { load: typeof input === 'string' ? -2000 : table } });
+  }
+});

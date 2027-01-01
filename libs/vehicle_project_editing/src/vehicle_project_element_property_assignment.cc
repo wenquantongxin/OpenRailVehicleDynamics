@@ -6,9 +6,11 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
@@ -71,15 +73,22 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                               forces::TimeValue Record::* member,
                                               const PropertyValue& value) {
     auto& input = edit.record.*member;
-    if (std::holds_alternative<forces::TimeCurve>(input))
-        return std::unexpected(edit.quoted_property_name +
-                               " is a read-only time curve in the web editor. "
-                               "Edit the project file to change it.");
-    const double number = std::get<double>(value);
-    if (!std::isfinite(number)) {
-        return std::unexpected(edit.quoted_property_name + " must be finite");
+    const auto field = vehicle_project::DescribeElement(edit.element) + "." +
+                       std::string(edit.property.name);
+    // A plain number may come from a client that has never seen the current table.
+    const auto* number = std::get_if<double>(&value);
+    if (number && std::holds_alternative<forces::TimeCurve>(input))
+        return std::unexpected(field + " needs explicit confirmation to replace the time "
+                                       "curve with a constant");
+
+    forces::TimeValue given = number ? forces::TimeValue{*number} : std::get<forces::TimeValue>(value);
+    try {
+        std::vector<double> stops;
+        forces::CompiledTimeFunction check(given, field, stops);
+    } catch (const std::invalid_argument& error) {
+        return std::unexpected(error.what());
     }
-    input = number;
+    input = std::move(given);
     return {};
 }
 

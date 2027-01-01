@@ -98,6 +98,8 @@ const propertyNames = ['speed_meters_per_second', 'duration_seconds', 'sample_pe
   'child_frame_name',
   'axis_in_parent_frame',
   'damping_newton_metre_seconds_per_radian',
+  'force_newtons', 'nominal_angle_radians', 'additional_torque_newton_meters',
+  'natural_cubic', 'smooth_step5',
   'default_roll_pitch_yaw_angles_radians',
   'placement.rotation_local_track_from_body',
   'rotation_in_body_frame',
@@ -106,6 +108,11 @@ const propertyNames = ['speed_meters_per_second', 'duration_seconds', 'sample_pe
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  ['Force (N)', '力 (N)'], ['Nominal angle (rad)', '名义角度 (rad)'],
+  ['Additional torque (N·m)', '附加力矩 (N·m)'],
+  ['Nominal angular velocity (rad/s)', '名义角速度 (rad/s)'],
+  ['Time (s)', '时间 (s)'], ['Constant', '常量'],
+  ['Natural cubic spline', '自然三次样条'], ['Quintic smooth step', '五次平滑过渡'],
   ['Internal force settings', '内力数值设置'],
   'Grid: track frame', '网格：线路坐标系',
   ['CVODE BDF2', '后向差分（最高二阶）'],

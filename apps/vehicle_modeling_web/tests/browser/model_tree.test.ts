@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { copyFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
@@ -321,4 +321,109 @@ test('unavailable tree rows disclose their notes without changing the selection'
     await note.waitFor({ state: 'hidden' });
     assert.ok(await mass.isVisible());
   }
+});
+
+test('a time table is one edit on creation or replacement and survives refusal, undo and save', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  const file = 'single_body.vehicle_project.json';
+  await copyFile(new URL(`../../project_templates/${file}`, import.meta.url), join(directory, file));
+  const commands: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/command')) commands.push(request.postDataJSON().command);
+  });
+  await page.goto(`${origin}/?project=single_body`);
+  await page.locator('[data-row="force_elements"]').getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: /^Prescribed force/ }).click();
+  const form = page.locator('form.creation-form');
+  await form.locator('[data-property="name"] input').fill('load');
+  for (const [end, name] of [['reference', 'world'], ['opposite', 'body']] as const) {
+    const field = form.locator(`[data-property="${end}_frame_name"]`);
+    await field.getByRole('combobox').fill(name);
+    await field.getByRole('option').first().click();
+  }
+  const direction = form.locator('[data-property="direction_in_reference_frame"] input');
+  for (const [i, text] of ['1', '0', '0'].entries()) await direction.nth(i).fill(text);
+
+  const property = page.locator('[data-property="force_newtons"]');
+  const edit = property.getByRole('button', { name: /Edit time curve/ });
+  const dialog = page.getByRole('dialog', { name: 'Edit time curve' });
+  const apply = dialog.getByRole('button', { name: /Apply/ });
+  const mode = dialog.getByRole('combobox');
+  const cells = dialog.locator('tbody input');
+  await edit.click();
+  await mode.selectOption('smooth_step5');
+  await dialog.getByRole('button', { name: /Paste table/ }).click();
+  const paste = dialog.locator('textarea');
+  const replace = dialog.getByRole('button', { name: /Replace rows/ });
+  await paste.fill('0\t1\n1\t');
+  await replace.click();
+  await dialog.getByText(/load.*force_newtons.*第 2 行第 2 列/).waitFor();
+  await paste.fill('-1\t.5\n0.10000000025\t-2e1\n');
+  await replace.click();
+  await dialog.getByRole('button', { name: /Add row/ }).click();
+  await cells.nth(4).fill('1');
+  await cells.last().press('Enter');
+  await apply.click();
+  await dialog.locator('input[aria-invalid=true]:focus').waitFor();
+  await dialog.getByRole('button', { name: 'Remove row 3' }).click();
+  await page.keyboard.press('Control+s');
+  await apply.click();
+  await property.getByText(/2 rows/).waitFor();
+  assert.ok(!commands.some((c) => ['add_element', 'set_property', 'save_vehicle_project'].includes(c)));
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await page.locator('.selection-name').getByText('load', { exact: true }).waitFor();
+  assert.equal(commands.filter((c) => c === 'add_element').length, 1);
+  await edit.click();
+  await cells.nth(2).fill('9');
+  await cells.nth(2).press('Control+z');
+  assert.equal(await cells.nth(2).inputValue(), '0.10000000025');
+  await cells.nth(2).fill('-0.9999999999');
+  await mode.selectOption('natural_cubic');
+  await mode.press('Control+z');
+  assert.ok(!commands.includes('undo'));
+  await apply.click();
+  await dialog.getByRole('alert').filter({ hasText: /第 2 行/ }).waitFor();
+  assert.equal(await cells.nth(2).inputValue(), '-0.9999999999');
+  await cells.nth(2).fill('0.10000000025');
+  await apply.click();
+  await property.getByText('自然三次样条').waitFor();
+  assert.equal(commands.filter((c) => c === 'set_property').length, 2);
+
+  await edit.click();
+  await mode.selectOption('');
+  const constant = dialog.getByRole('textbox');
+  assert.equal(await constant.inputValue(), '');
+  await constant.fill('7');
+  await mode.selectOption('natural_cubic');
+  assert.equal(await cells.last().inputValue(), '-20');
+  await mode.selectOption('');
+  assert.equal(await constant.inputValue(), '7');
+  await apply.click();
+  await dialog.getByRole('button', { name: /Confirm replacement/ }).click();
+  await property.locator('input').waitFor();
+  assert.equal(await property.locator('input').inputValue(), '7');
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await property.getByText('自然三次样条').waitFor();
+  await edit.click();
+  await cells.first().fill('-3');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await property.locator('button:focus').waitFor();
+  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
+  await page.getByRole('status', { name: /Unsaved changes/ }).waitFor({ state: 'hidden' });
+  const saved = await readJson(join(directory, file));
+  assert.deepEqual(saved.model.vehicle_definition.force_elements[0].force_newtons, {
+    interpolation: 'natural_cubic', points: [{ time_seconds: -1, value: .5 }, { time_seconds: .10000000025, value: -20 }],
+  });
+  await page.getByRole('button', { name: /New \/ Open/ }).click();
+  const project = page.getByRole('button', { name: 'single_body', exact: true });
+  await project.click();
+  await project.waitFor({ state: 'hidden' });
+  await page.locator('[data-row="force_elements"] .row-label').click();
+  await page.locator('[data-element="prescribed_force:load"] .row-label').click();
+  await edit.click();
+  assert.equal(await cells.nth(2).inputValue(), '0.10000000025');
+  await apply.click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(commands.filter((c) => c === 'set_property').length, 3);
 });

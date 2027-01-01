@@ -10,6 +10,7 @@ import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
 
 export function EditableCurveTable(props: {
   label: string;
+  numbered?: boolean;
   titles: ItemTitles;
   rowFields: readonly string[];
   entry: CurveEntry;
@@ -32,6 +33,10 @@ export function EditableCurveTable(props: {
     if (entry.length > rowsBefore.current) table.current?.querySelector<HTMLInputElement>('tbody tr:last-child input')?.focus();
     rowsBefore.current = entry.length;
   }, [entry.length]);
+  useEffect(() => {
+    if (props.numbered && props.unreadableAt !== null)
+      table.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+  }, [props.numbered, props.unreadableAt]);
 
   return (
     <div className="curve-rows">
@@ -43,6 +48,7 @@ export function EditableCurveTable(props: {
         <table className="curve-table" ref={table}>
           <thead>
             <tr>
+              {props.numbered && <th scope="col">#</th>}
               {rowFields.map((rowField) => (
                 <th key={rowField}><BilingualTitleText title={props.titles[rowField]!} /></th>
               ))}
@@ -52,6 +58,7 @@ export function EditableCurveTable(props: {
           <tbody>
             {entry.map((texts, row) => (
               <tr key={row}>
+                {props.numbered && <th scope="row">{row + 1}</th>}
                 {texts.map((text, column) => (
                   <td key={column}>
                     <input
@@ -59,7 +66,7 @@ export function EditableCurveTable(props: {
                       inputMode="decimal"
                       spellCheck={false}
                       autoComplete="off"
-                      aria-label={`${props.label} · ${titleText(props.titles[rowFields[column]!]!)} [${row}]`}
+                      aria-label={`${props.label} · ${titleText(props.titles[rowFields[column]!]!)} [${props.numbered ? row + 1 : row}]`}
                       aria-invalid={props.unreadableAt === row * rowFields.length + column || props.refused}
                       className={props.changed(row, column) ? 'changed' : ''}
                       readOnly={props.readOnly}
@@ -78,8 +85,8 @@ export function EditableCurveTable(props: {
                     disabled={props.readOnly}
                     onClick={() => {
                       props.onRemoveRow(row);
-                      // The focus stays in the table, so that leaving it is what commits.
-                      addButton.current?.focus();
+                      // A damper commits on blur. A time table may be hundreds of rows long.
+                      addButton.current?.focus({ preventScroll: props.numbered });
                     }}
                   >
                     ×

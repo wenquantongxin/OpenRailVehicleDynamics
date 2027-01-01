@@ -130,10 +130,14 @@
 //      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
 //   References and reference_number_rows supply referenced_kinds and candidates
 //   relative to the declaring model. Only element_reference supplies optional.
-//   Tokens supply choices (color_swatches: true for a palette). Curves and
+//   Tokens supply choices (color_swatches: true for a palette). Damper curves and
 //   reference_number_rows supply row_fields and row_field_titles. Each property's value
 //   follows its value kind:
 //     number             a JSON number; a count held as an integer is one
+//     time_value         a number or {interpolation, points: [{time_seconds, value}, ...]}.
+//                        Choices name interpolations; constant_title, time_title and optional
+//                        derivative_title label the other quantities. Only set_property accepts
+//                        {constant_value: number} to explicitly replace a table with a constant.
 //     vector3            a vector
 //     rotation           an orientation:
 //                        {"matrix_rows": <rotation> or null,
@@ -683,6 +687,7 @@
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/forces/time_function.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -760,6 +765,8 @@ std::string NameOfValueKind(PropertyValueKind kind) {
     switch (kind) {
         case PropertyValueKind::kNumber:
             return "number";
+        case PropertyValueKind::kTimeValue:
+            return "time_value";
         case PropertyValueKind::kVector3:
             return "vector3";
         case PropertyValueKind::kRotation:
@@ -848,6 +855,15 @@ Json EncodeOptionalTitle(const std::optional<Title>& title) {
 Json EncodeValue(double number) {
     return number;
 }
+Json EncodeValue(const orvd::forces::TimeValue& input) {
+    if (const auto* number = std::get_if<double>(&input)) return *number;
+    const auto& curve = std::get<orvd::forces::TimeCurve>(input);
+    Json rows = Json::array();
+    for (const auto& point : curve.points)
+        rows.push_back({{"time_seconds", point.time_seconds}, {"value", point.value}});
+    return Json{{"interpolation", orvd::forces::InterpolationWord(curve.interpolation)},
+                {"points", std::move(rows)}};
+}
 Json EncodeValue(const Eigen::Vector3d& vector) {
     return EncodeVector(vector);
 }
@@ -919,8 +935,57 @@ Eigen::Vector3d DecodeVector(const Json& value) {
 
 // The property value a JSON value states, read as the value kind the property
 // is described with, or why its shape is not that kind's.
+std::expected<PropertyValue, std::string> DecodeTimeValue(
+    const Json& value, const std::string& path, bool setting_property) {
+    if (value.is_number()) return value.get<double>();
+    if (!value.is_object())
+        return std::unexpected(path + " must be a finite number or a time curve");
+    if (value.contains("constant_value")) {
+        if (!setting_property || value.size() != 1)
+            return std::unexpected(path + ".constant_value is only valid on its own in set_property");
+        if (!value.at("constant_value").is_number())
+            return std::unexpected(path + ".constant_value must be a finite JSON number");
+        return orvd::forces::TimeValue{value.at("constant_value").get<double>()};
+    }
+
+    const auto keys = [](const Json& object, const std::string& where, const char* a,
+                         const char* b) -> std::optional<std::string> {
+        for (const auto* key : {a, b})
+            if (!object.contains(key)) return where + "." + key + " is required";
+        for (auto it = object.begin(); it != object.end(); ++it)
+            if (it.key() != a && it.key() != b)
+                return where + "." + it.key() + " is an unknown key";
+        return std::nullopt;
+    };
+    if (auto error = keys(value, path, "interpolation", "points"))
+        return std::unexpected(*error);
+    if (!value.at("interpolation").is_string())
+        return std::unexpected(path + ".interpolation must be a JSON string");
+    const auto word = value.at("interpolation").get<std::string>();
+    const auto method = orvd::forces::ParseInterpolationWord(word);
+    if (!method)
+        return std::unexpected(path + ".interpolation names an unknown interpolation '" + word + "'");
+    const auto& points = value.at("points");
+    if (!points.is_array()) return std::unexpected(path + ".points must be a JSON array");
+    orvd::forces::TimeCurve curve{*method, {}};
+    curve.points.reserve(points.size());
+    for (const auto& point : points) {
+        const auto row = path + " row " + std::to_string(curve.points.size() + 1);
+        if (!point.is_object()) return std::unexpected(row + " must be a JSON object");
+        if (auto error = keys(point, row, "time_seconds", "value"))
+            return std::unexpected(*error);
+        for (const auto* key : {"time_seconds", "value"})
+            if (!point.at(key).is_number())
+                return std::unexpected(row + "." + key + " must be a finite JSON number");
+        curve.points.push_back(
+            {point.at("time_seconds").get<double>(), point.at("value").get<double>()});
+    }
+    return orvd::forces::TimeValue{std::move(curve)};
+}
+
 std::expected<PropertyValue, std::string> DecodePropertyValue(
-    const Json& value, const PropertyDescription& description) {
+    const Json& value, const PropertyDescription& description, const PropertySubject& subject,
+    bool setting_property) {
     const std::string property = "'" + std::string(description.name) + "'";
     switch (description.value_kind) {
         case PropertyValueKind::kNumber:
@@ -928,6 +993,13 @@ std::expected<PropertyValue, std::string> DecodePropertyValue(
                 return value.get<double>();
             }
             return std::unexpected(property + " takes a number");
+        case PropertyValueKind::kTimeValue: {
+            const auto& element = std::get<ElementReference>(subject);
+            const auto path = std::format("property ({}).{}",
+                                          orvd::vehicle_project::DescribeElement(element),
+                                          description.name);
+            return DecodeTimeValue(value, path, setting_property);
+        }
         case PropertyValueKind::kVector3:
             if (IsNumbers(value, 3)) {
                 return DecodeVector(value);
@@ -1072,7 +1144,14 @@ Json EncodeDescription(const PropertyDescription& description) {
         if (description.value_kind == PropertyValueKind::kElementReference)
             encoded["optional"] = description.may_name_none;
     }
-    if (description.value_kind == PropertyValueKind::kToken) {
+    if (description.value_kind == PropertyValueKind::kTimeValue) {
+        encoded["constant_title"] = EncodeTitle(Title{"Constant", "常量"});
+        encoded["time_title"] = EncodeTitle(Title{"Time (s)", "时间 (s)"});
+        if (description.derivative_title)
+            encoded["derivative_title"] = EncodeTitle(*description.derivative_title);
+    }
+    if (description.value_kind == PropertyValueKind::kToken ||
+        description.value_kind == PropertyValueKind::kTimeValue) {
         Json choices = Json::array();
         Json titles = Json::object();
         for (std::size_t i = 0; i < description.choices.size(); ++i) {
@@ -1767,11 +1846,12 @@ Json GetProperties(const Json& id, const Json& request,
 // The value given for the property `described`, read as the value kind the
 // property is described with, or why the property or its value is not one.
 std::expected<PropertyValue, std::string> DecodeGivenValue(
-    const std::expected<const PropertyDescription*, std::string>& described, const Json& value) {
+    const std::expected<const PropertyDescription*, std::string>& described, const Json& value,
+    const PropertySubject& subject, bool setting_property) {
     if (!described.has_value()) {
         return std::unexpected(described.error());
     }
-    return DecodePropertyValue(value, **described);
+    return DecodePropertyValue(value, **described, subject, setting_property);
 }
 
 Json SetProperty(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
@@ -1779,7 +1859,7 @@ Json SetProperty(const Json& id, const Json& request, VehicleProjectEditingSessi
     const std::string property_name = request.at("property").get<std::string>();
     const auto value = DecodeGivenValue(
         orvd::vehicle_project_editing::DescribeSubjectProperty(subject, property_name),
-        request.at("value"));
+        request.at("value"), subject, true);
     if (!value.has_value()) {
         return Refused(id, subject, property_name, value.error());
     }
@@ -1803,7 +1883,7 @@ std::expected<PropertyValuesByName, SubjectEditRefusal> DecodeGivenProperties(
     for (const auto& [property_name, given_value] : given.items()) {
         std::expected<PropertyValue, std::string> value = DecodeGivenValue(
             orvd::vehicle_project_editing::DescribeElementProperty(element.kind, property_name),
-            given_value);
+            given_value, element, false);
         if (!value.has_value()) {
             return std::unexpected(SubjectEditRefusal{element, property_name, value.error()});
         }

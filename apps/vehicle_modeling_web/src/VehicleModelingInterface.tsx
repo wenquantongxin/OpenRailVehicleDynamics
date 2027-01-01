@@ -89,6 +89,12 @@ export function VehicleModelingInterface() {
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
+      const target = event.target as HTMLElement;
+      if (document.querySelector('dialog[open]')) {
+        // Outside a text input Chrome can undo the last cell even after it lost focus.
+        if (key === 's' || ((key === 'z' || key === 'y') && !target.matches('input, textarea'))) event.preventDefault();
+        return;
+      }
       const now = session.state;
       const asking = now.saveAs !== null || now.pendingOpen !== null || now.definitions !== null;
       if (key === 's') {
@@ -100,7 +106,6 @@ export function VehicleModelingInterface() {
         void session.save();
         return;
       }
-      const target = event.target as HTMLElement;
       if (target.tagName === 'INPUT' || asking) return;
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
       if (key === 'z' && !event.shiftKey && now.canUndo) {

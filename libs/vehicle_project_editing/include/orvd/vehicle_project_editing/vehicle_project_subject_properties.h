@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/forces/time_function.h"
 #include "orvd/forces/vehicle_force_elements.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
@@ -77,6 +78,8 @@ enum class PropertyValueKind {
     kSaturatedPiecewiseLinearDamperCurve,
     // ReferenceNumberRows
     kReferenceNumberRows,
+    // forces::TimeValue (a number or a time table)
+    kTimeValue,
 };
 
 // The value of a text property, shown as it is.
@@ -142,7 +145,7 @@ using ReferenceNumberRows =
 using PropertyValue =
     std::variant<double, Eigen::Vector3d, PropertyOrientation, PropertyText, ElementOwnName,
                  ReferencedElementName, PropertyToken, SaturatedPiecewiseLinearDamperCurve,
-                 ReferenceNumberRows>;
+                 ReferenceNumberRows, forces::TimeValue>;
 
 // Property values by property name, as a new element is given them.
 using PropertyValuesByName = std::map<std::string, PropertyValue, std::less<>>;
@@ -176,12 +179,14 @@ struct PropertyDescription {
     bool may_name_none{false};
     bool references_subsystems{false};
     std::optional<configuration::FrameUse> frame_use{};
-    // A token's choices. Empty for any other property.
+    // A token's choices or a time table's interpolation methods.
     std::span<const std::string_view> choices{};
     std::span<const PropertyTitle> choice_titles{};
     bool color_swatches{};
     std::span<const PropertyTitle> component_titles{};
-    // A curve's row fields, in the order a row states them. Empty for any
+    // A time input whose derivative is also used names that derivative.
+    std::optional<PropertyTitle> derivative_title{};
+    // A damper curve's row fields, in the order a row states them. Empty for any
     // other property.
     std::span<const CurveRowField> row_fields{};
     // The section the property is shown in; consecutive properties of one

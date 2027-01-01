@@ -39,6 +39,8 @@ export function jointKindAsked(jointKind: ElementKindDescription, description: A
 /** A blank field holding what another field holds, where the two hold the same kind of value. */
 function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
   switch (blank.valueKind) {
+    case 'time_value':
+      return kept.valueKind === blank.valueKind ? { ...blank, input: kept.input } : blank;
     case 'number':
     case 'vector3':
     case 'rotation':
@@ -60,6 +62,9 @@ function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
 /** A value read, as the field of its value kind would hold it; null for a value no field holds. */
 function entryOfReading(reading: PropertyReading): FormEntry | null {
   switch (reading.valueKind) {
+    case 'time_value':
+      return { valueKind: reading.valueKind, description: reading,
+        input: typeof reading.value === 'number' ? String(reading.value) : reading.value };
     case 'reference_number_rows':
       return reading.value === null ? null : { valueKind: reading.valueKind,
         description: reading, rows: rowEntriesOf(reading.value, reading.rowFields) };

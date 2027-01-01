@@ -161,7 +161,6 @@ export interface CheckReport {
   coverageStatements: string[];
 }
 
-/** One row of a curve: a number for each of the property's row fields. */
 export type ItemTitles = Readonly<Record<string, BilingualTitle>>;
 
 export interface TokenChoices {
@@ -169,6 +168,9 @@ export interface TokenChoices {
   choiceTitles: ItemTitles;
   colorSwatches?: boolean;
 }
+
+export type TimeCurve = { interpolation: string; points: { time_seconds: number; value: number }[] };
+export type TimeValueDescription = Extract<PropertyDescription, { valueKind: 'time_value' }>;
 
 export type CurvePoint = Readonly<Record<string, number>>;
 export type ReferenceNumberRow = Readonly<Record<string, string | number>>;
@@ -184,6 +186,8 @@ export const curveValueKind = 'saturated_piecewise_linear_damper_curve';
  */
 export type PropertyValue =
   | { valueKind: 'number'; value: number | null }
+  | ({ valueKind: 'time_value'; constantTitle: BilingualTitle; timeTitle: BilingualTitle;
+       derivativeTitle?: BilingualTitle; value: number | TimeCurve } & TokenChoices)
   | { valueKind: 'vector3'; componentTitles: BilingualTitle[]; value: Vector3 | null }
   | { valueKind: 'rotation'; value: RotationReading | null }
   /** The element's own name; setting it renames the element. */
@@ -591,10 +595,19 @@ function propertyDescription(property: unknown): PropertyDescription {
         candidates: elementList(field(property, 'candidates', name), `${name}.candidates`),
         optional: truth(field(property, 'optional', name), `${name}.optional`),
       };
+    case 'time_value':
     case 'token': {
       const choices = texts(field(property, 'choices', name), `${name}.choices`);
+      const choiceTitles = readItemTitles(property, 'choice_titles', choices, name);
+      if (valueKind === 'time_value') {
+        const derivative = (property as { derivative_title?: unknown }).derivative_title;
+        return { ...described, valueKind, choices, choiceTitles,
+          constantTitle: readTitle(field(property, 'constant_title', name), name),
+          timeTitle: readTitle(field(property, 'time_title', name), name),
+          ...(derivative === undefined ? {} : { derivativeTitle: readTitle(derivative, name) }) };
+      }
       const hint = (property as { color_swatches?: unknown }).color_swatches;
-      return { ...described, valueKind, choices, choiceTitles: readItemTitles(property, 'choice_titles', choices, name),
+      return { ...described, valueKind, choices, choiceTitles,
         ...(hint === undefined ? {} : { colorSwatches: truth(hint, `${name}.color_swatches`) }) };
     }
     case 'reference_number_rows': {
@@ -619,6 +632,16 @@ function propertyReading(property: unknown): PropertyReading {
   const value = field(property, 'value', description.name);
   const what = description.name;
   switch (description.valueKind) {
+    case 'time_value': {
+      if (typeof value === 'number') return { ...description, value: number(value, what) };
+      const interpolation = text(field(value, 'interpolation', what), what);
+      if (!description.choices.includes(interpolation)) throw new Error(`Unknown interpolation for ${what}`);
+      const points = list(field(value, 'points', what), what).map((row) => ({
+        time_seconds: number(field(row, 'time_seconds', what), what),
+        value: number(field(row, 'value', what), what),
+      }));
+      return { ...description, value: { interpolation, points } };
+    }
     case 'number':
       return { ...description, value: nullable(value, (present) => number(present, what)) };
     case 'vector3':

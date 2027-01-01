@@ -132,6 +132,37 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
             "redoing the addition did not bring the added record back");
 }
 
+void VerifyTimeValueEdits(const ReferenceVehicle& gz18) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
+    const forces::TimeValue table = forces::TimeCurve{
+        forces::TimeInterpolation::kSmoothStep5, {{-1, 0}, {0.10000000025, 3}}};
+    const auto force = RequireAccepted(session.AddElement(ElementKind::kPrescribedForce, "push",
+        {{"reference_frame_name", ReferencedElementName{"world"}},
+         {"opposite_frame_name", ReferencedElementName{"carbody"}},
+         {"direction_in_reference_frame", Eigen::Vector3d{1, 0, 0}},
+         {"force_newtons", table}}), "add a prescribed force with a time curve");
+    const auto read = [&] {
+        const auto& records = session.project().vehicle_definition.force_elements.prescribed_forces;
+        return records.back().parameters.force_newtons;
+    };
+    Require(read() == table && session.revision() == 1, "adding a time curve changed its values");
+    session.Undo();
+    Require(session.project().vehicle_definition.force_elements.prescribed_forces.empty(),
+            "undo left the added force in place");
+    session.Redo();
+    const auto revision = session.revision();
+    Require(!session.SetSubjectProperty(force, "force_newtons", 4.0) &&
+                session.revision() == revision && read() == table,
+            "a bare number may not discard a time curve");
+    RequireAccepted(session.SetSubjectProperty(force, "force_newtons", forces::TimeValue{4.0}),
+                    "replace a curve explicitly");
+    RequireAccepted(session.SetSubjectProperty(force, "force_newtons", 5.0), "edit the constant");
+    Require(read() == forces::TimeValue{5.0}, "a constant no longer accepts a number");
+    session.Undo();
+    session.Undo();
+    Require(read() == table, "undo failed to restore the whole curve");
+}
+
 void VerifyTorqueCoupleEdits(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const ElementReference drive{ElementKind::kActiveTorqueCouple, "drive"};
@@ -1202,6 +1233,7 @@ int main(int argc, char** argv) {
             editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
 
         VerifyAddingAForceElement(gz18);
+        VerifyTimeValueEdits(gz18);
         VerifyTorqueCoupleEdits(gz18);
         VerifySharedAngleChannels(gz18);
         VerifyTyreParameterEdit(gz18);

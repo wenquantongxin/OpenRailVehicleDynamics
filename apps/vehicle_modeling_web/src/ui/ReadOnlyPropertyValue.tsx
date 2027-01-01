@@ -1,3 +1,4 @@
+import { TimeCurveSummary } from './TimeValueEditor.tsx';
 import { curveValueKind, type PropertyReading } from '../service/vehicle_modeling_service_protocol.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { ReadOnlyPropertyTable } from './ReadOnlyPropertyTable.tsx';
@@ -16,6 +17,9 @@ export function ReadOnlyPropertyValue({ property }: { property: PropertyReading 
     return <span className="value absent">—</span>;
   }
   switch (property.valueKind) {
+    case 'time_value':
+      return typeof property.value === 'number' ? <span className="value">{String(property.value)}</span>
+        : <TimeCurveSummary description={property} curve={property.value} />;
     case 'number':
       return <span className="value">{String(property.value)}</span>;
     case 'vector3':

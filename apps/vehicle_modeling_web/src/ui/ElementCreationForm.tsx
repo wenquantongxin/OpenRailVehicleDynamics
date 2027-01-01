@@ -40,6 +40,7 @@ export function ElementCreationForm(props: {
   const { kind, fixedProperties, kinds } = props;
   const description = kind.attachment;
   const [entries, setEntries] = useState<FormEntries>(() => blankEntries(kind, fixedProperties));
+  const ownName = Object.values(entries).find((entry) => entry.valueKind === 'element_name');
   const [choice, setChoice] = useState<AttachmentChoice>({ free: true });
   const [jointEntries, setJointEntries] = useState<FormEntries>({});
   const [unreadable, setUnreadable] = useState<{ property: string; at: number; ofJoint: boolean } | null>(null);
@@ -133,6 +134,7 @@ export function ElementCreationForm(props: {
                     <ElementCreationPropertyInput
                       property={property}
                       entry={entries[property.name]!}
+                      elementName={ownName?.valueKind === 'element_name' ? ownName.text : undefined}
                       kinds={kinds}
                       disabled={sending}
                       unreadableAt={unreadable?.ofJoint === false && unreadable.property === property.name ? unreadable.at : null}
@@ -145,7 +147,7 @@ export function ElementCreationForm(props: {
                       row={property.valueKind === 'reference_number_rows'
                         ? unreadable.at + 1 : undefined} />
                   )}
-                  {refusal !== null && refusedAt === property.name && <FieldRefusalMessage message={refusal.message} />}
+                  {refusal !== null && refusedAt === property.name && <FieldRefusalMessage message={refusal.message} messageZh={refusal.messageZh} />}
                 </div>
                 {property.valueKind === 'element_name' && attachmentFields}
               </Fragment>

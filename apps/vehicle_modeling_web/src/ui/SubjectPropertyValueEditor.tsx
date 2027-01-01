@@ -1,4 +1,5 @@
-import { curveValueKind, type ElementKindDescription, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import { TimeValueEditor } from './TimeValueEditor.tsx';
+import { curveValueKind, subjectElement, type ElementKindDescription, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { titleText } from './BilingualTitleText.tsx';
 import { ReferenceNumberPropertyEditor } from './ReferenceNumberPropertyEditor.tsx';
@@ -36,6 +37,19 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
   const { frozen } = props;
   if (!property.editable) return <ReadOnlyPropertyValue property={property} />;
   switch (property.valueKind) {
+    case 'time_value': {
+      const value = property.value;
+      const refusedNumber = typeof props.refusal?.value === 'number';
+      return <TimeValueEditor description={property} elementName={subjectElement(props.subject)?.name}
+        input={typeof value === 'number' ? String(value) : value}
+        disabled={frozen} refusal={refusedNumber ? null : props.refusal}
+        onDismissRefusal={props.onDismissRefusal}
+        onApply={(next) => props.onCommit(props.subject, property.name,
+          typeof value !== 'number' && typeof next === 'number' ? { constant_value: next } : next)}>
+        {typeof value === 'number' && <NumberAndVectorPropertyEditor {...typing} frozen={frozen}
+          refusal={refusedNumber ? props.refusal : null} current={[value]} allowReentry={props.allowReentry} />}
+      </TimeValueEditor>;
+    }
     case 'number':
       return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={[property.value]}
         allowReentry={props.allowReentry} />;

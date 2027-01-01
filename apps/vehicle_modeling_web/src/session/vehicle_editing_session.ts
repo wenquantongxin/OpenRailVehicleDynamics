@@ -39,6 +39,7 @@ import {
   type CheckReport,
   type CreationOffer,
   type CurvePoint,
+  type TimeCurve,
   type ReferenceNumberRow,
   type ElementKindDescription,
   type ElementReference,
@@ -131,13 +132,14 @@ export interface CheckOutcome {
 
 /** A value as set_property and add_element take it, of the property's value kind; null names none where a reference is optional. */
 export type EditValue = number | Vector3 | string | null | RotationByAngles
-  | readonly CurvePoint[] | readonly ReferenceNumberRow[];
+  | readonly CurvePoint[] | readonly ReferenceNumberRow[] | TimeCurve | { constant_value: number };
 
 export interface EditRefusal {
   subject: PropertySubject;
   property: string;
   value: EditValue;
   message: string;
+  messageZh?: string;
 }
 
 /** Sets one property of a subject; resolves to whether the service accepted the edit. */
@@ -617,7 +619,8 @@ export class VehicleEditingSession {
       if (!treeHasSubject(this.current.modelTree, subject)) return;
       const answer = await this.send('set_property', { subject, property, value });
       if (!answer.ok) {
-        this.publish({ editRefusal: { subject, property, value, message: answer.refusal.message }, commandRefusal: null });
+        const { message, messageZh } = answer.refusal;
+        this.publish({ editRefusal: { subject, property, value, message, ...(messageZh && { messageZh }) }, commandRefusal: null });
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;

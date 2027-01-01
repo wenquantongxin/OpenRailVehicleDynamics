@@ -68,6 +68,7 @@ CURVE = "saturated_piecewise_linear_damper_curve"
 DESCRIPTION_FIELDS_OF_VALUE_KIND = {
     "number": set(), "vector3": {"component_titles"}, "rotation": set(), "text": set(),
     "element_name": set(), "element_reference": {"referenced_kinds", "optional", "candidates"},
+    "time_value": {"choices", "choice_titles", "constant_title", "time_title"},
     "token": {"choices", "choice_titles"}, CURVE: {"row_fields", "row_field_titles"},
     "reference_number_rows": {"row_fields", "row_field_titles", "referenced_kinds", "candidates"},
 }
@@ -176,6 +177,12 @@ def require_description(description, kind=None):
         titles = description["component_titles"]
         assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
     expected = {"name", "title", "value_kind", "editable", "section"} | DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]
+    if value_kind == "time_value":
+        assert description["choices"] == ["natural_cubic", "smooth_step5"]
+        assert is_title(description["constant_title"]) and is_title(description["time_title"])
+        if description["name"] == "nominal_angle_radians":
+            expected.add("derivative_title")
+            assert description["derivative_title"]["zh"] == "名义角速度 (rad/s)"
     if value_kind == "token" and description["name"] == "color":
         expected.add("color_swatches")
         assert description["color_swatches"] is True
@@ -196,7 +203,7 @@ def require_description(description, kind=None):
         assert all(kind in ELEMENT_KINDS for kind in description["referenced_kinds"]), description
     if value_kind == "element_reference":
         assert isinstance(description["optional"], bool), description
-    if value_kind == "token":
+    if value_kind in ("token", "time_value"):
         assert description["choices"] and all(
             isinstance(choice, str) for choice in description["choices"]), description
         assert description["choice_titles"].keys() == set(description["choices"]), description
@@ -1268,19 +1275,31 @@ def verify_prescribed_force(service_command, templates, directory):
         service.accepted("open_vehicle_project", **location)
         fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
         field = next(p for p in fields if p["name"] == "force_newtons")
-        assert not field["editable"] and field["value_kind"] == "text", field
-        assert field["value"] == "smooth_step5 (2)"
+        require_description(field)
+        assert field["editable"] and field["value_kind"] == "time_value" and field["value"] == curve
         assert service.accepted("check")["result"]["passed"]
 
     check_curve()
     error = service.refused("set_property", subject=subject, property="force_newtons", value=2)
-    assert all(word in error["message_zh"] for word in ("力（force_newtons）的时间曲线", "网页", "工程文件")), error
+    assert all(word in error["message_zh"] for word in ("定向力“push”", "力（force_newtons）", "确认")), error
+    error = service.refused("set_property", subject=subject, property="force_newtons",
+                            value=dict(curve, constant_value=2))
+    assert "constant_value" in error["message"] and "单独" in error["message_zh"], error
+    service.accepted("set_property", subject=subject, property="force_newtons", value={"constant_value": 2})
+    service.accepted("undo")
+    restored = service.accepted("get_properties", subject=subject)
+    assert next(p["value"] for p in restored["result"]["properties"] if p["name"] == "force_newtons") == curve
+    assert restored["can_redo"]
     service.accepted("set_property", subject=dict(element=dict(kind=push["kind"], name="bias")),
                      property="force_newtons", value=4)
     service.accepted("save_vehicle_project")
     assert json.loads(path.read_text())["model"]["vehicle_definition"]["force_elements"] == [
         push, dict(bias, force_newtons=4)]
     check_curve()
+    before = service.accepted("get_properties", subject=subject)
+    error = service.refused("add_element", kind=push["kind"], name="another",
+                            properties=dict(force_newtons={"constant_value": 2}))
+    assert "constant_value" in error["message_zh"] and "another" in error["message_zh"]
     for invalid, field, chinese in [
         (dict(curve, interpolation="other"), "interpolation", "插值"),
         (dict(points=points), "interpolation", "缺少"),
@@ -1290,6 +1309,11 @@ def verify_prescribed_force(service_command, templates, directory):
         (dict(curve, points=[dict(points[0], value=None)]), "row 1.value", "第 1 行"),
         *((value, "a finite number or a time curve", "有限数或") for value in ("bad", [], None)),
     ]:
+        error = service.refused("set_property", subject=subject, property="force_newtons", value=invalid)
+        assert all(k in error["message"] for k in ("push", "force_newtons", field)), error
+        assert all(k in error["message_zh"] for k in ("定向力“push”", "力（force_newtons）", chinese)), error
+        after = service.accepted("get_properties", subject=subject)
+        assert all(after[k] == before[k] for k in (*SESSION_FIELDS, "result"))
         push["force_newtons"] = invalid
         path.write_text(json.dumps(project))
         error = service.refused("open_vehicle_project", **location)
@@ -1307,6 +1331,10 @@ def verify_prescribed_force(service_command, templates, directory):
                                                dict(time_seconds=100 + .8e-9, value=1)])),
          "row 2: interval from 100 to 100.0000000008 s", "100 至 100.0000000008 秒"),
     ]:
+        if "force_newtons" in change:
+            error = service.refused("set_property", subject=subject, property="force_newtons",
+                                    value=change["force_newtons"])
+            assert field in error["message"] and chinese in error["message_zh"], error
         project["model"]["vehicle_definition"]["force_elements"][0] = dict(push, **change)
         path.write_text(json.dumps(project))
         service.accepted("open_vehicle_project", **location)
@@ -1315,6 +1343,8 @@ def verify_prescribed_force(service_command, templates, directory):
         assert "定向力“push”" in reason["message_zh"] and chinese in reason["message_zh"], reason
         if "force_newtons" in change:
             assert "力（force_newtons）" in reason["message_zh"], reason
+            service.accepted("set_property", subject=subject, property="force_newtons", value=curve)
+            assert service.accepted("check")["result"]["passed"]
     service.finish()
 
 
@@ -1484,11 +1514,16 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
     write_bad("copy/axle")
     service.accepted("open_vehicle_project", **bad)
     fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
-    for key, (name, interpolation, _) in commands.items():
+    for key, (name, _, _) in commands.items():
         field = next(p for p in fields if p["name"] == key)
-        assert not field["editable"] and field["value"] == interpolation + " (2)", field
+        require_description(field)
+        assert field["editable"] and field["value"] == record[key], field
         error = service.refused("set_property", subject=subject, property=key, value=0)
         assert f"{name}（{key}）" in error["message_zh"], error
+    key = "nominal_angle_radians"
+    record[key] = dict(interpolation="smooth_step5", points=[
+        dict(time_seconds=-1, value=3), dict(time_seconds=6.5, value=3)])
+    service.accepted("set_property", subject=subject, property=key, value=record[key])
     service.accepted("set_property", subject=subject,
                      property="stiffness_newton_meters_per_radian", value=4)
     service.accepted("save_vehicle_project")

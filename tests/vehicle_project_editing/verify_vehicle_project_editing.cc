@@ -145,6 +145,8 @@ PropertyValueKind KindOfHeldValue(const PropertyValue& value) {
                 return PropertyValueKind::kElementReference;
             } else if constexpr (std::is_same_v<Held, PropertyToken>) {
                 return PropertyValueKind::kToken;
+            } else if constexpr (std::is_same_v<Held, forces::TimeValue>) {
+                return PropertyValueKind::kTimeValue;
             } else if constexpr (std::is_same_v<Held, ReferenceNumberRows>) {
                 return PropertyValueKind::kReferenceNumberRows;
             } else {
@@ -968,6 +970,29 @@ void VerifyPropertySections() {
              vehicle_project_editing::DescribeSettingsProperties(settings)) {
             Require(!description.section.has_value(), "a settings property is in a section");
         }
+    }
+}
+
+void VerifyTimeProperties() {
+    VehicleProject probe = MakePropertyProbeProject();
+    const forces::TimeValue motion = forces::TimeCurve{
+        forces::TimeInterpolation::kNaturalCubic, {{-0.1, 2.0}, {0.10000000025, 3.0}}};
+    probe.vehicle_definition.force_elements.revolute_spring_dampers.push_back(
+        {.name = "drive", .joint_name = "probe_revolute_joint",
+         .parameters = {.nominal_angle_radians = motion, .additional_torque_newton_meters = 4.0}});
+    const auto readings = vehicle_project_editing::ReadSubjectProperties(
+        probe, ElementReference{ElementKind::kRevoluteSpringDamper, "drive"});
+    for (const std::string_view name : {"nominal_angle_radians", "additional_torque_newton_meters"}) {
+        const auto found = std::ranges::find_if(readings, [&](const auto& reading) {
+            return reading.description.name == name;
+        });
+        const bool angle = name == "nominal_angle_radians";
+        Require(found != readings.end() && found->description.editable && found->value &&
+                    found->description.value_kind == PropertyValueKind::kTimeValue &&
+                    KindOfHeldValue(*found->value) == PropertyValueKind::kTimeValue &&
+                    found->description.derivative_title.has_value() == angle &&
+                    std::get<forces::TimeValue>(*found->value) == (angle ? motion : forces::TimeValue{4.0}),
+                "a time property lost its type, value or derivative title");
     }
 }
 
@@ -2111,6 +2136,7 @@ int main(int argc, char** argv) {
             VerifyInitialPoseAgainstRailwayStartup(*vehicle, uphill, -50);
         }
         VerifyPropertyDescriptions();
+        VerifyTimeProperties();
         VerifyPropertySections();
         VerifyPrimarySuspensionEdit(gz18);
         VerifyEditRefusals(gz18);
