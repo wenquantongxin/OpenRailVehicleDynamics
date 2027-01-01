@@ -147,6 +147,8 @@ Result Run(const fs::path& source, const fs::path& artifacts,
         Require(fs::is_regular_file(output / file), "missing published file " + std::string(file));
     }
     Require(!fs::exists(orvd::vehicle_simulation::FailureResultPath(output)), "successful run also published failure");
+    Require(ReadJson(output / "performance.json").at("effective_integration_settings").at("method") == method,
+            "missing or incorrect runtime method in the performance report");
     const auto metadata = ReadJson(output / "metadata.json");
     const auto& contract = metadata.at("numerical_execution_contract");
     Require(contract.at("integrator_recipe_identifier") == method &&

@@ -136,6 +136,9 @@ class SystemContinuousStateAdvancer final {
     /// The identity of the concrete configured runtime.
     [[nodiscard]] std::string_view method_identifier() const noexcept;
 
+    /// Copies the live settings, including any scales updated by synchronization.
+    [[nodiscard]] EffectiveIntegrationSettings effective_settings() const;
+
     /// Copies the accepted state, context-local data and step history into
     /// the trial context, then reinitializes the integration method.
     ///

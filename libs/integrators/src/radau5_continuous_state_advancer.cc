@@ -9,7 +9,6 @@
 
 #include "derivative_batch.h"
 #include "jacobian_evaluation.h"
-#include "orvd/integrators/system_integration_configuration.h"
 #include "orvd/radau5/radau5_core.h"
 
 namespace orvd::integrators {
@@ -172,11 +171,21 @@ class Radau5ContinuousStateAdvancer::Implementation final {
                    ContinuousStateErrorTolerances tolerances,
                    internal::DerivativeBatch* batch)
         : callback_(rhs, batch),
+          tolerances_(std::move(tolerances)),
+          corrects_step_ends_(rhs.corrects_step_ends()),
           core_(callback_, initial_time_seconds,
                 std::move(initial_continuous_state),
-                tolerances.relative_tolerance(),
-                tolerances.component_absolute_tolerances(),
-                rhs.corrects_step_ends() ? &callback_ : nullptr) {}
+                tolerances_.relative_tolerance(),
+                tolerances_.component_absolute_tolerances(),
+                corrects_step_ends_ ? &callback_ : nullptr) {}
+
+    [[nodiscard]] EffectiveRadau5Settings Settings() const {
+        const radau5::ToleranceTransformation transform(tolerances_.relative_tolerance());
+        auto absolute = tolerances_.component_absolute_tolerances();
+        for (auto& value : absolute) value = transform.Absolute(value);
+        return {tolerances_, corrects_step_ends_,
+                {transform.relative(), std::move(absolute), transform.newton()}};
+    }
 
     [[nodiscard]] int state_size() const noexcept {
         return core_.continuous_state_size();
@@ -271,6 +280,8 @@ class Radau5ContinuousStateAdvancer::Implementation final {
    private:
     // The callback must outlive the core that borrows it.
     Callback callback_;
+    const ContinuousStateErrorTolerances tolerances_;
+    const bool corrects_step_ends_;
     radau5::Core core_;
 };
 
@@ -297,6 +308,10 @@ double Radau5ContinuousStateAdvancer::current_time_seconds() const {
 ContinuousStateIntegrationStatistics
 Radau5ContinuousStateAdvancer::integration_statistics() const {
     return implementation_->Statistics();
+}
+
+EffectiveRadau5Settings Radau5ContinuousStateAdvancer::effective_settings() const {
+    return implementation_->Settings();
 }
 
 void Radau5ContinuousStateAdvancer::CopyCurrentState(

@@ -673,6 +673,7 @@ void WriteMetadata(
 
 void WritePerformance(
     const std::filesystem::path& path,
+    const vehicle_simulation::VehicleIntegration& integration,
     const IrwR300Aar5V60At100HzFullStateGuidanceRunSummary& summary,
     std::int64_t duration_nanoseconds) {
     const double duration_seconds = static_cast<double>(duration_nanoseconds) * 1.0e-9;
@@ -690,8 +691,7 @@ void WritePerformance(
         {"qualification_compute_wall_seconds", compute_seconds},
         {"integrated_dynamics_realtime_factor", duration_seconds / dynamics_seconds},
         {"qualification_compute_realtime_factor", duration_seconds / compute_seconds}};
-    result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(
-        summary.integration_work, summary.numerical_timings)));
+    result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(integration)));
     auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << result.dump(2) << '\n';
     output.close();
@@ -950,7 +950,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     summary.data_and_metadata_write_wall_seconds +=
         ElapsedSeconds(write_begin, write_end);
     WritePerformance(
-        output_directory.working_path() / "performance.json", summary,
+        output_directory.working_path() / "performance.json", integration, summary,
         resolved.duration_nanoseconds);
     output_directory.Publish();
     return summary;

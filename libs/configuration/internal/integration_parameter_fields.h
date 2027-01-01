@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-#include "orvd/configuration/simulation_settings.h"
+#include "orvd/configuration/integration_method_report.h"
 
 namespace orvd::configuration::internal {
 
@@ -19,7 +19,7 @@ inline constexpr auto kHasCoordinates = [](const IntegrationStateFamilies& s) { 
 inline constexpr auto kHasSeriesForce = [](const IntegrationStateFamilies& s) { return s.series_force != 0; };
 inline constexpr auto kHasTyreLateralForce = [](const IntegrationStateFamilies& s) { return s.tyre_lateral_force != 0; };
 
-inline constexpr auto kAdvanceBudget = "maximum_internal_steps_per_advance";
+using integration_field_names::kAdvanceBudget;
 
 // Each selector returns the field (or group) for the selected method, or
 // nullptr when it does not apply. State families further restrict the group.
@@ -37,7 +37,7 @@ inline constexpr auto kBdfParameters = [](auto& method) {
     return ode && (ode->method == OdeIntegrationMethod::kCvodeBdf2 ||
                    ode->method == OdeIntegrationMethod::kCvodeBdf5) ? ode : nullptr;
 };
-inline constexpr MethodField kJacobianIncrementRule{"jacobian_increment_rule", [](auto& method) {
+inline constexpr MethodField kJacobianIncrementRule{integration_field_names::kJacobianIncrementRule, [](auto& method) {
     auto* bdf = kBdfParameters(method);
     return bdf ? &bdf->jacobian_increment_rule : nullptr;
 }};
@@ -52,13 +52,11 @@ inline constexpr MethodField kNewton{"newton", [](auto& method) {
     return newmark ? &newmark->newton : nullptr;
 }};
 
-[[nodiscard]] std::string_view JacobianIncrementRuleWord(
-    integrators::BdfJacobianIncrementRule rule);
 [[nodiscard]] integrators::BdfJacobianIncrementRule JacobianIncrementRuleFromWord(
     std::string_view word, std::string_view field = kJacobianIncrementRule.name);
 
 inline constexpr integrators::IntegrationParameterField kRelativeTolerance{
-    "relative_tolerance", &OdeIntegrationParameters::relative_tolerance};
+    integration_field_names::kRelativeTolerance, &OdeIntegrationParameters::relative_tolerance};
 inline constexpr StateParameterField kPositionTolerance{
     "generalized_position_absolute_tolerance",
     &OdeIntegrationParameters::generalized_position_absolute_tolerance, kHasCoordinates};

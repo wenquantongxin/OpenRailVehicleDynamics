@@ -15,6 +15,7 @@
 #include <nvector/nvector_serial.h>
 #include <sundials/sundials_context.h>
 #include <sundials/sundials_types.h>
+#include <sundials/sundials_version.h>
 #include <sunlinsol/sunlinsol_dense.h>
 #include <sunmatrix/sunmatrix_dense.h>
 
@@ -29,6 +30,17 @@ static_assert(std::is_same_v<sunindextype, std::int32_t>);
 
 constexpr long int kJacobianEvaluationFrequency = 51;
 constexpr long int kLinearSetupFrequency = 30;
+constexpr bool kStabilityLimitDetection = false;
+constexpr bool kProjectErrorEstimate = false;
+constexpr double kShortestStepSeconds = 1e-12;
+
+std::optional<std::string> SundialsVersion() {
+    int major, minor, patch;
+    char label[sizeof(SUNDIALS_VERSION)];
+    if (SUNDIALSGetVersionNumber(&major, &minor, &patch, label, sizeof(label)) != 0)
+        return std::nullopt;
+    return std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
+}
 
 int RequireSupportedMaximumBdfOrder(internal::MaximumBdfOrder order) {
     switch (order) {
@@ -173,6 +185,18 @@ class CvodeContinuousStateAdvancer::Implementation final {
     }
     [[nodiscard]] double public_time_seconds() const {
         return public_time_seconds_;
+    }
+
+    [[nodiscard]] EffectiveBdfSettings Settings() const {
+        return {maximum_bdf_order_,
+                calc_increments_ == CalcCvodeIncrements ? BdfJacobianIncrementRule::kCvode
+                                                        : BdfJacobianIncrementRule::kToleranceRatio,
+                relative_tolerance_,
+                Eigen::Map<const Eigen::VectorXd>(
+                    N_VGetArrayPointer(resources_.absolute_tolerances), state_size_),
+                kLinearSetupFrequency, kJacobianEvaluationFrequency,
+                internal::kMaximumInternalStepsPerPublicAdvance, kStabilityLimitDetection,
+                projection_, SundialsVersion()};
     }
 
     [[nodiscard]] ContinuousStateIntegrationStatistics Statistics() const {
@@ -719,7 +743,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
                                        kMaximumInternalStepsPerPublicAdvance)),
             "CVodeSetMaxNumSteps");
         RequireCvodeSuccess(
-            CVodeSetStabLimDet(resources_.memory, SUNFALSE),
+            CVodeSetStabLimDet(resources_.memory, kStabilityLimitDetection),
             "CVodeSetStabLimDet");
         if (rhs_->corrects_step_ends()) {
             // Every step is corrected: a correction now and then would leave
@@ -729,14 +753,14 @@ class CvodeContinuousStateAdvancer::Implementation final {
             RequireCvodeSuccess(
                 CVodeSetProjFn(resources_.memory, &Implementation::CorrectStepEnd),
                 "CVodeSetProjFn");
-            RequireCvodeSuccess(CVodeSetProjErrEst(resources_.memory, SUNFALSE),
+            RequireCvodeSuccess(CVodeSetProjErrEst(resources_.memory, kProjectErrorEstimate),
                                 "CVodeSetProjErrEst");
             // Where the end of no step can be corrected, steps would shrink to
             // the rounding of the time and go on one by one.
-            constexpr double kShortestStepSeconds = 1e-12;
             RequireCvodeSuccess(
                 CVodeSetMinStep(resources_.memory, kShortestStepSeconds),
                 "CVodeSetMinStep");
+            projection_ = {kProjectErrorEstimate, kShortestStepSeconds};
         }
     }
 
@@ -753,6 +777,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
     double public_time_seconds_;
     Eigen::VectorXd public_state_;
     CvodeResources resources_;
+    std::optional<EffectiveBdfSettings::Projection> projection_;
     internal::SerialDerivativeBatch serial_batch_;
     internal::DerivativeBatch* derivative_batch_{&serial_batch_};
     Eigen::VectorXd jacobian_increments_;
@@ -802,6 +827,10 @@ double CvodeContinuousStateAdvancer::current_time_seconds() const {
 ContinuousStateIntegrationStatistics
 CvodeContinuousStateAdvancer::integration_statistics() const {
     return implementation_->Statistics();
+}
+
+EffectiveBdfSettings CvodeContinuousStateAdvancer::effective_settings() const {
+    return implementation_->Settings();
 }
 
 void CvodeContinuousStateAdvancer::CopyCurrentState(

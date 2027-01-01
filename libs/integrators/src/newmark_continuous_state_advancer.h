@@ -5,6 +5,7 @@
 #include "basic_mechanical_integration_configuration.h"
 #include "coordinate_second_order_problem.h"
 #include "orvd/integrators/continuous_state_advancer.h"
+#include "orvd/integrators/system_integration_configuration.h"
 
 namespace orvd::integrators::internal {
 
@@ -33,6 +34,10 @@ class NewmarkContinuousStateAdvancer final : public ContinuousStateAdvancer {
     [[nodiscard]] ContinuousStateIntegrationStatistics integration_statistics() const override;
     [[nodiscard]] CoordinateIntegrationDiagnostics diagnostics() const;
     [[nodiscard]] const NewmarkCoreConfiguration& expanded_configuration() const;
+    [[nodiscard]] EffectiveNewmarkSettings effective_settings() const {
+        const auto& expanded = expanded_configuration();
+        return {expanded.step_size_seconds, expanded.nonlinear_solver};
+    }
     void CopyCurrentState(Eigen::Ref<Eigen::VectorXd>) const override;
     [[nodiscard]] ContinuousStateInternalStep AdvanceOneInternalStepToward(
         double stop_time_seconds, Eigen::Ref<Eigen::VectorXd> endpoint) override;

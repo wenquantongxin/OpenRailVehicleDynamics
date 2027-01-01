@@ -118,6 +118,11 @@ std::string_view VehicleIntegration::method_identifier() const noexcept {
     return advancer_ ? advancer_->method_identifier() : "none";
 }
 
+std::optional<integrators::EffectiveIntegrationSettings> VehicleIntegration::effective_settings() const {
+    if (!advancer_) return std::nullopt;
+    return advancer_->effective_settings();
+}
+
 void VehicleIntegration::Capture() {
     ledger_.Capture(advancer_->integration_statistics());
     timings_.wheel_rail_contact = advancer_->wheel_rail_contact_timings();
@@ -208,8 +213,14 @@ void VehicleIntegration::Synchronize() {
 void VehicleIntegration::RecordFailure(
     const char* phase, double target, std::exception_ptr error) {
     if (advancer_) Capture();
+    std::optional<integrators::EffectiveIntegrationSettings> settings;
+    try {
+        settings = effective_settings();
+    } catch (...) {
+        // Copying the settings must not replace the integration failure.
+    }
     record_failure_({phase, requested_terminal_time_seconds_, target, accepted_.time_seconds(),
-                     error, ledger_, timings_});
+                     error, ledger_, timings_, settings ? &*settings : nullptr});
 }
 
 }  // namespace orvd::vehicle_simulation

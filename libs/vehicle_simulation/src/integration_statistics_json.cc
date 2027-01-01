@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "orvd/configuration/integration_method_report.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
 namespace orvd::vehicle_simulation {
@@ -56,6 +57,79 @@ nlohmann::json IntegrationTimingsToJson(const IntegrationTimings& timings) {
         }
     }
     return result;
+}
+
+namespace {
+using Json = nlohmann::json;
+namespace fields = configuration::integration_field_names;
+
+Json Components(const Eigen::VectorXd& values) {
+    return Json::array_t(values.begin(), values.end());
+}
+
+Json MethodSettings(const integrators::EffectiveBdfSettings& value) {
+    Json result{
+        {"maximum_bdf_order", value.maximum_bdf_order},
+        {fields::kJacobianIncrementRule, configuration::JacobianIncrementRuleWord(value.jacobian_increment_rule)},
+        {fields::kRelativeTolerance, value.relative_tolerance},
+        {"component_absolute_tolerances", Components(value.component_absolute_tolerances)},
+        {"linear_setup_frequency", value.linear_setup_frequency},
+        {"jacobian_evaluation_frequency", value.jacobian_evaluation_frequency},
+        {"maximum_steps_per_cvode_call", value.maximum_steps_per_cvode_call},
+        {"stability_limit_detection", value.stability_limit_detection},
+        {"projection_enabled", value.projection.has_value()},
+        {"sundials_version", nullptr}};
+    if (value.sundials_version) result["sundials_version"] = *value.sundials_version;
+    if (const auto& projection = value.projection) {
+        result["project_error_estimate"] = projection->project_error_estimate;
+        result["minimum_step_seconds"] = projection->minimum_step_seconds;
+    }
+    return result;
+}
+
+Json MethodSettings(const integrators::EffectiveRadau5Settings& value) {
+    return {{fields::kRelativeTolerance, value.tolerances.relative_tolerance()},
+            {"component_absolute_tolerances", Components(value.tolerances.component_absolute_tolerances())},
+            {"corrects_step_ends", value.corrects_step_ends},
+            {"derived", {{fields::kRelativeTolerance, value.derived.relative_tolerance},
+                         {"component_absolute_tolerances", Components(value.derived.component_absolute_tolerances)},
+                         {"newton_tolerance", value.derived.newton_tolerance}}}};
+}
+
+Json MethodSettings(const integrators::EffectiveNewmarkSettings& value) {
+    const auto& solver = value.nonlinear_solver;
+    return {{"nominal_step_size_seconds", value.nominal_step_size_seconds},
+            {integrators::newton_fields::kMaximumIterations.name, solver.maximum_iterations},
+            {"scales_at_last_initialization", {
+                {"position_correction", Components(solver.position_correction_scales)},
+                {"velocity_correction", Components(solver.velocity_correction_scales)},
+                {"internal_state_correction", Components(solver.internal_state_correction_scales)},
+                {"acceleration_residual", Components(solver.acceleration_residual_scales)},
+                {"internal_state_residual", Components(solver.internal_state_residual_scales)},
+                {"unknown_reference", Components(solver.unknown_reference_scales)}}}};
+}
+
+Json MethodSettings(const integrators::ZhaiConfiguration& value) {
+    return {{"nominal_step_size_seconds", value.step_size_seconds}};
+}
+}  // namespace
+
+nlohmann::json EffectiveSettingsToJson(const integrators::EffectiveIntegrationSettings& settings) {
+    auto result = std::visit([](const auto& method) { return MethodSettings(method); }, settings.method);
+    result["method"] = settings.method_identifier;
+    result[fields::kAdvanceBudget] = settings.maximum_internal_steps_per_advance;
+    return result;
+}
+
+nlohmann::json IntegrationPerformanceToJson(const VehicleIntegration& integration) {
+    const auto settings = integration.effective_settings();
+    return {{"numerical_timings", IntegrationTimingsToJson(integration.timings())},
+            {"integration_work", IntegrationWorkToJson(integration.ledger())},
+            {"effective_integration_settings", settings ? EffectiveSettingsToJson(*settings) : Json(nullptr)}};
+}
+
+std::string SerializeIntegrationPerformance(const VehicleIntegration& integration) {
+    return IntegrationPerformanceToJson(integration).dump();
 }
 
 std::string SerializeIntegrationPerformance(

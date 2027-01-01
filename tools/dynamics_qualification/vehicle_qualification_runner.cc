@@ -526,7 +526,8 @@ void WriteMetadata(const std::filesystem::path& path,
 }
 
 void WritePerformance(const std::filesystem::path& path,
-                      const QualificationRunSummary& summary) {
+                      const QualificationRunSummary& summary,
+                      const vehicle_simulation::VehicleIntegration& integration) {
     nlohmann::json result{
         {"integrator_recipe_identifier", summary.integrator_recipe_identifier},
         {"advance_wall_seconds", summary.advance_wall_seconds},
@@ -534,8 +535,7 @@ void WritePerformance(const std::filesystem::path& path,
         {"scene_record_frame_count", summary.scene_record_frame_count},
         {"scene_record_wall_seconds", summary.scene_record_wall_seconds},
         {"data_and_metadata_write_wall_seconds", summary.data_and_metadata_write_wall_seconds}};
-    result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(
-        summary.integration_work, summary.numerical_timings)));
+    result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(integration)));
     auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << result.dump(2) << '\n';
     output.close();
@@ -747,7 +747,7 @@ QualificationRunSummary RunVehicleQualification(
     const Clock::time_point write_end = Clock::now();
     summary.data_and_metadata_write_wall_seconds =
         ElapsedSeconds(write_begin, write_end);
-    WritePerformance(output_directory.working_path() / "performance.json", summary);
+    WritePerformance(output_directory.working_path() / "performance.json", summary, integration);
     auto complete =
         vehicle_simulation::OpenSimulationResultFile(output_directory.working_path() / "COMPLETE");
     complete << summary.sample_count << " samples\n";

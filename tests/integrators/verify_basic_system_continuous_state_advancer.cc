@@ -1247,13 +1247,23 @@ void CheckReplacedQuaternionReference(Recipe recipe) {
     FreeTopFixture fixture;
     auto accepted = fixture.system->CreateDefaultRuntimeContext(0.0);
     fixture.system->SetContinuousState(*accepted, fixture.ExactPhysicalState(0.0));
-    auto advancer = Make(fixture, *accepted, Settings(recipe, fixture, 0.125));
+    const auto settings = Settings(recipe, fixture, 0.125);
+    auto advancer = Make(fixture, *accepted, settings);
     advancer->AdvanceTo(0.125);
     auto changed = fixture.ExactPhysicalState(0.5);
     const auto qr = fixture.model.GetFreeBodyPositionRange(fixture.body);
     changed.segment<4>(qr.start()) *= -2.3 / 1.7;
     fixture.system->SetTimeAndContinuousState(*accepted, 0.5, changed);
     advancer->SynchronizeAfterAcceptedContextChange();
+    if (const auto* input = std::get_if<NewmarkConfiguration>(&settings.method)) {
+        const auto report = advancer->effective_settings();
+        const auto& solver =
+            std::get<orvd::integrators::EffectiveNewmarkSettings>(report.method).nonlinear_solver;
+        const double norm = changed.segment<4>(qr.start()).norm();
+        Expect(solver.position_correction_scales[qr.start()] ==
+                   norm * input->nonlinear_solver.quaternion->position_correction,
+               "Newmark reports the synchronized quaternion scale");
+    }
     Unchanged(fixture, *accepted, 0.5, changed,
               "synchronization imports a different quaternion norm and sign without rewriting accepted data");
     CheckResetStatistics(*advancer);

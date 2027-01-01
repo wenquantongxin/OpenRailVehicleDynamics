@@ -452,6 +452,8 @@ def verify_integration_methods(command, template, root, scratch):
             integration["method"] = method
             if method == "radau5":
                 del integration["jacobian_increment_rule"]
+            else:
+                integration["jacobian_increment_rule"] = "cvode" if method == "cvode_bdf2" else "tolerance_ratio"
             integration["series_force_absolute_tolerance_newtons"] = -1
         settings["duration_nanoseconds"] = 10_000_000
         settings["sample_period_nanoseconds"] = 500_000
@@ -499,12 +501,30 @@ def verify_integration_methods(command, template, root, scratch):
         assert all(numerical[key] == value for key, value in expected.items() if key != "method")
         work = performance["integration_work"]["integration_statistics"]
         assert work["successful_internal_step_count"] > 0
+        effective = performance["effective_integration_settings"]
+        assert effective["method"] == method and effective[budget] == integration[budget]
         if fixed_step:
             assert work["successful_internal_step_count"] == steps
             assert numerical["step_size_seconds"] == integration["step_size_nanoseconds"] * 1e-9
-            assert times[1] == numerical["step_size_seconds"]
-        elif method.startswith("cvode_bdf"):
-            assert numerical["maximum_bdf_order"] == int(method[-1])
+            assert times[1] == numerical["step_size_seconds"] == effective["nominal_step_size_seconds"]
+            if method == "newmark":
+                assert effective["maximum_iterations"] == integration["newton"]["maximum_iterations"]
+        else:
+            assert effective["relative_tolerance"] == integration["relative_tolerance"]
+            assert effective["component_absolute_tolerances"] == (
+                [integration["generalized_position_absolute_tolerance"]] * 7 +
+                [integration["generalized_velocity_absolute_tolerance"]] * 6)
+            if method == "radau5":
+                assert not effective["corrects_step_ends"]
+                assert math.isclose(effective["derived"]["relative_tolerance"],
+                                    0.1 * integration["relative_tolerance"] ** (2 / 3))
+            else:
+                assert numerical["maximum_bdf_order"] == int(method[-1]) == effective["maximum_bdf_order"]
+                assert effective["jacobian_increment_rule"] == integration["jacobian_increment_rule"]
+                assert effective["linear_setup_frequency"] == 30 and effective["jacobian_evaluation_frequency"] == 51
+                assert effective["maximum_steps_per_cvode_call"] == 1_000_000 and effective["sundials_version"] == "7.7.0"
+                assert not effective["stability_limit_detection"] and not effective["projection_enabled"]
+                assert "minimum_step_seconds" not in effective and "project_error_estimate" not in effective
 
         # Only the endpoints are recorded, so the solver samples precisely the original table clock.
         settings["frame_period_nanoseconds"] = settings["duration_nanoseconds"] + 1
@@ -538,6 +558,7 @@ def verify_integration_methods(command, template, root, scratch):
             assert terminal == {"phase": "failed", "failure_record": str(record), "reason": archive["original_message"]}
             assert archive["failure_stage"] == "advance" and not archive["completed"], archive
             assert archive["numerical_failure_reason"] == "advance_work_budget_exhausted", archive
+            assert archive["effective_integration_settings"] == {**effective, budget: 1}
             recorded = archive["configuration"]
             assert recorded["sample_period_nanoseconds"] == settings["sample_period_nanoseconds"]
             assert recorded["numerical_execution_contract"]["integrator_recipe_identifier"] == method

@@ -7,6 +7,15 @@
 
 namespace orvd::configuration {
 
+namespace integration_field_names {
+inline constexpr auto kAdvanceBudget = "maximum_internal_steps_per_advance";
+inline constexpr auto kJacobianIncrementRule = "jacobian_increment_rule";
+inline constexpr auto kRelativeTolerance = "relative_tolerance";
+}  // namespace integration_field_names
+
+[[nodiscard]] std::string_view JacobianIncrementRuleWord(
+    integrators::BdfJacobianIncrementRule rule);
+
 namespace detail {
 using IntegrationParameterScalar = std::variant<double, std::uint64_t, int, std::string_view>;
 using IntegrationParameterSink = std::function<void(std::initializer_list<std::string_view>,

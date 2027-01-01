@@ -63,6 +63,8 @@ struct IntegrationFailure {
     std::exception_ptr cause;
     const IntegrationWorkLedger& work;
     const IntegrationTimings& timings;
+    // Borrowed for the duration of the failure callback, if available.
+    const integrators::EffectiveIntegrationSettings* effective_settings{};
 };
 
 [[nodiscard]] integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
@@ -112,6 +114,7 @@ class VehicleIntegration final {
     }
     void Synchronize();
     [[nodiscard]] std::string_view method_identifier() const noexcept;
+    [[nodiscard]] std::optional<integrators::EffectiveIntegrationSettings> effective_settings() const;
     [[nodiscard]] const IntegrationWorkLedger& ledger() const { return ledger_; }
     [[nodiscard]] const IntegrationTimings& timings() const { return timings_; }
 

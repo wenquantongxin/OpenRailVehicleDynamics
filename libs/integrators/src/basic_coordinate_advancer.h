@@ -45,6 +45,7 @@ class BasicCoordinateAdvancerImplementation {
           grid_anchor_(initial_time) {}
 
     [[nodiscard]] int continuous_state_size() const { return physical_size_; }
+    [[nodiscard]] double step_size() const { return step_policy_.step_size(); }
     [[nodiscard]] double current_time_seconds() const { return public_time_; }
 
     [[nodiscard]] ContinuousStateIntegrationStatistics integration_statistics() const {

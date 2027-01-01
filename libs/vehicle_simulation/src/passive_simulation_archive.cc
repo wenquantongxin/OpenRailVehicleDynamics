@@ -113,8 +113,7 @@ void PublishPassiveSimulationResult(
                               sampled_states, positions, velocities, states.size());
         WriteJsonResult(working / "metadata.json", metadata);
     }
-    Json performance{{"integration_work", IntegrationWorkToJson(integration.ledger())},
-                     {"numerical_timings", IntegrationTimingsToJson(integration.timings())}};
+    Json performance = IntegrationPerformanceToJson(integration);
     performance["integrator_recipe_identifier"] = integration.method_identifier();
     performance["advance_wall_seconds"] = integration.timings().advance_wall_seconds;
     performance["observation_wall_seconds"] = observation_seconds;

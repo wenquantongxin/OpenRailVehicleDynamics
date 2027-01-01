@@ -210,6 +210,10 @@ class SystemContinuousStateAdvancer::Implementation final {
             backend_->parallel_jacobian_timings()};
     }
 
+    [[nodiscard]] EffectiveIntegrationSettings Settings() const {
+        return {MethodIdentifier(), maximum_internal_steps_, backend_->effective_settings()};
+    }
+
     [[nodiscard]] std::string_view MethodIdentifier() const noexcept {
         return backend_->method_identifier();
     }
@@ -468,6 +472,10 @@ SystemContinuousStateAdvancer::~SystemContinuousStateAdvancer() = default;
 std::optional<WheelRailContactTimings>
 SystemContinuousStateAdvancer::wheel_rail_contact_timings() const {
     return implementation_->ContactTimings();
+}
+
+EffectiveIntegrationSettings SystemContinuousStateAdvancer::effective_settings() const {
+    return implementation_->Settings();
 }
 
 std::string_view SystemContinuousStateAdvancer::method_identifier() const noexcept {

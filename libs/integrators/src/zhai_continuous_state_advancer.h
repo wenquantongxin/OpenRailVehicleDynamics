@@ -28,6 +28,7 @@ class ZhaiContinuousStateAdvancer final : public ContinuousStateAdvancer {
     ZhaiContinuousStateAdvancer(ZhaiContinuousStateAdvancer&&) = delete;
     ZhaiContinuousStateAdvancer& operator=(ZhaiContinuousStateAdvancer&&) = delete;
 
+    [[nodiscard]] ZhaiConfiguration effective_settings() const;
     [[nodiscard]] int continuous_state_size() const override;
     [[nodiscard]] double current_time_seconds() const override;
     [[nodiscard]] ContinuousStateIntegrationStatistics integration_statistics() const override;

@@ -45,6 +45,7 @@ class CvodeContinuousStateAdvancer final : public ContinuousStateAdvancer {
     CvodeContinuousStateAdvancer& operator=(
         CvodeContinuousStateAdvancer&&) = delete;
 
+    [[nodiscard]] EffectiveBdfSettings effective_settings() const;
     [[nodiscard]] int continuous_state_size() const override;
     [[nodiscard]] double current_time_seconds() const override;
     [[nodiscard]] ContinuousStateIntegrationStatistics

@@ -57,6 +57,7 @@ class SystemContinuousStateBackend final {
     [[nodiscard]] const ContinuousStateAdvancer& advancer() const;
     [[nodiscard]] ContinuousStateIntegrationStatistics integration_statistics() const;
     [[nodiscard]] std::string_view method_identifier() const noexcept;
+    [[nodiscard]] EffectiveMethodSettings effective_settings() const;
     /// What the columns of the parallel finite-difference Jacobian took while
     /// the candidate context was timed. Absent where the method has no such
     /// Jacobian.

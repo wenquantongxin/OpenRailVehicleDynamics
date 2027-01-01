@@ -197,8 +197,8 @@ SimulationSettingsProperties() {
     };
     using Rule = integrators::BdfJacobianIncrementRule;
     static const auto rules = TokenChoices(std::to_array<TitledChoice>({
-        {JacobianIncrementRuleWord(Rule::kCvode), {"Original CVODE formula", "CVODE 原公式"}},
-        {JacobianIncrementRuleWord(Rule::kToleranceRatio),
+        {configuration::JacobianIncrementRuleWord(Rule::kCvode), {"Original CVODE formula", "CVODE 原公式"}},
+        {configuration::JacobianIncrementRuleWord(Rule::kToleranceRatio),
          {"Scale by tolerance ratio", "按容差比定尺度"}},
     }));
     static const auto iterations = NewtonParameterPath({}, kMaximumIterations.name);
@@ -242,7 +242,7 @@ SimulationSettingsProperties() {
          {"Jacobian perturbation rule", "雅可比矩阵差分增量规则"},
          Member(SettingsTokenMember<Record, std::string_view, Selection>{
              {[](const Record& project) {
-                  return JacobianIncrementRuleWord(
+                  return configuration::JacobianIncrementRuleWord(
                       *kJacobianIncrementRule.get(project.simulation.integration.method));
               },
               [](Record& project, const std::string_view& word) {

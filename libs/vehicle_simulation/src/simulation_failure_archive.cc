@@ -77,6 +77,14 @@ std::optional<std::filesystem::path> RecordIntegrationFailure(
     result["numerical_failure_reason"] = failure_details.at("reason");
     result["backend_code"] = failure_details.at("backend_code");
     result["configuration"] = std::move(configuration);
+    auto& settings = result["effective_integration_settings"];
+    if (failure.effective_settings) {
+        try {
+            settings = EffectiveSettingsToJson(*failure.effective_settings);
+        } catch (...) {
+            // Leave the extra field null and publish the original failure.
+        }
+    }
     try {
         PublishFailureResult(output_directory, std::move(result));
     } catch (const std::exception& error) {

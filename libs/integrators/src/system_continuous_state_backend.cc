@@ -263,6 +263,12 @@ class SystemContinuousStateBackend::Implementation final {
             return work;
         }, runtime_);
     }
+    EffectiveMethodSettings effective_settings() const {
+        return std::visit([](const auto& runtime) -> EffectiveMethodSettings {
+            return runtime->advancer->effective_settings();
+        }, runtime_);
+    }
+
     std::string_view method_identifier() const noexcept {
         return std::visit([](const auto& runtime) {
             return std::remove_reference_t<decltype(*runtime)>::kIdentifier;
@@ -314,6 +320,10 @@ const ContinuousStateAdvancer& SystemContinuousStateBackend::advancer()
 ContinuousStateIntegrationStatistics
 SystemContinuousStateBackend::integration_statistics() const {
     return implementation_->integration_statistics();
+}
+
+EffectiveMethodSettings SystemContinuousStateBackend::effective_settings() const {
+    return implementation_->effective_settings();
 }
 
 std::string_view SystemContinuousStateBackend::method_identifier() const noexcept {

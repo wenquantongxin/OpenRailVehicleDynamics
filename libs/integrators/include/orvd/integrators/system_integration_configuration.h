@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -62,6 +63,50 @@ struct SystemIntegrationConfiguration final {
     /// columns of the parallel finite-difference Jacobian. Not unless asked:
     /// reading the clock shows in the time of a fast contact theory.
     bool times_wheel_rail_contact{false};
+};
+
+struct EffectiveBdfSettings final {
+    int maximum_bdf_order;
+    BdfJacobianIncrementRule jacobian_increment_rule;
+    double relative_tolerance;
+    Eigen::VectorXd component_absolute_tolerances;
+    long int linear_setup_frequency;
+    long int jacobian_evaluation_frequency;
+    std::size_t maximum_steps_per_cvode_call;
+    bool stability_limit_detection;
+    struct Projection final {
+        bool project_error_estimate;
+        double minimum_step_seconds;
+    };
+    std::optional<Projection> projection;
+    std::optional<std::string> sundials_version;
+};
+
+struct EffectiveRadau5Settings final {
+    ContinuousStateErrorTolerances tolerances;
+    bool corrects_step_ends;
+    /// Derived with the core's transformation, not read back from the core.
+    struct Derived final {
+        double relative_tolerance;
+        Eigen::VectorXd component_absolute_tolerances;
+        double newton_tolerance;
+    } derived;
+};
+
+struct EffectiveNewmarkSettings final {
+    double nominal_step_size_seconds;
+    ExpandedNewmarkNewtonSettings nonlinear_solver;
+};
+
+using EffectiveMethodSettings = std::variant<EffectiveBdfSettings, EffectiveRadau5Settings,
+                                             EffectiveNewmarkSettings, ZhaiConfiguration>;
+
+/// Current settings of a constructed advancer. Component tolerances follow the
+/// continuous state order. Newton scales refer to the last successful initialization.
+struct EffectiveIntegrationSettings final {
+    std::string_view method_identifier;
+    std::size_t maximum_internal_steps_per_advance;
+    EffectiveMethodSettings method;
 };
 
 /// What the advances of an integration that times its wheel-rail contact have

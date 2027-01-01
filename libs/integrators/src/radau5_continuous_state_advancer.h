@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "orvd/integrators/continuous_state_advancer.h"
+#include "orvd/integrators/system_integration_configuration.h"
 
 namespace orvd::integrators {
 
@@ -36,6 +37,7 @@ class Radau5ContinuousStateAdvancer final : public ContinuousStateAdvancer {
     Radau5ContinuousStateAdvancer& operator=(
         Radau5ContinuousStateAdvancer&&) = delete;
 
+    [[nodiscard]] EffectiveRadau5Settings effective_settings() const;
     [[nodiscard]] int continuous_state_size() const override;
     [[nodiscard]] double current_time_seconds() const override;
     [[nodiscard]] ContinuousStateIntegrationStatistics

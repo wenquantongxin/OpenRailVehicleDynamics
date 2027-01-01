@@ -80,7 +80,7 @@ OdeIntegrationMethod OdeMethodFromWord(std::string_view word) {
     throw std::invalid_argument("unknown integration method '" + std::string(word) + "'");
 }
 
-std::string_view internal::JacobianIncrementRuleWord(integrators::BdfJacobianIncrementRule rule) {
+std::string_view JacobianIncrementRuleWord(integrators::BdfJacobianIncrementRule rule) {
     for (const auto& [value, word] : kIncrementRules)
         if (rule == value)
             return word;

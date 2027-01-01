@@ -9,6 +9,8 @@ namespace orvd::vehicle_simulation {
 [[nodiscard]] nlohmann::json IntegrationStatisticsToJson(
     const integrators::ContinuousStateIntegrationStatistics& statistics);
 
+[[nodiscard]] nlohmann::json EffectiveSettingsToJson(const integrators::EffectiveIntegrationSettings& settings);
+[[nodiscard]] nlohmann::json IntegrationPerformanceToJson(const VehicleIntegration& integration);
 [[nodiscard]] nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work);
 [[nodiscard]] nlohmann::json IntegrationTimingsToJson(const IntegrationTimings& timings);
 

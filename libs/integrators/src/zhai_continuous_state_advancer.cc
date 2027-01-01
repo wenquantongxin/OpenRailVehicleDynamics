@@ -23,6 +23,9 @@ ZhaiContinuousStateAdvancer::ZhaiContinuousStateAdvancer(
                                                        std::move(configuration))) {}
 ZhaiContinuousStateAdvancer::~ZhaiContinuousStateAdvancer() = default;
 
+ZhaiConfiguration ZhaiContinuousStateAdvancer::effective_settings() const {
+    return {implementation_->step_size()};
+}
 int ZhaiContinuousStateAdvancer::continuous_state_size() const {
     return implementation_->continuous_state_size();
 }

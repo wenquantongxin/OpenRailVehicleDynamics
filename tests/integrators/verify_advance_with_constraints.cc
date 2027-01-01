@@ -498,6 +498,10 @@ void CheckSingularPosition() {
         *busy.system, *busy.plan, *busy.context,
         SystemIntegrationConfiguration{CvodeBdf5Configuration{Tolerances(1e-7)}, 30},
         NoCallTimeAppliedForces{});
+    const auto settings = limited.effective_settings();
+    const auto& projection = std::get<EffectiveBdfSettings>(settings.method).projection;
+    Expect(projection && !projection->project_error_estimate && projection->minimum_step_seconds == 1e-12,
+           "constrained BDF reports projection and its minimum step");
     ExpectThrows<ContinuousStateNumericalFailure>([&] { limited.AdvanceTo(2.0); }, "exceeded 30",
                                                   "a limit on the work");
 
