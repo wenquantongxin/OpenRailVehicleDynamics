@@ -65,6 +65,7 @@ DerivativeBatchResult SystemDerivativeBatch::Evaluate(
     const auto prepare = [&](Worker& worker) {
         plan_->SetStateWithHistory(*worker.context, source_context_->time_seconds(),
                                    source_state_, *source_context_);
+        worker.context->CopyTrialIntervalFrom(*source_context_);
         system_->TimeWheelRailContact(*worker.context, timed);
     };
     if (baseline_) {

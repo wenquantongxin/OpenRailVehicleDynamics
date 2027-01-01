@@ -416,7 +416,10 @@ std::vector<Eigen::Vector2d> RotorResponse(const std::vector<orvd::forces::TimeP
             const double speed = -slope(0) * std::expm1(-2 * t);
             return Eigen::Vector2d(slope(0) * t - speed / 2, speed);
         };
-        return {exact(width(0) / 2), exact(width(0))};
+        // The slope uses the supplied times, but switching follows the stop clock.
+        const auto tick = [](double t) { return std::round(t * 1e9) * 1e-9; };
+        const double ramp = tick(points.back().time_seconds) - tick(points.front().time_seconds);
+        return {exact(ramp / 2), exact(ramp)};
     }
 
     const double curvature = 3 * (slope(1) - slope(0)) / (width(0) + width(1));
@@ -444,7 +447,7 @@ std::vector<Eigen::Vector2d> RotorResponse(const std::vector<orvd::forces::TimeP
     return result;
 }
 
-void CheckDrivenRotor(std::vector<orvd::forces::TimePoint> points, bool split_at_start = false) {
+void CheckDrivenRotor(std::vector<orvd::forces::TimePoint> points) {
     SystemFixture f;
     const auto rotor = f.model.AddRigidBody("rotor", Inertia(1, Eigen::Vector3d::Ones()));
     const auto parent = f.model.world_frame(), child = f.model.body_frame(rotor);
@@ -456,7 +459,17 @@ void CheckDrivenRotor(std::vector<orvd::forces::TimePoint> points, bool split_at
         {"damper", {parent}, {child}, joint, axis, {0.0, 2.0, angle, 0.0}});
     f.Finish(std::move(elements));
 
-    const auto reference = RotorResponse(points);
+    if (points.size() == 2) {
+        for (const auto recipe : {Recipe::kNewmark, Recipe::kZhai}) {
+            auto state = f.system->CreateDefaultRuntimeContext(0);
+            const double stop = std::round(points.front().time_seconds * 1e9) * 1e-9;
+            auto advance = Make(f, *state, Settings(recipe, f, stop - .2e-9));
+            advance->AdvanceTo(stop);
+            Expect(Physical(f, *state).isZero(0),
+                   "a step in the same nanosecond must not activate the ramp early");
+        }
+    }
+    auto reference = RotorResponse(points);
     const double duration = points.back().time_seconds - points.front().time_seconds;
     std::vector<double> times;
     for (std::size_t i = 1; i < points.size(); ++i) {
@@ -464,40 +477,133 @@ void CheckDrivenRotor(std::vector<orvd::forces::TimePoint> points, bool split_at
         times.push_back(std::round((points[i - 1].time_seconds + end) * 5e8) * 1e-9);
         times.push_back(std::round(end * 1e9) * 1e-9);
     }
+    const auto last = reference.back();
+    const double speed = last[1] * std::exp(-2 * .001);
+    reference.emplace_back(last[0] + (last[1] - speed) / 2, speed);
+    times.push_back(times.back() + .001);
+
     for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5,
                         Recipe::kNewmark, Recipe::kZhai}) {
         const bool fixed = method == Recipe::kNewmark || method == Recipe::kZhai;
+        Eigen::Vector2d coarse_error;
         for (bool fine : {false, true}) {
             const double r = fine ? 1e-8 : 1e-6;
             const double h = (times[1] - times[0]) / (fine ? 400 : 200);
             const double start = fixed ? times[1] - 3 * (times[1] - times[0]) : 0.0;
             auto accepted = f.system->CreateDefaultRuntimeContext(start);
+            accepted->SetCoreCount(fine ? 4 : 1);
             auto settings = fixed ? Settings(method, f, h)
                                   : Configuration{orvd::integrators::test::OdeMethod(
                                         method, ContinuousStateErrorTolerances(
                                             r, Eigen::VectorXd::Constant(2, r / 100)))};
             auto advance = Make(f, *accepted, std::move(settings));
             std::vector<double> endpoints;
-            // A rounded stop can precede the initial rate jump by a fraction of
-            // a nanosecond. Exercise continuation at the exact knot in that case.
-            if (split_at_start) advance->AdvanceTo(points.front().time_seconds);
-            std::vector<double> samples{accepted->time_seconds()};
+            std::vector<double> samples{start};
             samples.insert(samples.end(), times.begin(), times.end());
             const auto y = advance->AdvanceToWithDenseStateSamples(
                 times.back(), samples, [&](double t) { endpoints.push_back(t); });
-            // The prescribed rate jumps at the first and last knots. A fixed
-            // step can include an extra fraction of a step of that rate.
-            const double error = fixed ? 8 * h / duration : (fine ? 1e-5 : 1e-4);
+            const double error = fine ? 1e-5 : 1e-4;
+            Eigen::Vector2d peak = Eigen::Vector2d::Zero();
             for (std::size_t i = 0; i < times.size(); ++i) {
                 Expect(std::ranges::count(endpoints, times[i]) == 1,
                        "reach every commanded midpoint and segment end once");
                 Near(y(0, i + 1), reference[i][0], error * duration, "driven rotor angle");
                 Near(y(1, i + 1), reference[i][1], error, "driven rotor speed");
+                peak = peak.cwiseMax((y.col(i + 1) - reference[i]).cwiseAbs());
             }
+            if (fixed && fine) {
+                for (int k : {0, 1}) {
+                    const double order = std::log2(coarse_error[k] / peak[k]);
+                    Expect(order >= 1.8 && order <= 2.2,
+                           "second order across rate jumps: " + std::to_string(order));
+                }
+            }
+            if (!fine) coarse_error = peak;
             if (points.back().value == 0)
                 Expect(y(1, 1) > 0 && y(1, 4) < 0, "the rotor reverses on the return ramp");
         }
     }
+}
+
+// One of two identical dampers commands 2 rad/s on each side. The net torque
+// vanishes at 1 rad/s even though both tables have nonzero endpoint slopes.
+void CheckAlternatingCommands(Recipe method) {
+    SystemFixture f;
+    const auto rotor = f.model.AddRigidBody("rotor", Inertia(1, Eigen::Vector3d::Ones()));
+    const auto parent = f.model.world_frame(), child = f.model.body_frame(rotor);
+    const Eigen::Vector3d axis = Eigen::Vector3d::UnitZ();
+    const auto joint = f.model.AddRevoluteJoint("hinge", parent, child, axis, 0.0);
+    orvd::forces::VehicleForceElementCollection elements;
+    constexpr double stop = .125;
+    for (double begin : {stop - 1, stop}) {
+        const TimeCurve angle{TimeInterpolation::kNaturalCubic, {{begin, 0}, {begin + 1, 2}}};
+        elements.revolute_spring_dampers.push_back(
+            {begin < 0 ? "first" : "second", {parent}, {child}, joint, axis, {0., 2., angle, 0.}});
+    }
+    f.Finish(std::move(elements));
+    auto settings = method == Recipe::kNewmark || method == Recipe::kZhai
+        ? Settings(method, f, stop / 4)
+        : Configuration{orvd::integrators::test::OdeMethod(
+              method, ContinuousStateErrorTolerances(1e-8, Eigen::Vector2d::Constant(1e-10)))};
+    const Eigen::Vector2d initial(0, 1);
+    auto state = f.system->CreateDefaultRuntimeContext(0);
+    const auto reset = [&] {
+        f.system->SetTimeAndContinuousState(*state, 0, initial);
+        return Make(f, *state, settings);
+    };
+    auto advance = reset();
+    constexpr double end = 2 * stop;
+    const auto y = advance->AdvanceToWithDenseStateSamples(
+        end, std::array{0., stop, end}, [&](double) {
+            Unchanged(f, *state, 0, initial, "no partial commit at an internal restart");
+        });
+    for (int i : {1, 2}) {
+        Near(y(0, i), i * stop, 1e-12, "alternating commands preserve uniform rotation");
+        Near(y(1, i), 1, 1e-12, "alternating commands preserve angular velocity");
+    }
+    const auto check_point = [&](SystemRuntimeContext& context) {
+        auto body = f.system->GetMultibodyComponentView(context, f.system->multibody_component());
+        std::array<orvd::forces::RevoluteSpringDamperObservation, 2> loads;
+        f.forces->CalcRevoluteSpringDamperObservations(stop, body.context(), loads);
+        for (const auto& load : loads)
+            Near(load.torque_newton_metres, 2, 1e-12, "both point values use the table slope");
+    };
+    auto replay = f.system->CreateDefaultRuntimeContext(stop);
+    f.system->SetContinuousState(*replay, y.col(1));
+    check_point(*replay);
+
+    const auto total = advance->integration_statistics();
+    for (bool synchronize : {false, true}) {
+        advance = reset();
+        advance->AdvanceTo(stop);
+        check_point(*state);
+        advance->AdvanceTo(stop);
+        const auto left = advance->integration_statistics();
+        if (synchronize) advance->SynchronizeAfterAcceptedContextChange();
+        advance->AdvanceTo(end);
+        const auto right = advance->integration_statistics();
+        const auto accounted = [&](auto member) {
+            return total.*member == right.*member + (synchronize ? left.*member : 0);
+        };
+        using Work = orvd::integrators::ContinuousStateIntegrationStatistics;
+        Expect(Physical(f, *state) == y.col(2) &&
+                   accounted(&Work::successful_internal_step_count) &&
+                   accounted(&Work::right_hand_side_evaluation_count) &&
+                   accounted(&Work::linear_solver_right_hand_side_evaluation_count) &&
+                   accounted(&Work::error_test_failure_count) &&
+                   accounted(&Work::nonlinear_solver_iteration_count) &&
+                   accounted(&Work::nonlinear_solver_convergence_failure_count) &&
+                   accounted(&Work::linear_solver_setup_count) &&
+                   accounted(&Work::jacobian_evaluation_count),
+               "a coincident control update and a rate jump need just one restart");
+    }
+    settings.maximum_internal_steps_per_advance = total.successful_internal_step_count - 1;
+    advance = reset();
+    Throws<Failure>([&] { advance->AdvanceTo(end); }, "one budget across rate jumps");
+    Unchanged(f, *state, 0, initial, "budget failure leaves the previous public state");
+    advance->SynchronizeAfterAcceptedContextChange();
+    advance->AdvanceTo(stop);
+    Unchanged(f, *state, stop, y.col(1), "retry uses the original side of the jump");
 }
 
 // A sample on the millisecond grid can fall just a few ulps past a step
@@ -1195,10 +1301,13 @@ int main() {
             CheckReplacedQuaternionReference(recipe);
         }
         CheckNewmarkRealRecovery();
+        for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5,
+                            Recipe::kNewmark, Recipe::kZhai})
+            CheckAlternatingCommands(method);
         CheckDrivenRotor({{.2, 0}, {.21, 1}});
         CheckDrivenRotor({{.2, 0}, {.25, 1}, {.3, 0}});
         CheckDrivenRotor({{.2, 0}, {.225, .5}, {.3, 1}});
-        CheckDrivenRotor({{.10000000025, 0}, {.10099999975, 1}}, true);
+        CheckDrivenRotor({{.10000000025, 0}, {.10099999975, 1}});
         for (auto method : {Recipe::kCvodeBdf5, Recipe::kCvodeBdf2})
             CheckDenseSamplesAcrossBdfStops(method);
         for (auto method : {Recipe::kCvodeBdf2, Recipe::kCvodeBdf5, Recipe::kRadau5})

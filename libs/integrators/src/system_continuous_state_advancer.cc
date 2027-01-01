@@ -1,5 +1,6 @@
 #include "orvd/integrators/system_continuous_state_advancer.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -161,6 +162,7 @@ class SystemContinuousStateAdvancer::Implementation final {
         system_->CopyContinuousState(*accepted_context_, candidate_state_);
         plan_->SetStateWithHistory(*candidate_context_, accepted_context_->time_seconds(),
                                    candidate_state_, *accepted_context_);
+        plan_->BeginTrialInterval(*candidate_context_);
         backend_ =
             std::make_unique<internal::SystemContinuousStateBackend>(
                 std::move(configuration.method), system, plan, *candidate_context_,
@@ -182,7 +184,23 @@ class SystemContinuousStateAdvancer::Implementation final {
     }
 
     [[nodiscard]] ContinuousStateIntegrationStatistics Statistics() const {
-        return BackendBundle().integration_statistics();
+        auto work = BackendBundle().integration_statistics();
+        const auto& prior = completed_intervals_;
+        work.successful_internal_step_count += prior.successful_internal_step_count;
+        work.right_hand_side_evaluation_count += prior.right_hand_side_evaluation_count;
+        work.linear_solver_right_hand_side_evaluation_count +=
+            prior.linear_solver_right_hand_side_evaluation_count;
+        work.error_test_failure_count += prior.error_test_failure_count;
+        work.nonlinear_solver_iteration_count += prior.nonlinear_solver_iteration_count;
+        work.nonlinear_solver_convergence_failure_count +=
+            prior.nonlinear_solver_convergence_failure_count;
+        work.linear_solver_setup_count += prior.linear_solver_setup_count;
+        work.jacobian_evaluation_count += prior.jacobian_evaluation_count;
+        work.peak_jacobian_worker_count =
+            std::max(work.peak_jacobian_worker_count, prior.peak_jacobian_worker_count);
+        work.peak_contact_worker_count =
+            std::max(work.peak_contact_worker_count, prior.peak_contact_worker_count);
+        return work;
     }
 
     [[nodiscard]] std::optional<WheelRailContactTimings> ContactTimings() const {
@@ -245,6 +263,7 @@ class SystemContinuousStateAdvancer::Implementation final {
         };
         try {
             bool reached_target = false;
+            bool at_bound = true;
             std::size_t successful_internal_step_count = 0;
             while (!reached_target) {
                 if (successful_internal_step_count ==
@@ -256,6 +275,15 @@ class SystemContinuousStateAdvancer::Implementation final {
                         "advance exceeded " +
                         std::to_string(maximum_internal_steps_) +
                         " successful internal steps");
+                }
+                // A step just short of the bound may already round to its tick.
+                // Switch sides only at the bound, and only if another step follows.
+                if (at_bound && plan_->ReachedDerivativeJump(*candidate_context_)) {
+                    const auto completed = Statistics();
+                    plan_->BeginTrialInterval(*candidate_context_);
+                    Backend().ReinitializeAfterExternalChange(
+                        expected_step_begin_time_seconds, candidate_state_);
+                    completed_intervals_ = completed;
                 }
                 ContinuousStateInternalStep step;
                 try {
@@ -335,7 +363,8 @@ class SystemContinuousStateAdvancer::Implementation final {
                 }
                 expected_step_begin_time_seconds = step.end_time_seconds;
                 // Keep the selected bound until the backend has reached it exactly.
-                if (step.reached_stop) {
+                at_bound = step.reached_stop;
+                if (at_bound) {
                     reached_target = upper_bound == target_time_seconds;
                     if (!reached_target) upper_bound = next_bound(step.end_time_seconds);
                 }
@@ -373,8 +402,10 @@ class SystemContinuousStateAdvancer::Implementation final {
         plan_->SetStateWithHistory(*candidate_context_, accepted_context_->time_seconds(),
                                    candidate_state_, *accepted_context_);
         backend_->SynchronizeContextLocalDataFrom(*accepted_context_);
+        plan_->BeginTrialInterval(*candidate_context_);
         Backend().ReinitializeAfterExternalChange(
             accepted_context_->time_seconds(), candidate_state_);
+        completed_intervals_ = {};
         requires_synchronization_ = false;
     }
 
@@ -415,6 +446,7 @@ class SystemContinuousStateAdvancer::Implementation final {
     std::unique_ptr<system_assembly::SystemRuntimeContext> candidate_context_;
     Eigen::VectorXd candidate_state_;
     std::unique_ptr<internal::SystemContinuousStateBackend> backend_;
+    ContinuousStateIntegrationStatistics completed_intervals_;
     bool requires_synchronization_{false};
 };
 
