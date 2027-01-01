@@ -57,3 +57,4 @@ __pycache__/
 *.sbr
 *.sir
 vehicle_library/**/reference_models/simpack/**/*.output/
+mechanism_library/humanoid/reference_models/simpack/**/*.output/

@@ -9336,7 +9336,7 @@
       "tyre_lateral_forces": []
     },
     "wheel_rail_contact_declaration": null,
-    "visual_definition": null,
+    "visual_definition": {"file": "visualization/visual_definition.json"},
     "element_groups": [],
     "subsystems": []
   },
