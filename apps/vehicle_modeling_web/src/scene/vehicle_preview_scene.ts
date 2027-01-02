@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { elementKey, sameElement, type ElementReference, type MatrixRows, type Preview, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VisualGeometry, VisualPart, WheelSectionSizes } from '../service/vehicle_modeling_service_protocol.ts';
 import { frameAxisLengthMeters, frameMarker, markScaleForView, minimumMarkRadiusPixels } from './frame_marker_drawing.ts';
+import { ball, hinge, linkMarks, markOrder, showMark, symbolPitch, weld, type Mark } from './mechanism_marks.ts';
 import { buildWheelSection, standardWheelSectionSizes, type WheelSection } from './schematic_wheel_section_geometry.ts';
 import { viewColors, type ModelPalette } from './vehicle_model_view_colors_and_materials.ts';
-import { axesLines, cylinderBetween, roundedBoxOutline, solidPartMesh } from './visual_definition_part_meshes.ts';
+import { axesLines, roundedBoxOutline, solidPartMesh } from './visual_definition_part_meshes.ts';
 
 // The three.js drawing of one preview. Everything is built in the drawing
 // frame (+x forward, +y right, +z down, metres) under a root group turned the
@@ -19,43 +20,31 @@ import { axesLines, cylinderBetween, roundedBoxOutline, solidPartMesh } from './
 // at their drawn places; fixed frames are small triads, shown on request.
 // Every drawing shows the element the preview names for it.
 //
-// Marks keep a schematic size in metres but are never drawn smaller than a
-// few pixels, so that they can be seen and picked in a whole-vehicle view; a
-// selected mark is drawn larger and over everything. A selected frame's axes
-// are drawn over everything too, and never shorter on screen than can be read,
-// so that its orientation shows at any distance and inside a part.
+// Mechanism symbols keep their anchor points and a bounded size on screen.
+// Only the links between anchors show which segments pass behind parts.
+// The selected fixed frame's axes stay legible at any distance.
 
 export type PartsDisplay = 'solid' | 'xray' | 'hidden';
 
 export interface SceneDisplay {
   parts: PartsDisplay;
+  joints: boolean;
+  forces: boolean;
   frames: boolean;
   centerOfMass: boolean;
 }
 
-export const defaultSceneDisplay: SceneDisplay = { parts: 'solid', frames: false, centerOfMass: false };
-
-/** Schematic sizes of the marks, in metres. */
-const markSizes = {
-  forceBarRadius: 0.014,
-  forcePointRadius: 0.045,
-  revoluteHalfLength: 0.2,
-  revoluteRadius: 0.018,
-  ballRadius: 0.05,
-  weldHalfEdge: 0.04,
+export const defaultSceneDisplay: SceneDisplay = {
+  parts: 'solid', joints: true, forces: true, frames: false, centerOfMass: false,
 };
 
-/** The least radius a selected mark is drawn with, in pixels. */
-const selectedMarkRadiusPixels = 7;
+/** The least radius a selected frame dot is drawn with, in pixels. */
+const selectedFrameRadiusPixels = 7;
 
 /** The least length a selected frame's axes are drawn with, in pixels. */
 const selectedFrameAxisPixels = 64;
 
-/** A click counts on a mark within this multiple of its drawn radius. */
-const pickMargin = 1.6;
-
-/** Which display switch a drawing follows: the parts switch, none, or the frames switch. */
-type DrawingLayer = 'parts' | 'marks' | 'frames';
+type DrawingLayer = 'parts' | 'joints' | 'forces' | 'frames';
 
 interface PartMesh {
   mesh: THREE.Mesh;
@@ -66,16 +55,6 @@ interface PartMesh {
   ownElement: ElementReference;
   /** Only project solids are selected by clicking inside an already selected body. */
   selectablePart: boolean;
-}
-
-/** A small shape standing for a joint, force element or frame; a bar grows only in thickness. */
-interface Mark {
-  mesh: THREE.Mesh;
-  /** An invisible, slightly larger copy of the shape that clicks have to hit. */
-  proxy: THREE.Mesh;
-  shape: 'point' | 'bar';
-  radiusMeters: number;
-  usual: THREE.Material;
 }
 
 export interface Drawing {
@@ -92,15 +71,11 @@ interface BodyDrawing extends Drawing {
 }
 
 /** A shape drawn now, which a ray can therefore pick, and how it meets the ray. */
-interface PickTarget {
-  element: ElementReference;
-  /** A selected mark: drawn over everything, so it comes before whatever is in front of it. */
-  overEverything: boolean;
-  /** A part drawn see-through while the parts are not shown solid: the ray goes on to what is drawn behind it. */
-  letsRayThrough: boolean;
-  /** Where an axis projects onto its own dot, keep the ordinary centre hit. */
-  centreProxy?: THREE.Mesh;
-}
+type PickTarget = { element: ElementReference } & (
+  | { part: 'solid' | 'see-through' }
+  | { mark: Mark }
+  | { centreProxy: THREE.Object3D }
+);
 
 export function drawingPoseMatrix(rotation: MatrixRows, origin: Vector3): THREE.Matrix4 {
   const [[r00, r01, r02], [r10, r11, r12], [r20, r21, r22]] = rotation;
@@ -141,19 +116,6 @@ function centerOfMassMarker() {
   return marker;
 }
 
-function mark(mesh: THREE.Mesh, shape: Mark['shape'], radiusMeters: number, usual: THREE.Material): Mark {
-  const pickRadius = pickMargin * radiusMeters;
-  const geometry =
-    shape === 'point'
-      ? new THREE.SphereGeometry(pickRadius, 10, 8)
-      : new THREE.CylinderGeometry(pickRadius, pickRadius, (mesh.geometry as THREE.CylinderGeometry).parameters.height, 10);
-  const proxy = new THREE.Mesh(geometry);
-  proxy.visible = false;
-  proxy.position.copy(mesh.position);
-  proxy.quaternion.copy(mesh.quaternion);
-  return { mesh, proxy, shape, radiusMeters, usual };
-}
-
 /** Groups parts by their current owner and reports those whose body has no drawing. */
 export function assignPartsToDrawnBodies(visualGeometry: VisualGeometry | null, preview: Preview): { byBody: Map<string, VisualPart[]>; withoutBody: VisualPart[] } {
   const byBody = new Map<string, VisualPart[]>(preview.rigidBodies.map((body) => [elementKey(body.element), []]));
@@ -170,6 +132,7 @@ export class VehiclePreviewScene {
   /** Holds everything, turned from the drawing frame into three's world. */
   readonly root = new THREE.Group();
   private readonly vehicle = new THREE.Group();
+  private readonly framing = new THREE.Box3();
   readonly drawings: Drawing[] = [];
   /** Pickable part meshes, mark proxies and the visible marker axes. */
   private readonly pickTargets = new Map<THREE.Object3D, PickTarget>();
@@ -189,10 +152,15 @@ export class VehiclePreviewScene {
     this.root.add(this.vehicle, this.centerOfMass);
     this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody);
     this.drawWheels(preview, visualGeometry?.wheelSections);
-    this.drawFrames(preview);
-    this.drawJoints(preview);
-    this.drawForceElements(preview);
+    // Only solids and anchor positions set the view, never the size of a symbol or pick proxy.
     this.root.updateMatrixWorld(true);
+    this.framing.setFromObject(this.vehicle);
+    this.drawFrames(preview);
+    this.drawMechanism(preview);
+    this.root.updateMatrixWorld(true);
+    for (const { marks } of this.drawings) {
+      for (const { mesh } of marks) this.framing.expandByPoint(mesh.getWorldPosition(new THREE.Vector3()));
+    }
     this.refresh();
   }
 
@@ -277,11 +245,13 @@ export class VehiclePreviewScene {
       const group = posedGroup(frame.rotationDrawingFromLocal, frame.originInDrawingFrameMeters);
       this.vehicle.add(group);
       const { dot, axes } = frameMarker(this.palette);
+      const proxy = new THREE.Mesh(new THREE.SphereGeometry(1.6 * dot.geometry.parameters.radius, 10, 8), dot.material);
+      proxy.visible = false;
       const drawing: Drawing = {
         element: frame.element,
         layer: 'frames',
         parts: [],
-        marks: [mark(dot, 'point', dot.geometry.parameters.radius, dot.material)],
+        marks: [{ shape: 'frame', mesh: dot, proxy, usual: dot.material }],
         companions: [axes],
       };
       this.add(drawing, group);
@@ -289,45 +259,23 @@ export class VehiclePreviewScene {
     }
   }
 
-  private addMark(element: ElementReference, drawn: Mark): void {
-    this.add({ element, layer: 'marks', parts: [], marks: [drawn], companions: [] }, this.vehicle);
-  }
-
-  private drawJoints(preview: Preview): void {
-    const joint = this.palette.joint;
-    for (const revolute of preview.revoluteJoints) {
-      const location = new THREE.Vector3(...revolute.locationInDrawingFrameMeters);
-      const half = new THREE.Vector3(...revolute.axisInDrawingFrame).multiplyScalar(markSizes.revoluteHalfLength);
-      const axis = cylinderBetween(location.clone().sub(half), location.clone().add(half), markSizes.revoluteRadius, joint);
-      this.addMark(revolute.element, mark(axis, 'bar', markSizes.revoluteRadius, joint));
+  private drawMechanism(preview: Preview): void {
+    const draw = (element: ElementReference, marks: Mark[], layer: DrawingLayer = 'joints') =>
+      this.add({ element, layer, parts: [], marks, companions: [] }, this.vehicle);
+    for (const joint of preview.revoluteJoints) {
+      draw(joint.element, [hinge(new THREE.Vector3(...joint.locationInDrawingFrameMeters),
+        new THREE.Vector3(...joint.axisInDrawingFrame), this.palette)]);
     }
-    for (const ball of preview.ballRpyJoints) {
-      const sphere = new THREE.Mesh(new THREE.SphereGeometry(markSizes.ballRadius, 16, 12), joint);
-      sphere.position.set(...ball.locationInDrawingFrameMeters);
-      this.addMark(ball.element, mark(sphere, 'point', markSizes.ballRadius, joint));
+    for (const joint of preview.ballRpyJoints) {
+      draw(joint.element, [ball(new THREE.Vector3(...joint.locationInDrawingFrameMeters), this.palette)]);
     }
-    for (const weld of preview.weldJoints) {
-      const edge = 2 * markSizes.weldHalfEdge;
-      const cube = new THREE.Mesh(new THREE.BoxGeometry(edge, edge, edge), joint);
-      cube.position.set(...weld.locationInDrawingFrameMeters);
-      this.addMark(weld.element, mark(cube, 'point', markSizes.weldHalfEdge, joint));
+    for (const joint of preview.weldJoints) {
+      draw(joint.element, [weld(new THREE.Vector3(...joint.locationInDrawingFrameMeters), this.palette)]);
     }
-  }
-
-  private drawForceElements(preview: Preview): void {
-    const force = this.palette.forceElement;
-    for (const drawing of preview.forceElements) {
-      const reference = new THREE.Vector3(...drawing.referenceEndInDrawingFrameMeters);
-      const opposite = new THREE.Vector3(...drawing.oppositeEndInDrawingFrameMeters);
-      // Ends closer than a point mark is wide would draw a bar hidden inside it: draw the point.
-      if (reference.distanceTo(opposite) < 2 * markSizes.forcePointRadius) {
-        const point = new THREE.Mesh(new THREE.OctahedronGeometry(markSizes.forcePointRadius), force);
-        point.position.copy(reference).add(opposite).multiplyScalar(0.5);
-        this.addMark(drawing.element, mark(point, 'point', markSizes.forcePointRadius, force));
-      } else {
-        const bar = cylinderBetween(reference, opposite, markSizes.forceBarRadius, force);
-        this.addMark(drawing.element, mark(bar, 'bar', markSizes.forceBarRadius, force));
-      }
+    for (const link of preview.forceElements) {
+      const start = new THREE.Vector3(...link.referenceEndInDrawingFrameMeters);
+      const end = new THREE.Vector3(...link.oppositeEndInDrawingFrameMeters);
+      draw(link.element, linkMarks(start, end, link.isConstraint, this.palette), link.isConstraint ? 'joints' : 'forces');
     }
   }
 
@@ -348,38 +296,81 @@ export class VehiclePreviewScene {
   shown(drawing: Drawing): boolean {
     if (sameElement(drawing.element, this.highlighted)) return true;
     if (drawing.layer === 'parts') return this.display.parts !== 'hidden';
-    if (drawing.layer === 'frames') return this.display.frames;
-    return true;
+    return this.display[drawing.layer];
   }
 
-  /**
-   * The drawing a ray points at. Only what is drawn now can be picked. The ray meets the nearest drawn shape, and a
-   * selected mark first, since it is drawn over everything. While the parts are shown as x-ray or hidden, a part
-   * drawn see-through lets the ray on to what is drawn behind it, and is picked only where nothing is.
-   */
+  /** Solid parts stop the ray. For exposed symbols pick the diamond at the
+   * centre and the joint around it, independently of the selection highlight. */
   pick(raycaster: THREE.Raycaster): ElementReference | null {
-    const objects = new Set(raycaster.intersectObjects([...this.pickTargets.keys()], false).map((hit) => hit.object));
-    const hits = [...objects].map((object) => this.pickTargets.get(object)!)
-      .filter((hit) => !hit.centreProxy || !objects.has(hit.centreProxy));
-    const picked = hits.find((hit) => hit.overEverything) ?? hits.find((hit) => !hit.letsRayThrough) ?? hits[0];
-    return picked?.element ?? null;
+    const hits = raycaster.intersectObjects([...this.pickTargets.keys()], false);
+    const objects = new Set(hits.map(hit => hit.object));
+    let solidDepth = Infinity;
+    let part: ElementReference | null = null;
+    for (const { object, distance } of hits) {
+      const target = this.pickTargets.get(object)!;
+      if (!('part' in target)) continue;
+      if (target.part === 'solid') {
+        solidDepth = distance;
+        part = target.element;
+        break;
+      }
+      part ??= target.element;
+    }
+    const toAnchor = new THREE.Vector3();
+    const { origin, direction } = raycaster.ray;
+    let picked: ElementReference | null = null;
+    let priority = -1;
+    let nearest = Infinity;
+    for (const { object, distance } of hits) {
+      const target = this.pickTargets.get(object)!;
+      if ('part' in target || ('centreProxy' in target && objects.has(target.centreProxy))) continue;
+      const mark = 'mark' in target ? target.mark : null;
+      if ((!mark || mark.shape === 'frame') && sameElement(target.element, this.highlighted)) return target.element;
+      let offset = distance;
+      if (mark && mark.shape !== 'link' && mark.shape !== 'frame') {
+        // Use the anchor depth, not the front of the pick proxy. For overlapping
+        // symbols of one kind, prefer the centre nearest the pointer in angle.
+        toAnchor.setFromMatrixPosition(mark.mesh.matrixWorld).sub(origin);
+        const depth = direction.dot(toAnchor);
+        if (depth <= 0 || depth > solidDepth) continue;
+        offset = toAnchor.cross(direction).lengthSq() / (depth * depth);
+      } else if (distance > solidDepth) continue;
+      const rank = mark ? markOrder[mark.shape] : 0;
+      if (rank > priority || (rank === priority && offset < nearest)) {
+        picked = target.element;
+        priority = rank;
+        nearest = offset;
+      }
+    }
+    return picked ?? part;
   }
 
-  /** Grows every mark, and a selected frame's axes, to its least size on screen for this camera; call before rendering. */
+  /** Perspective scale depends on camera-space depth, not distance from the centre of the view. */
   fitMarksToScreen(camera: THREE.PerspectiveCamera, heightPixels: number): void {
     const scale = markScaleForView(camera, heightPixels);
     for (const [drawing, axes] of this.frameAxes) {
       const selected = sameElement(drawing.element, this.highlighted);
       axes.scale.setScalar(selected ? scale(axes, frameAxisLengthMeters, selectedFrameAxisPixels) : 1);
     }
+    camera.updateMatrixWorld();
+    const facing = this.vehicle.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(camera.quaternion);
+    const viewPosition = new THREE.Vector3();
+    const pixelPitch = 2 / (heightPixels * camera.projectionMatrix.elements[5]!);
     for (const drawing of this.drawings) {
-      const pixels = sameElement(drawing.element, this.highlighted) ? selectedMarkRadiusPixels : minimumMarkRadiusPixels;
-      for (const each of drawing.marks) {
-        const factor = scale(each.mesh, each.radiusMeters, pixels);
-        for (const object of [each.mesh, each.proxy]) {
-          if (each.shape === 'point') object.scale.setScalar(factor);
-          else object.scale.set(factor, 1, factor);
+      const selected = sameElement(drawing.element, this.highlighted);
+      for (const { shape, mesh, proxy } of drawing.marks) {
+        if (!mesh.visible || shape === 'link') continue;
+        if (shape === 'frame') {
+          mesh.scale.setScalar(scale(mesh, (mesh.geometry as THREE.SphereGeometry).parameters.radius,
+            selected ? selectedFrameRadiusPixels : minimumMarkRadiusPixels));
+        } else {
+          const depth = -mesh.getWorldPosition(viewPosition).applyMatrix4(camera.matrixWorldInverse).z;
+          const pitch = Math.max(camera.near, depth) * pixelPitch;
+          mesh.scale.setScalar(THREE.MathUtils.clamp(symbolPitch, 0.8 * pitch, pitch) * (selected ? 1.4 : 1));
+          if (shape !== 'hinge' && shape !== 'ball') mesh.quaternion.copy(facing);
         }
+        proxy.scale.copy(mesh.scale);
+        proxy.quaternion.copy(mesh.quaternion);
       }
     }
   }
@@ -406,15 +397,14 @@ export class VehiclePreviewScene {
         if (part.outline) part.outline.lines.material = palette.shellOutline(partSelected ? undefined : part.outline.color);
         if (part.mesh.visible) {
           const element = picksParts && part.selectablePart ? part.ownElement : drawing.element;
-          this.pickTargets.set(part.mesh, { element, overEverything: false, letsRayThrough: seeThrough && !partsSolid });
+          this.pickTargets.set(part.mesh, { element, part: seeThrough && !partsSolid ? 'see-through' : 'solid' });
         }
       }
-      for (const each of drawing.marks) {
-        each.mesh.visible = visible;
-        each.mesh.material = selected ? palette.selectedMark : each.usual;
-        // A selected mark is drawn last, over everything.
-        each.mesh.renderOrder = selected ? 10 : 0;
-        if (visible) this.pickTargets.set(each.proxy, { element: drawing.element, overEverything: selected, letsRayThrough: false });
+      for (const mark of drawing.marks) {
+        mark.mesh.visible = visible;
+        if (!visible) continue;
+        showMark(mark, selected, drawing.layer === 'joints', palette);
+        this.pickTargets.set(mark.proxy, { element: drawing.element, mark });
       }
       for (const companion of drawing.companions) companion.visible = visible;
       const axes = this.frameAxes.get(drawing);
@@ -422,7 +412,7 @@ export class VehiclePreviewScene {
         axes.material = selected ? palette.selectedFrameAxes : palette.frameAxes;
         axes.renderOrder = selected ? 10 : 0;
         if (visible) this.pickTargets.set(axes, {
-          element: drawing.element, overEverything: selected, letsRayThrough: false, centreProxy: drawing.marks[0]!.proxy,
+          element: drawing.element, centreProxy: drawing.marks[0]!.proxy,
         });
       }
     }
@@ -436,7 +426,7 @@ export class VehiclePreviewScene {
 
   /** Frame the vehicle at its station, or the line when it is the only geometry. */
   bounds(): THREE.Box3 | null {
-    const bounds = new THREE.Box3().setFromObject(this.vehicle);
+    const bounds = this.framing.clone();
     if (bounds.isEmpty()) bounds.setFromObject(this.root);
     return bounds.isEmpty() ? null : bounds;
   }

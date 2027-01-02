@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { viewPresets, type ViewPreset } from '../scene/vehicle_model_view_camera_presets.ts';
+import { viewColors } from '../scene/vehicle_model_view_colors_and_materials.ts';
 import { VehicleModelViewport } from '../scene/vehicle_model_viewport.ts';
-import { defaultSceneDisplay, type PartsDisplay } from '../scene/vehicle_preview_scene.ts';
+import type { PartsDisplay, SceneDisplay } from '../scene/vehicle_preview_scene.ts';
 import type { ElementKindDescription, ElementReference, Preview, VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { IconButton } from './IconButton.tsx';
+import { ToolbarIcon } from './ToolbarIcon.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 
 // The 3D view with its controls: view presets, how body parts are shown, the
-// frame and center of mass switches, a legend, and a badge when the drawing is older than
+// marker switches, a legend, and a badge when the drawing is older than
 // the project. The camera frames the vehicle when opened and refits the current
 // direction on an edit that moves the whole vehicle. Without WebGL the view says so, and the panels around it
 // work as before.
@@ -30,6 +32,8 @@ const partsModes: { mode: PartsDisplay; en: string; zh: string }[] = [
 
 export function VehicleModelView(props: {
   vehicle: OpenedVehicle | null;
+  display: SceneDisplay;
+  setDisplay: (display: SceneDisplay) => void;
   visualGeometry: VisualGeometry | null;
   preview: Preview | null;
   stale: boolean;
@@ -42,7 +46,7 @@ export function VehicleModelView(props: {
   /** Shown over the view, such as the sequence editor. */
   children?: ReactNode;
 }) {
-  const { vehicle, preview, visualGeometry } = props;
+  const { vehicle, preview, visualGeometry, display, setDisplay } = props;
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<VehicleModelViewport | null>(null);
   const shownVehicle = useRef<OpenedVehicle | null>(null);
@@ -50,7 +54,6 @@ export function VehicleModelView(props: {
   onPick.current = props.onPick;
   const kinds = useRef(props.kinds);
   kinds.current = props.kinds;
-  const [display, setDisplay] = useState(defaultSceneDisplay);
   const [viewFailure, setViewFailure] = useState<string | null>(null);
   const [hasDrawing, setHasDrawing] = useState(false);
   const [drawingFailure, setDrawingFailure] = useState<string | null>(null);
@@ -119,6 +122,10 @@ export function VehicleModelView(props: {
                   <IconButton key={mode} icon={mode} en={en} zh={zh} role="radio" aria-checked={display.parts === mode}
                     onClick={() => setDisplay({ ...display, parts: mode })} />)}
               </div>
+              <IconButton icon="joints" en="Joints and constraints" zh="铰与约束" aria-pressed={display.joints}
+                onClick={() => setDisplay({ ...display, joints: !display.joints })} />
+              <IconButton icon="forces" en="Force elements" zh="力元" aria-pressed={display.forces}
+                onClick={() => setDisplay({ ...display, forces: !display.forces })} />
               <IconButton icon="frames" en="Frames" zh="坐标系" aria-pressed={display.frames}
                 onClick={() => setDisplay({ ...display, frames: !display.frames })} />
               <IconButton icon="centerOfMass" en="Center of mass" zh="质心" aria-pressed={display.centerOfMass}
@@ -132,14 +139,14 @@ export function VehicleModelView(props: {
             </div>
           )}
           <div className="legend">
-            <span>
-              <i className="swatch force" />
-              Force element <span className="zh">力元连线</span>
-            </span>
-            <span>
-              <i className="swatch joint" />
-              Joint mark <span className="zh">铰点</span>
-            </span>
+            {display.joints && <span>
+              <i style={{ color: viewColors.joint }}><ToolbarIcon name="joints" /></i>
+              Joints and constraints <span className="zh">铰与约束</span>
+            </span>}
+            {display.forces && <span>
+              <i style={{ color: viewColors.forceElement }}><ToolbarIcon name="forces" /></i>
+              Force elements <span className="zh">力元</span>
+            </span>}
             <span>
               <i className="swatch selected" />
               Selected <span className="zh">选中</span>

@@ -324,6 +324,7 @@ export interface RevoluteJointDrawing extends JointDrawing {
 
 export interface ForceElementDrawing {
   element: ElementReference;
+  isConstraint: boolean;
   referenceEndInDrawingFrameMeters: Vector3;
   oppositeEndInDrawingFrameMeters: Vector3;
 }
@@ -877,6 +878,7 @@ export function readPreview(result: unknown): Preview | null {
     weldJoints: drawings('weld_joints').map((weld) => joint(weld, 'weld joint drawing')),
     forceElements: drawings('force_elements').map((force) => ({
       element: readElement(field(force, 'element', 'force element drawing'), 'force element drawing.element'),
+      isConstraint: truth(field(force, 'is_constraint', 'force element drawing'), 'force element drawing.is_constraint'),
       referenceEndInDrawingFrameMeters: vector(
         field(force, 'reference_end_in_drawing_frame_meters', 'force element drawing'),
         'force element drawing.reference_end_in_drawing_frame_meters',

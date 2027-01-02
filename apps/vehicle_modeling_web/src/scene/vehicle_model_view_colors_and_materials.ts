@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { PartAppearance } from '../service/vehicle_modeling_service_protocol.ts';
 
 // Colours are sRGB, converted by three's colour management. Parts follow their
@@ -13,7 +14,7 @@ export const viewColors = {
   gridMajor: '#d3d9df',
   /** The +x arrow and its label on the grid. */
   direction: '#5d6976',
-  forceElement: '#4b8480',
+  forceElement: '#2F6FD0',
   joint: '#7767a0',
   selection: '#3776b8',
   axisX: '#c0564a',
@@ -66,6 +67,18 @@ function matte(color: string, extra: THREE.MeshStandardMaterialParameters = {}):
   return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...extra });
 }
 
+function symbol(color: string) {
+  return new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
+}
+
+/** The two passes read the same depth left by the solid parts. Widths are in CSS pixels. */
+function link(color: string, behind: boolean, linewidth = 1.8) {
+  return new LineMaterial({
+    color, linewidth, toneMapped: false, transparent: true,
+    depthWrite: false, depthFunc: behind ? THREE.GreaterDepth : THREE.LessEqualDepth, opacity: behind ? 0.45 : 1,
+  });
+}
+
 export interface ModelPalette {
   partMaterial: (part: PartAppearance, xray?: boolean) => THREE.Material;
   /** X-ray material for generated wheels. */
@@ -76,6 +89,13 @@ export interface ModelPalette {
   wheelTread: THREE.Material;
   forceElement: THREE.Material;
   joint: THREE.Material;
+  rim: THREE.Material;
+  forceLine: LineMaterial;
+  constraintLine: LineMaterial;
+  selectedLine: LineMaterial;
+  hiddenForceLine: LineMaterial;
+  hiddenConstraintLine: LineMaterial;
+  hiddenSelectedLine: LineMaterial;
   frameDot: THREE.Material;
   /** Coloured per vertex: x red, y green, z blue. */
   frameAxes: THREE.LineBasicMaterial;
@@ -119,14 +139,21 @@ export function createModelPalette(): ModelPalette {
     trackCenterline: new THREE.LineBasicMaterial({ color: '#486979' }),
     wheelBody: matte('#5a646f'),
     wheelTread: matte('#8b959f'),
-    forceElement: matte(viewColors.forceElement),
-    joint: matte(viewColors.joint),
+    forceElement: symbol(viewColors.forceElement),
+    joint: symbol(viewColors.joint),
+    rim: symbol('#ffffff'),
+    forceLine: link(viewColors.forceElement, false),
+    constraintLine: link(viewColors.joint, false),
+    selectedLine: link(viewColors.selection, false, 3.5),
+    hiddenForceLine: link(viewColors.forceElement, true),
+    hiddenConstraintLine: link(viewColors.joint, true),
+    hiddenSelectedLine: link(viewColors.selection, true, 3.5),
     frameDot: matte('#5d6976'),
     frameAxes: new THREE.LineBasicMaterial({ vertexColors: true }),
     selectedFrameAxes: new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, transparent: true }),
     selectedPart: matte(viewColors.selection, { emissive: viewColors.selection, emissiveIntensity: 0.25 }),
     selectedTranslucentPart: createXrayMaterial(viewColors.selection, 0.22, 0.65, 1.6),
-    selectedMark: new THREE.MeshBasicMaterial({ color: viewColors.selection, depthTest: false, depthWrite: false, transparent: true }),
+    selectedMark: symbol(viewColors.selection),
   };
   return {
     ...fixed, ghost: ghost(), shellOutline,

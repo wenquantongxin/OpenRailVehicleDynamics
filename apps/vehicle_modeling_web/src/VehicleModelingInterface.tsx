@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { assignPartsToDrawnBodies } from './scene/vehicle_preview_scene.ts';
+import { assignPartsToDrawnBodies, defaultSceneDisplay } from './scene/vehicle_preview_scene.ts';
 import { fetchProjectStartingPoints, type ProjectStartingPoint } from './service/fetch_project_starting_points.ts';
 import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_directory.ts';
 import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
@@ -40,6 +40,7 @@ export function VehicleModelingInterface() {
   const send = useMemo(() => modelingServerCommandChannel(serverOrigin), []);
   const session = useMemo(() => new VehicleEditingSession(send), [send]);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
+  const [display, setDisplay] = useState(defaultSceneDisplay);
   // Pending curves and frames belong to the project that requested them.
   const resultSession = useMemo(() => new ResultCurvesSession(send), [send, state.vehicle]);
   const [showingResults, setShowingResults] = useState<'history' | 'run' | null>(null);
@@ -204,6 +205,8 @@ export function VehicleModelingInterface() {
         />}
         {state.vehicle !== null && !state.modelOnly && <VehicleModelView
           vehicle={state.vehicle}
+          display={display}
+          setDisplay={setDisplay}
           visualGeometry={state.visualGeometry}
           preview={state.preview}
           stale={previewIsStale(state)}

@@ -1190,7 +1190,7 @@ export function fakeVehicle(): FakeVehicle {
       ball_rpy_joints: [],
       weld_joints: [],
       force_elements: [
-        { element: { kind: 'kind_spring', name: 'spring_a' }, reference_end_in_drawing_frame_meters: [0, 0, -1], opposite_end_in_drawing_frame_meters: [5, 0, -0.5] },
+        { element: { kind: 'kind_spring', name: 'spring_a' }, is_constraint: false, reference_end_in_drawing_frame_meters: [0, 0, -1], opposite_end_in_drawing_frame_meters: [5, 0, -0.5] },
       ],
       wheels: [
         {

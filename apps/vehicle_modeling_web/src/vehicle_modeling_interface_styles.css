@@ -34,8 +34,6 @@
   --alert-tint: rgba(164, 80, 74, 0.08);
   --stale: #735c2d;
   --unsaved: #7a5c25;
-  --force: #4b8480;
-  --joint: #7767a0;
   --axis-x: #c0564a;
   --axis-y: #4f9668;
   --axis-z: #4a72b8;
@@ -2184,12 +2182,9 @@ button.check-warning:hover {
   vertical-align: -1px;
 }
 
-.swatch.force {
-  background: var(--force);
-}
-
-.swatch.joint {
-  background: var(--joint);
+.legend svg {
+  margin-right: 4px;
+  vertical-align: -4px;
 }
 
 .swatch.selected {

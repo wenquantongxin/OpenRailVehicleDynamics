@@ -36,6 +36,8 @@ const symbols = {
   solid: <><path d={faces.plan} fill="currentColor" fillOpacity=".35" /><path d={faces.front} fill="currentColor" fillOpacity=".65" /><path d={faces.side} fill="currentColor" /></>,
   xray: <><path d={cubeOutline} /><path d="M12 3v9m-9 4.5L12 12l9 4.5" strokeDasharray="2 3" opacity=".7" /></>,
   hidden: <><path d={cubeOutline} opacity=".45" /><path d="M3 21 21 3" /></>,
+  joints: <><ellipse cx="12" cy="12" rx="8" ry="5" transform="rotate(-35 12 12)" /><path d="M6 3.5 18 20.5" /></>,
+  forces: <><path d="M5 17 19 7" /><path fill="currentColor" d="m5 14 3 3-3 3-3-3zM19 4l3 3-3 3-3-3z" /></>,
   frames: <><path d="M12 10 3 5m1 4L3 5h4" stroke="var(--axis-x)" />
     <path d="m12 10 9-5m-4 0h4l-1 4" stroke="var(--axis-y)" />
     <path d="M12 10v11m-3-3 3 3 3-3" stroke="var(--axis-z)" /></>,

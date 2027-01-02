@@ -239,8 +239,9 @@ def require_drawings_name_outline_elements(preview, outline):
     assert all(set(joint) == {"element", "location_in_drawing_frame_meters"}
                and is_vector(joint["location_in_drawing_frame_meters"])
                for joint in preview["ball_rpy_joints"] + preview["weld_joints"])
-    assert all(set(drawing) == {"element", "reference_end_in_drawing_frame_meters",
+    assert all(set(drawing) == {"element", "is_constraint", "reference_end_in_drawing_frame_meters",
                                 "opposite_end_in_drawing_frame_meters"}
+               and drawing["is_constraint"] is (drawing["element"]["kind"] not in FORCE_ELEMENT_KINDS)
                and is_vector(drawing["reference_end_in_drawing_frame_meters"])
                and is_vector(drawing["opposite_end_in_drawing_frame_meters"])
                for drawing in preview["force_elements"])

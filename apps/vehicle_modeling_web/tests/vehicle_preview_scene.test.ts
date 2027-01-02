@@ -53,8 +53,8 @@ const previewJson = {
   ball_rpy_joints: [{ element: { kind: 'kind_ball', name: 'ball' }, location_in_drawing_frame_meters: [2, 0, -0.4] }],
   weld_joints: [{ element: { kind: 'kind_weld', name: 'weld' }, location_in_drawing_frame_meters: [3, 0, -0.4] }],
   force_elements: [
-    { element: { kind: 'kind_link', name: 'coincident' }, reference_end_in_drawing_frame_meters: [0, 1, -1], opposite_end_in_drawing_frame_meters: [0, 1, -1] },
-    { element: { kind: 'kind_link', name: 'apart' }, reference_end_in_drawing_frame_meters: [0, -1, -1], opposite_end_in_drawing_frame_meters: [3, -1, -1] },
+    { element: { kind: 'kind_link', name: 'coincident' }, is_constraint: false, reference_end_in_drawing_frame_meters: [0, 1, -1], opposite_end_in_drawing_frame_meters: [0, 1, -1] },
+    { element: { kind: 'kind_link', name: 'apart' }, is_constraint: false, reference_end_in_drawing_frame_meters: [0, -1, -1], opposite_end_in_drawing_frame_meters: [3, -1, -1] },
   ],
   wheels: [
     { element: leftWheel, wheel_body: wheelset, datum_in_drawing_frame_meters: [8, -0.75, -0.43], outward_spin_axis_in_drawing_frame: [0, -1, 0], nominal_rolling_radius_meters: 0.43 },
@@ -257,16 +257,16 @@ test('parts use their current owning element after renaming, even after another 
   );
 });
 
-test('force elements are a point where their ends meet and a bar between distinct ends', () => {
+test('force elements have a single diamond where their ends meet and a line between distinct ends', () => {
   const scene = build();
   const point = drawingOf(scene, link('coincident')).marks[0]!;
-  assert.equal(point.shape, 'point');
+  assert.equal(point.shape, 'diamond');
   near(point.mesh.getWorldPosition(new THREE.Vector3()), world(0, 1, -1), 'point');
-  const bar = drawingOf(scene, link('apart')).marks[0]!;
-  assert.equal(bar.shape, 'bar');
-  const box = new THREE.Box3().setFromObject(bar.mesh);
-  assert.ok(Math.abs(box.max.x - box.min.x - 3) < 1e-6, 'the bar spans the three metres between its ends');
-  near(box.getCenter(new THREE.Vector3()), world(1.5, -1, -1), 'bar centre');
+  const line = drawingOf(scene, link('apart')).marks[0]!;
+  assert.equal(line.shape, 'link');
+  const box = new THREE.Box3().setFromObject(line.mesh);
+  assert.ok(Math.abs(box.max.x - box.min.x - 3) < 1e-6, 'the line spans the three metres between its ends');
+  near(box.getCenter(new THREE.Vector3()), world(1.5, -1, -1), 'line centre');
 });
 
 test('joints are marks at their locations, a revolute joint along its axis', () => {
@@ -274,7 +274,8 @@ test('joints are marks at their locations, a revolute joint along its axis', () 
   const hinge = drawingOf(scene, { kind: 'kind_hinge', name: 'hinge' }).marks[0]!;
   const box = new THREE.Box3().setFromObject(hinge.mesh);
   // The axis is drawing +y, which is three's +z.
-  assert.ok(box.max.z - box.min.z > 5 * (box.max.x - box.min.x));
+  // The short shaft spans 30 units along the axis, the ring spans 20 across it.
+  assert.ok(Math.abs((box.max.z - box.min.z) / (box.max.x - box.min.x) - 1.5) < 1e-6);
   near(drawingOf(scene, { kind: 'kind_ball', name: 'ball' }).marks[0]!.mesh.getWorldPosition(new THREE.Vector3()), world(2, 0, -0.4), 'ball');
   near(drawingOf(scene, { kind: 'kind_weld', name: 'weld' }).marks[0]!.mesh.getWorldPosition(new THREE.Vector3()), world(3, 0, -0.4), 'weld');
 });
@@ -384,21 +385,18 @@ test('with a body or one of its solids selected, another solid on that body is p
   assert.deepEqual(scene.pick(ray), wheelset);
 });
 
-test('marks are never drawn smaller than their least size on screen, and never smaller than they are', () => {
+test('zoom keeps point symbols within their screen size limits and links at their actual length', () => {
   const scene = build();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
   const point = drawingOf(scene, link('coincident')).marks[0]!;
-  camera.position.copy(world(0, 1, -1)).add(new THREE.Vector3(0, 0, 200));
-  scene.fitMarksToScreen(camera, 800);
-  assert.ok(point.mesh.scale.x > 1);
-  camera.position.copy(world(0, 1, -1)).add(new THREE.Vector3(0, 0, 0.5));
-  scene.fitMarksToScreen(camera, 800);
-  assert.equal(point.mesh.scale.x, 1);
-  const bar = drawingOf(scene, link('apart')).marks[0]!;
-  camera.position.set(0, 0, 300);
-  scene.fitMarksToScreen(camera, 800);
-  assert.equal(bar.mesh.scale.y, 1, 'a bar keeps its length');
-  assert.ok(bar.mesh.scale.x > 1);
+  const linkMark = drawingOf(scene, link('apart')).marks[0]!;
+  for (const [distance, factor] of [[200, 0.8], [0.5, 1]] as const) {
+    camera.position.copy(world(0, 1, -1)).add(new THREE.Vector3(0, 0, distance));
+    scene.fitMarksToScreen(camera, 800);
+    const metersPerPixel = camera.getViewSize(distance, new THREE.Vector2()).y / 800;
+    assert.ok(Math.abs(point.mesh.scale.x / metersPerPixel - factor) < 1e-8);
+    assert.equal(linkMark.mesh.scale.x, 1, 'a line keeps its length');
+  }
 });
 
 test('a selected frame’s axes are drawn over everything and grown to be read from afar; a frame not selected keeps its axes as they are', () => {
@@ -497,11 +495,11 @@ test('what is drawn is what a ray can pick: a wheel highlighted while parts are 
   // A wheel that is not drawn cannot be picked.
   raycaster.set(world(8, -0.75, -2), new THREE.Vector3(0, -1, 0));
   assert.equal(scene.pick(raycaster), null);
-  // A selected mark is drawn over everything, so it is picked even through the solid wheel in front of it.
+  // The selection highlight is visible through the wheel. The solid in front still takes the click.
   scene.setDisplay(defaultSceneDisplay);
   scene.setHighlight(bearing);
   raycaster.set(world(12, 0.75, -2), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster), bearing);
+  assert.deepEqual(scene.pick(raycaster), ownWheelBody);
 });
 
 test('selecting a contact interface highlights its wheel alone, also while parts are hidden; selecting the body highlights all its wheels', () => {

@@ -621,7 +621,7 @@
 //                            "location_in_drawing_frame_meters": <vector>}, ...],
 //       "weld_joints": [{"element": <element>,
 //                        "location_in_drawing_frame_meters": <vector>}, ...],
-//       "force_elements": [{"element": <element>,
+//       "force_elements": [{"element": <element>, "is_constraint": <bool>,
 //                           "reference_end_in_drawing_frame_meters": <vector>,
 //                           "opposite_end_in_drawing_frame_meters": <vector>},
 //                          ...],
@@ -632,9 +632,9 @@
 //     Every drawing names the element it shows, by kind and name. The force
 //     drawings include constraints. A prescribed force has both drawing ends
 //     at the application point. Each rigid body, fixed frame, revolute, Ball-RPY
-//     and weld joint, force element, constraint and contact interface has one drawing;
+//     and weld joint, force element, spatial constraint and contact interface has one drawing;
 //     angle-driven frames, prismatic joints, tyre-road contacts and active
-//     torque couples have none.
+//     torque couples, as well as coordinate couplings, have none.
 //     The latest mechanically valid preview. project_revision is the
 //     revision it was computed from; when it is below the response's revision,
 //     the preview shows an older project. Poses use the world frame. With a line, each free body
@@ -1491,6 +1491,7 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
     for (const auto& element : preview->force_elements) {
         force_elements.push_back(
             Json{{"element", EncodeElement(element.element)},
+                 {"is_constraint", !orvd::vehicle_project::IsForceElementKind(element.element.kind)},
                  {"reference_end_in_drawing_frame_meters",
                   EncodeVector(element.reference_end_in_drawing_frame_meters)},
                  {"opposite_end_in_drawing_frame_meters",
