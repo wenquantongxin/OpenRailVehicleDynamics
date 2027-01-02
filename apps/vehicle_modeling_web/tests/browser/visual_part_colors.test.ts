@@ -20,7 +20,7 @@ async function expectPartColors(page: Page, canvas: string, sphereColor: string)
       const material = mesh.material as MeshStandardMaterial;
       if (mesh.isMesh && material.isMeshStandardMaterial) colors.set(mesh.geometry.type, material.color.getHexString());
     });
-    return colors.get('BoxGeometry') === 'dfe3e7' && colors.get('SphereGeometry') === sphereColor;
+    return colors.get('BoxGeometry') === 'cbd2d8' && colors.get('SphereGeometry') === sphereColor;
   }, { canvas, sphereColor });
 }
 
@@ -40,10 +40,10 @@ test('a swatch edits only its own part, and playback keeps the colour recorded f
   const grid = page.getByRole('radiogroup', { name: 'Color 颜色' });
   const choice = (name: string) => grid.getByRole('radio', { name, exact: true });
   const follows = 'Follow style 跟随样式', brick = 'Brick red 砖红', jade = 'Jade green 翡翠绿';
-  assert.equal(await grid.getByRole('radio').count(), 19);
+  assert.equal(await grid.getByRole('radio').count(), 25);
   assert.ok(await choice(follows).isChecked());
   const positions = await grid.getByRole('radio').evaluateAll(inputs => inputs.map(input => input.getBoundingClientRect().top));
-  assert.deepEqual([...new Set(positions)].map(top => positions.filter(y => y === top).length), [6, 6, 6, 1]);
+  assert.deepEqual([...new Set(positions)].map(top => positions.filter(y => y === top).length), [8, 8, 8, 1]);
   await choice(brick).hover();
   await page.getByRole('tooltip').getByText(brick, { exact: true }).waitFor();
   await choice(brick).check();

@@ -108,7 +108,7 @@ export function createModelPalette(): ModelPalette {
     shell: colorsOf('#8a95a0', color => createXrayMaterial(color, 0.03, 0.42, 2.6)),
     glass: colorsOf('#7d8894', color => matte(color, { transparent: true, opacity: 0.14, depthWrite: false })),
     floor: colorsOf('#e9edf0', color => matte(color, { transparent: true, opacity: 0.6, depthWrite: false })),
-    structure: colorsOf('#dfe3e7', matte),
+    structure: colorsOf('#cbd2d8', matte),
     accent: colorsOf('#a9b3bd', matte),
     dark: colorsOf('#4d5661', matte),
   };

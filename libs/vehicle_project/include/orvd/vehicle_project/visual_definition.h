@@ -22,16 +22,19 @@ struct VisualColorChoice {
     std::string_view zh;
 };
 
-// Six hue families in columns, from dark to light down each column.
+// Each column shows one hue family, from dark to light.
 inline constexpr auto kVisualColors = std::to_array<VisualColorChoice>({
     {"#822845", "Wine red", "酒红"},       {"#674324", "Umber", "深褐"},
     {"#676823", "Olive", "橄榄黄"},        {"#225840", "Pine green", "松绿"},
+    {"#164F60", "Deep cyan", "深青"},      {"#263E78", "Navy blue", "藏蓝"},
     {"#613461", "Aubergine", "茄紫"},      {"#42474A", "Graphite", "石墨灰"},
     {"#B54133", "Brick red", "砖红"},      {"#BF5D1C", "Burnt orange", "焦橙"},
     {"#A38017", "Ochre", "赭黄"},          {"#178258", "Jade green", "翡翠绿"},
+    {"#00849B", "Lake cyan", "湖青"},      {"#3F59C2", "Royal blue", "宝蓝"},
     {"#913C78", "Plum", "梅紫"},           {"#756F68", "Warm gray", "暖灰"},
     {"#DE6A55", "Coral", "珊瑚红"},        {"#E88A32", "Tangerine", "橘橙"},
     {"#D1AC24", "Golden yellow", "金黄"},  {"#3AA790", "Sea green", "海绿"},
+    {"#32B3CA", "Bright cyan", "亮青"},    {"#809CEC", "Cornflower blue", "矢车菊蓝"},
     {"#B66AAB", "Orchid", "兰紫"},         {"#9EA19A", "Silver gray", "银灰"},
 });
 

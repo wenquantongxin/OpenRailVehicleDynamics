@@ -187,7 +187,7 @@ def require_description(description, kind=None):
         expected.add("color_swatches")
         assert description["color_swatches"] is True
         choices = description["choices"]
-        assert len(set(choices)) == len(choices) == 19 and choices[-1] == "follow_style"
+        assert len(set(choices)) == len(choices) == 25 and choices[-1] == "follow_style"
         assert all(re.fullmatch(r"#[0-9A-F]{6}", rgb) for rgb in choices[:-1])
     assert set(description) - {"value"} == expected, description
     assert is_property_title(description["title"]), description
