@@ -27,6 +27,7 @@ export function RollPitchYawAngleInputs(props: {
             spellCheck={false}
             autoComplete="off"
             aria-label={angleInputLabel(caption)}
+            aria-description="Angle (rad) · 角度 (rad)"
             aria-invalid={props.unreadableAt === position || props.refused}
             className={props.changed[position] ? 'changed' : ''}
             readOnly={props.readOnly}

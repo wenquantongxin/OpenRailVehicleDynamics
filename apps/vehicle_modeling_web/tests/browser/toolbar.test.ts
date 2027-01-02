@@ -26,8 +26,11 @@ test('the same assistant reads a quantity, operates a modal and reads the failed
     });
     const control = ['Save as', 'Cancel', 'Computation history'][requests.length - 1];
     const actions = control ? [action('button ' + control)] :
-      requests.length === 5 ? [action('button Create 创建'), action('button Cancel 取消')] :
-      requests.length === 6 ? [action('text Position .*Y axis', '0'), action('text Position .*Z axis', '-1'), action('button Create 创建')] : [];
+      requests.length === 4 ? [{ op: 'find', target: 0, value: 'Budget' }] :
+      requests.length === 5 ? [action('button Failure details .*Budget')] :
+      requests.length === 7 ? [action('button Create 创建'), action('button Cancel 取消')] :
+      requests.length === 8 ? [action('text Position .*Y axis', '0'), action('text Position .*Z axis', '-1'), action('button Create 创建')] :
+      request.input.kind === 'user' && request.input.text === 'Compute' ? [action('button Compute 计算')] : [];
     const call = actions.length ? { id: 'step-' + requests.length, actions } : undefined;
     const events = [{ type: 'start', conversation: 'fixture' }, { type: 'record', entry: request.input },
       { type: 'record', entry: { kind: 'answer', text: call ? '' : 'Finished', call } }];
@@ -41,28 +44,67 @@ test('the same assistant reads a quantity, operates a modal and reads the failed
   await chat.getByRole('textbox').fill('Read the history');
   await chat.getByRole('button', { name: /Send 发送/ }).click();
   await chat.getByText('Finished').waitFor();
-  assert.match(requests[0]!.input.page, /mass_kilograms[\s\S]*Mass 质量 "1"/);
+  assert.match(requests[0]!.input.page, /mass_kilograms · unit from field: kg[\s\S]*Mass 质量 "1"/);
+  assert.match(requests[0]!.input.page, /button Create · bodies/);
   assert.match(requests[1]!.input.page, /Dialog · Save as[\s\S]*Project name/);
   assert.doesNotMatch(requests[1]!.input.page, /mass_kilograms|AI assistant/);
   assert.match(requests[3]!.input.page, /Budget[\s\S]*Failed[\s\S]*Failure details/);
+  // The project filter and the row both contain the name.
+  assert.match(requests[4]!.input.page, /matches · 1–2\/2[\s\S]*select Project[\s\S]*table1 1 .*Project 工程[\s\S]*Budget/);
+  assert.match(requests[5]!.input.page, /Changes[\s\S]*advance[\s\S]*step budget/);
+  assert.doesNotMatch(requests[5]!.input.page, /Back to modelling/);
   assert.equal(await page.getByRole('button', { name: /Failure details/ }).count(), 1);
   assert.ok(requests.slice(1).every(r => r.conversation === 'fixture' && r.input.kind === 'result' && r.input.steps[0]?.status === 'done'));
 
   await page.getByRole('button', { name: /Back to modelling/ }).click();
+  // The assistant moved left to uncover Failure details on the right.
+  await chat.getByRole('button', { name: /Collapse/ }).click();
   await page.locator('[data-row="bodies"]').getByRole('button', { name: 'Create' }).click();
   const form = page.locator('form.creation-form');
   await form.locator('[data-property="name"] input').fill('arm_top.end');
   await form.getByRole('textbox', { name: /Position .*X axis/ }).fill('2');
+  await chat.getByRole('button', { name: /AI assistant/ }).click();
   await chat.getByRole('textbox').fill('Create and correct the missing coordinates');
   await chat.getByRole('button', { name: /Send 发送/ }).click();
   await chat.getByText('Finished').nth(1).waitFor();
-  const [refused, repaired] = requests.slice(5).map(r => r.input);
+  const [refused, repaired] = requests.slice(7).map(r => r.input);
   assert.ok(refused?.kind === 'result' && repaired?.kind === 'result');
   assert.deepEqual(refused.steps.map(s => s.status), ['failed', 'skipped']);
   assert.match(refused.steps[0]!.detail, /Y axis/);
   assert.deepEqual(repaired.steps.map(s => s.status), ['done', 'done', 'done']);
   assert.match(repaired.page, /button arm_top\.end\b/);
   assert.match(repaired.page, /^arm_top\.end$/m);
+
+  // Hold the displayed computation open until both questions have been answered.
+  let starts = 0;
+  const job = { status: 'running', current_project: true, reason: null, time_seconds: 2, end_time_seconds: 10 };
+  await page.route('**/api/command', route => {
+    const { id, command } = route.request().postDataJSON();
+    if (command === 'start_job') starts++;
+    else if (command !== 'get_job') return route.continue();
+    return route.fulfill({ json: { id, ok: true, revision: null, result: { job } } });
+  });
+  const box = chat.getByRole('textbox');
+  await box.fill('Compute');
+  await box.press('Enter');
+  for (const text of ['How far?', 'And now?']) {
+    await chat.getByRole('progressbar').waitFor();
+    await box.fill(text);
+    await chat.getByRole('button', { name: /Send 发送/ }).click();
+    await chat.getByText(text, { exact: true }).waitFor();
+  }
+  await chat.getByRole('progressbar').waitFor();
+  job.status = 'completed';
+  await chat.getByRole('button', { name: /Stop assistant/ }).waitFor({ state: 'hidden' });
+  const [first, second, outcome] = requests.slice(-3).map(r => r.input);
+  assert.ok(first?.kind === 'user' && second?.kind === 'user' && outcome?.kind === 'job');
+  assert.equal(first.progress?.[0]?.status, 'waiting');
+  assert.match(first.page, /2 \/ 10 s/);
+  assert.equal(second.progress, undefined);
+  assert.equal(first.waitingFor, outcome.call);
+  assert.equal(second.waitingFor, outcome.call);
+  assert.match(outcome.page, /Completed/);
+  assert.equal(starts, 1);
 });
 
 test('camera and display tools fit side by side with the properties panel open at 1000 pixels', async (t) => {

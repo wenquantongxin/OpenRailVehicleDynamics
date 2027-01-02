@@ -137,6 +137,7 @@
 .ai-trace [data-state=skipped] { color: var(--ink2); }
 .ai-window .ai-notice { margin: 6px 10px; color: var(--alert); background: var(--alert-tint); border-radius: 4px; padding: 7px; }
 .ai-status { flex: none; padding: 4px 15px; color: var(--accent-deep); font-size: 12px; }
+.ai-status progress { display: block; width: 100%; height: 6px; margin-top: 5px; accent-color: var(--accent); }
 .ai-status button { margin-left: 10px; border-color: var(--line-strong); }
 .ai-busy {
   display: inline-block;
@@ -171,7 +172,9 @@
 }
 .ai-compose > div { justify-content: space-between; font-size: 12px; }
 .ai-compose button { padding: 4px; }
-.ai-compose .ai-send { width: 29px; height: 29px; background: var(--accent); color: white; line-height: 1; font-size: 18px; }
+.ai-compose .ai-stop { margin-left: auto; white-space: nowrap; }
+.ai-stop svg { vertical-align: -2px; margin-right: 4px; }
+.ai-compose .ai-send { flex: none; width: 29px; height: 29px; background: var(--accent); color: white; line-height: 1; font-size: 18px; }
 .ai-compose .ai-send:enabled:hover { background: var(--accent-deep); }
 .ai-window .ai-stop { color: var(--alert-deep); border-color: var(--alert-line); padding: 4px 7px; }
 .ai-stop .zh { color: inherit; }

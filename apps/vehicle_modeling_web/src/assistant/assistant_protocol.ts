@@ -5,20 +5,22 @@ export type ModelSettings = { model: string; effort: string };
 export type ModelChoice = ModelSettings & { provider: Provider };
 export const modelTitle = ({ model, effort }: ModelSettings) => `${model} · ${effort}`;
 
-export const operations = ['click', 'fill', 'select', 'press', 'hover', 'read'] as const;
+export const operations = ['click', 'fill', 'select', 'press', 'hover', 'read', 'find', 'scroll', 'wait'] as const;
 export type Action = { op: typeof operations[number]; target: number; value: string };
 export type Call = { id: string; actions: Action[] };
 export type Step = {
   action: Action;
   target: string;
-  status: 'done' | 'failed' | 'unknown' | 'skipped';
+  status: 'done' | 'failed' | 'unknown' | 'skipped' | 'waiting';
   detail: string;
   ms: number;
 };
 
+// The first question during a job settles the outstanding tool call. Its
+// eventual outcome is a page event, never a second result for the same call.
 export type Input = { page: string } & (
-  | { kind: 'user'; text: string }
-  | { kind: 'result'; call: string; steps: Step[]; stopped: boolean }
+  | { kind: 'user'; text: string; waitingFor?: string; progress?: Step[] }
+  | { kind: 'result' | 'job'; call: string; steps: Step[]; stopped: boolean }
 );
 export type Answer = {
   kind: 'answer';
@@ -39,13 +41,20 @@ export function describeAction(action: Action) {
   return `${action.op} [${action.target}]${action.value ? ' ' + JSON.stringify(action.value) : ''}`;
 }
 
+export function recordedSteps(entry: Entry) {
+  if ('steps' in entry) return entry.steps;
+  return entry.kind === 'user' ? entry.progress ?? [] : [];
+}
+
 export function recordText(entry: Entry): string {
   const lines = [`--- ${entry.time} · ${entry.kind} ---`];
-  if (entry.kind === 'result') {
-    lines.push(entry.call, ...entry.steps.map(s =>
-      `${s.status} (${s.ms} ms) ${describeAction(s.action)} ${s.target}\n${s.detail}`));
-    if (entry.stopped) lines.push('Interrupted · 操作中断');
-  } else lines.push(entry.text);
+  if ('steps' in entry) lines.push(entry.call);
+  if (entry.kind === 'user' && entry.waitingFor) lines.push('Waiting for · 等待计算 ' + entry.waitingFor);
+  for (const s of recordedSteps(entry)) {
+    lines.push(`${s.status} (${s.ms} ms) ${describeAction(s.action)} ${s.target}\n${s.detail}`);
+  }
+  if ('stopped' in entry && entry.stopped) lines.push('Interrupted · 操作中断');
+  if ('text' in entry) lines.push(entry.text);
   if (entry.kind === 'answer') {
     if (entry.call) lines.push('Requested · 模型请求，执行情况见回执', entry.call.id, ...entry.call.actions.map(describeAction));
     lines.push(`${entry.ms} ms`, JSON.stringify(entry.usage ?? {}));

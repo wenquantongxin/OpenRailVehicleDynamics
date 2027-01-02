@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { askAssistant, interrupt } from './assistant_connection.ts';
-import { recordText, recordTitle, type AssistantEvent, type Entry, type Input, type ModelChoice } from './assistant_protocol.ts';
-import { PageActivity, performActions } from './page_actions.ts';
-import { assistantSelector, readPage } from './page_reading.ts';
+import { recordText, recordTitle, type AssistantEvent, type Entry, type Input, type ModelChoice, type Step } from './assistant_protocol.ts';
+import { PageActivity, performActions, waitForJob } from './page_actions.ts';
+import { assistantSelector, readPage, type Reading } from './page_reading.ts';
 
 export function useAssistant(activity: PageActivity, reveal: (el: HTMLElement) => void) {
   const [models, setModels] = useState<ModelChoice[]>([]);
   const [selected, setSelected] = useState<ModelChoice>();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [progress, setProgress] = useState('');
-  const [paused, setPaused] = useState(false);
+  const [fraction, setFraction] = useState<number>();
+  const [canAsk, setCanAsk] = useState(false);
+  const waiting = useRef<{ question: string }>(undefined);
+  const [paused, setPaused] = useState<'stopped' | 'takeover'>();
   const [draft, setDraft] = useState('');
   const [delta, setDelta] = useState('');
   const [warning, setWarning] = useState('');
@@ -47,7 +50,7 @@ export function useAssistant(activity: PageActivity, reveal: (el: HTMLElement) =
       if (!event.isTrusted || !running.current || !(event.target instanceof Element) || event.target.closest(assistantSelector)) return;
       if (event.type === 'click' && dragged && event.target instanceof HTMLCanvasElement) return;
       if (event instanceof KeyboardEvent && ['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return;
-      setPaused(true);
+      setPaused('takeover');
       running.current.abort();
     }
     const visibility = () => {
@@ -71,7 +74,7 @@ export function useAssistant(activity: PageActivity, reveal: (el: HTMLElement) =
     performed.current.clear();
     setSelected(next);
     setEntries([]);
-    setPaused(false);
+    setPaused(undefined);
     setWarning('');
     setDraft('');
   }
@@ -87,15 +90,25 @@ export function useAssistant(activity: PageActivity, reveal: (el: HTMLElement) =
   }
 
   async function send(message = draft.trim()) {
-    if (!selected || !message || running.current) return;
+    if (!selected || !message) return;
+    if (running.current) {
+      if (!waiting.current || running.current.signal.aborted) return;
+      waiting.current.question = message;
+      waiting.current = undefined;
+      setCanAsk(false);
+      setDraft('');
+      return;
+    }
+    const provider = selected.provider;
     const controller = new AbortController();
     const { signal } = controller;
     running.current = controller;
-    setPaused(false);
+    setPaused(undefined);
     setProgress('Reading · 正在读页');
     setDraft('');
     const append = (entry: Entry) => setEntries(previous => [...previous, entry]);
     let sent = false;
+    let retry = message;
     let pending: Input | undefined;
     let exchange: string | undefined;
     const receive = (event: AssistantEvent) => {
@@ -107,33 +120,82 @@ export function useAssistant(activity: PageActivity, reveal: (el: HTMLElement) =
       if (event.type === 'delta') setDelta(text => text + event.text);
       if (event.type === 'record') {
         if (event.entry.kind === 'user') sent = true;
-        if (event.entry.kind === 'error') setDraft(current => current || message);
-        if (event.entry.kind === 'user' || event.entry.kind === 'result') pending = undefined;
+        if (event.entry.kind === 'error') setDraft(current => current || retry);
+        if ('page' in event.entry) pending = undefined;
         setDelta('');
         append(event.entry);
       }
     };
-    try {
-      await activity.settled(signal);
-      let reading = readPage();
-      let input: Input = { kind: 'user', text: message, page: reading.page };
+    function progress(text: string, position?: number) {
+      setProgress(text);
+      setFraction(position);
+    }
+
+    async function jobOrQuestion() {
+      const inbox = { question: '', status: '' };
+      try {
+        const outcome = await waitForJob(signal, (text, position) => {
+          inbox.status = text;
+          waiting.current = inbox;
+          setCanAsk(true);
+          progress(text, position);
+        }, () => !!inbox.question);
+        return outcome ?? inbox;
+      } finally {
+        waiting.current = undefined;
+        setCanAsk(false);
+      }
+    }
+
+    // Only one exchange runs at a time. A question suspends the browser's
+    // wait, not the computation or the remaining actions in the original call.
+    async function run(reading: Reading, request: Extract<Input, { kind: 'user' }>): Promise<void> {
+      let input: Input = request;
       for (;;) {
+        retry = request.text;
         pending = input;
-        setProgress('Waiting · 等待模型回复');
-        const stopped = input.kind === 'result' && input.stopped;
-        const call = await askAssistant({ provider: selected.provider, input, conversation: conversation.current },
+        progress('Waiting · 等待模型回复');
+        const stopped = input.kind !== 'user' && input.stopped;
+        const call = await askAssistant({ provider, input, conversation: conversation.current },
           stopped ? AbortSignal.timeout(5000) : signal, receive);
         exchange = undefined;
         if (!call || stopped) break;
         if (performed.current.has(call.id)) throw new Error('Duplicate request · 重复动作未执行');
         performed.current.add(call.id);
+        let reported = false;
+        let questionError: unknown;
+        const waitJob = async (steps: Step[], start: number) => {
+          for (;;) {
+            const outcome = await jobOrQuestion();
+            if ('ok' in outcome) return outcome;
+            const page = readPage();
+            const question: Input = { kind: 'user', text: outcome.question, waitingFor: call.id, page: page.page };
+            if (!reported) {
+              const current = steps.at(-1)!;
+              question.progress = [...steps.slice(0, -1), { ...current, status: 'waiting',
+                detail: [current.detail, outcome.status].filter(Boolean).join('\n'), ms: Math.round(performance.now() - start) }];
+              reported = true;
+            }
+            try { await run(page, question); }
+            catch (error) { questionError = error; throw error; }
+          }
+        };
         const result = await performActions(reading, call.actions, activity, signal, (label, el) => {
           if (el) reveal(el);
-          setProgress('Acting · 正在操作 ' + label);
-        });
-        reading = result.reading;
-        input = { kind: 'result', call: call.id, steps: result.steps, page: reading.page, stopped: signal.aborted };
+          progress('Acting · 正在操作 ' + label);
+        }, progress, waitJob);
+        // A disconnected question is a transport failure, not a failed click.
+        if (questionError) throw questionError;
+        reading = readPage(reading, result.view, result.refresh || reported);
+        input = { kind: reported ? 'job' : 'result', call: call.id, steps: result.steps,
+          page: reading.page, stopped: signal.aborted };
       }
+    }
+
+    try {
+      await activity.settled(signal);
+      const reading = readPage();
+      await run(reading, { kind: 'user', text: message, page: reading.page });
     } catch (error) {
       if (exchange && signal.aborted) {
         await interrupt(exchange).catch(() => setWarning('Stop unconfirmed · 已在本页停止，服务端未确认中断'));
@@ -142,16 +204,17 @@ export function useAssistant(activity: PageActivity, reveal: (el: HTMLElement) =
       const text = signal.aborted ? 'Interrupted · 已中断' : error instanceof TypeError
         ? 'Disconnected · 连接中断，请核对已完成的操作' : (error as Error).message;
       append({ kind: 'error', text, time: new Date().toISOString() });
-      if (!sent) setPaused(false);
-      if (!signal.aborted || !sent) setDraft(current => current || message);
+      if (!sent) setPaused(undefined);
+      if (!signal.aborted || !sent) setDraft(current => current || retry);
     } finally {
       setDelta('');
       running.current = null;
+      setFraction(undefined);
       setProgress('');
     }
   }
 
-  return { models, selected, entries, paused, draft, setDraft, delta, warning,
+  return { models, selected, entries, paused, draft, setDraft, delta, warning, fraction, canAsk,
     progress: hidden && progress ? 'Paused · 等待页面回到前台' : progress,
-    send, newChat, download, stop: () => running.current?.abort() };
+    send, newChat, download, stop: () => { setPaused('stopped'); running.current?.abort(); } };
 }

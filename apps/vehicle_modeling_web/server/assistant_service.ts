@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, realpath } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { join, sep } from 'node:path';
-import { recordText, recordTitle, type AssistantEvent, type Entry, type Input, type ModelChoice, type Provider, type Request } from '../src/assistant/assistant_protocol.ts';
+import { recordText, recordTitle, type AssistantEvent, type Entry, type Input, type ModelChoice, type Provider, type Request, type Step } from '../src/assistant/assistant_protocol.ts';
 import { apiFailure, AssistantError, modelConversation, type Conversation, type ModelConfiguration } from './assistant_models.ts';
 
 export interface AssistantOptions {
@@ -54,9 +54,14 @@ async function writeEntry(chat: Chat, entry: Entry) {
 }
 
 function validInput(item: Input) {
-  return item && typeof item.page === 'string' && (item.kind === 'user' ? typeof item.text === 'string' :
-    item.kind === 'result' && typeof item.call === 'string' && Array.isArray(item.steps) && typeof item.stopped === 'boolean' &&
-    item.steps.every(s => s?.action && typeof s.action.value === 'string' && typeof s.detail === 'string'));
+  const steps = (list: Step[]) => Array.isArray(list) && list.every(s =>
+    s?.action && typeof s.action.value === 'string' && typeof s.detail === 'string');
+  if (!item || typeof item.page !== 'string') return false;
+  if (item.kind === 'user') return typeof item.text === 'string' &&
+    (item.waitingFor === undefined || typeof item.waitingFor === 'string') &&
+    (item.progress === undefined || (!!item.waitingFor && steps(item.progress)));
+  return (item.kind === 'result' || item.kind === 'job') && typeof item.call === 'string' &&
+    typeof item.stopped === 'boolean' && steps(item.steps);
 }
 
 export async function createAssistantService(options: AssistantOptions, transport: typeof fetch = fetch) {
@@ -109,7 +114,13 @@ export async function createAssistantService(options: AssistantOptions, transpor
       } else if (!chat || conversation !== chat.id || provider !== chat.provider) {
         return problem('Session ended · 请新建对话');
       }
-      if (input.kind === 'result' && input.call !== chat.pending) return problem('Stale action · 操作已过期');
+      // A normal new turn can recover from a lost reply. During a job, only
+      // the first question carries the receipt, and it must match the call.
+      if (input.kind !== 'user' || input.waitingFor) {
+        const receipt = input.kind === 'user' ? (input.progress && input.waitingFor) :
+          input.kind === 'result' ? input.call : undefined;
+        if (receipt !== chat.pending) return problem('Stale action · 操作已过期');
+      }
       await exchange(chat, input, response, send);
     } catch {
       problem('Assistant unavailable · 助手请求失败');
@@ -138,13 +149,19 @@ async function exchange(chat: Chat, input: Input, response: ServerResponse, send
     send({ type: 'record', entry });
   }
   try {
-    if (chat.pending && input.kind === 'user') {
+    if (chat.pending && input.kind === 'user' && !input.progress) {
       chat.model.add('Receipt lost. Outcome unknown. Read the current page before continuing. Do not repeat the action.', chat.pending);
     }
     chat.pending = undefined;
     await record({ ...input, time: new Date().toISOString() });
-    chat.model.add(JSON.stringify(input), input.kind === 'result' ? input.call : undefined);
-    if (input.kind === 'result' && input.stopped) return;
+    if (input.kind === 'user' && input.progress) {
+      const { progress, ...question } = input;
+      chat.model.add(JSON.stringify({ kind: 'result', call: input.waitingFor, steps: progress }),
+        input.waitingFor, JSON.stringify(question));
+    } else {
+      chat.model.add(JSON.stringify(input), input.kind === 'result' ? input.call : undefined);
+    }
+    if (input.kind !== 'user' && input.stopped) return;
     controller.signal.throwIfAborted();
     const answer = await chat.model.respond(controller.signal, text => send({ type: 'delta', text }));
     if (!answer.text && !answer.call) throw new AssistantError('Empty reply · 模型没有返回文字或操作');

@@ -28,7 +28,8 @@ function ResultPlot({ session, channel, table, pixelWidth }: {
         <strong>{name}</strong>
         {channel.reference_frame && <code>{channel.reference_frame}</code>}
       </div>
-      <span><output aria-label="Cursor value 游标数值" aria-live="off">{cursorValue(table.sample, index)}</output> {unit}</span>
+      <span><output aria-label="Cursor value 游标数值" aria-live="off"
+        aria-busy={!table.sample?.data && !table.sample?.error}>{cursorValue(table.sample, index)}</output> {unit}</span>
       <button type="button" className="chip" aria-label={`Remove ${object} · ${name} 取消选择`}
         onClick={() => void session.toggleChannel(channel.table, index)}>×</button>
     </figcaption>

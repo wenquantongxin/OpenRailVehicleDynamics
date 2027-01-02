@@ -34,7 +34,8 @@ export async function askAssistant(request: Request, signal: AbortSignal, receiv
       if (event.type === 'record') {
         const entry = event.entry;
         if (entry.kind === 'answer') answer = entry;
-        finished = entry.kind === 'answer' || entry.kind === 'error' || (entry.kind === 'result' && entry.stopped);
+        finished = entry.kind === 'answer' || entry.kind === 'error' ||
+          ((entry.kind === 'result' || entry.kind === 'job') && entry.stopped);
       }
     }
   }

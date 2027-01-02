@@ -19,9 +19,9 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
   return (
     <section className="job-controls" aria-label="Job 任务">
       <div className="toolbar-group job-buttons">
-        <IconButton icon="run" en="Compute" zh="计算" disabled={!canRun || busy || running} onClick={() => onAction({ command: 'start_job' })} />
+        <IconButton icon="run" en="Compute" zh="计算" data-start-job="" disabled={!canRun || busy || running} onClick={() => onAction({ command: 'start_job' })} />
         {visible && <>
-          <span className="job-summary" role="status">
+          <span className="job-summary" role="status" data-job-status={stopped ? 'stopped_by_constraints' : job.status}>
             <RunStatus status={stopped ? 'stopped_by_constraints' : job.status} />
             {running && <RunProgress run={job} />}
           </span>

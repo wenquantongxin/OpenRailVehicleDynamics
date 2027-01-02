@@ -114,7 +114,8 @@ function commandFromPage(target: string, pageOrigin: string, id: number): Promis
 }
 
 test('both model streams pair the page receipt with the tool call and never retry a dropped reply', async t => {
-  const actions = [{ op: 'click', target: 3, value: '' }];
+  const actions = [{ op: 'click', target: 3, value: '' }, { op: 'wait', target: 0, value: 'sample' },
+    { op: 'read', target: 0, value: 'table1 400' }];
   const usage = { input_tokens: 10, output_tokens: 5 };
   const { directory, options } = await serverFiles();
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -161,7 +162,7 @@ test('both model streams pair the page receipt with the tool call and never retr
     const answer = await respond();
     assert.deepEqual(answer.call, { id: 'abc', actions });
     assert.ok(!JSON.stringify(answer).includes('opaque'));
-    chat.add('opened', answer.call.id);
+    chat.add('computing', answer.call.id, 'How far along?');
     reply = 'offline';
     await assert.rejects(respond());
     assert.equal(requests.length, 2);
@@ -171,14 +172,20 @@ test('both model streams pair the page receipt with the tool call and never retr
       assert.equal(request.output_config.effort, effort);
       assert.equal(request.max_tokens, 128000);
       assert.equal(request.cache_control.type, 'ephemeral');
-      assert.equal(request.messages.at(-1).content[0].tool_use_id, 'abc');
+      assert.deepEqual(request.messages.at(-1).content, [
+        { type: 'tool_result', tool_use_id: 'abc', content: 'computing' },
+        { type: 'text', text: 'How far along?' },
+      ]);
       reply = 'refusal';
       assert.match((await respond()).text, /Request declined/);
       chat.add('A different question');
     } else {
       assert.equal(request.reasoning.effort, effort);
-      assert.equal(request.input.at(-3).encrypted_content, 'opaque');
-      assert.equal(request.input.at(-1).call_id, 'abc');
+      assert.equal(request.input.at(-4).encrypted_content, 'opaque');
+      assert.deepEqual(request.input.slice(-2), [
+        { type: 'function_call_output', call_id: 'abc', output: 'computing' },
+        { role: 'user', content: 'How far along?' },
+      ]);
     }
     const diagnostic = (error: unknown) => apiFailure(error, apiKey);
     reply = '400';

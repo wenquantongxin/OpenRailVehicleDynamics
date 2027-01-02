@@ -41,7 +41,7 @@ export function ScenePlayback({ session, expanded, onToggle }: {
     return () => cancelAnimationFrame(request);
   }, [session, playing]);
 
-  return <section className="scene-playback" aria-label="Playback 回放">
+  return <section className="scene-playback" aria-label="Playback 回放" data-playing={playing}>
     <header>
       <button type="button" className="playback-disclosure" aria-expanded={expanded} aria-controls="playback-view"
         onClick={onToggle}>Playback <span className="zh">回放</span></button>
