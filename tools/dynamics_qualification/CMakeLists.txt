@@ -55,3 +55,9 @@ orvd_configure_first_party_target(
     orvd_irw_r300_aar5_v60_100hz_full_state_guidance)
 target_link_libraries(orvd_irw_r300_aar5_v60_100hz_full_state_guidance
     PRIVATE orvd_dynamics_qualification_support)
+
+add_custom_target(orvd_qualification_runners)
+add_dependencies(orvd_qualification_runners
+    orvd_gz18_dynamics_qualification
+    orvd_irw_passive_scenario
+    orvd_irw_r300_aar5_v60_100hz_full_state_guidance)
