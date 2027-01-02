@@ -26,7 +26,7 @@ test('the last starting point is reachable at both window sizes and IRW opens wi
     await last.scrollIntoViewIfNeeded();
     const bounds = await card.boundingBox();
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= size.height);
-    if (size.width === 1024) assert.ok(await card.locator('.open-columns').evaluate((area) => area.scrollTop > 0));
+    if (size.width === 1024) assert.ok(await card.locator('.starting-points').evaluate((area) => area.scrollTop > 0));
     const open = page.waitForRequest((request) => request.url().endsWith('/api/command') && request.postDataJSON().command === 'new_project_from_example');
     await card.locator('.open-choice').filter({ hasText: 'IRW' }).click();
     const { run_template_path } = (await open).postDataJSON();

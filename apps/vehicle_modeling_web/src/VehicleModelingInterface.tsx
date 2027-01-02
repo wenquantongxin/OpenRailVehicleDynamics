@@ -157,7 +157,7 @@ export function VehicleModelingInterface() {
   }
   return (
     <div className={['app', state.vehicle !== null && 'with-properties', !propertiesExpanded && 'properties-collapsed', showingResults && 'viewing-results',
-      state.modelOnly && !state.choosingWhatToOpen && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
+      state.modelOnly && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
       <VehicleModelingTopBar
         state={state}
         onShowResults={() => showResults()}
@@ -178,7 +178,19 @@ export function VehicleModelingInterface() {
       {showingResults && <ResultPage session={resultSession} startInHistory={showingResults === 'history'}
         projectDirectory={state.vehicleProjectFile?.directory} jobStatus={state.job?.status} />}
       <div className="workspace" hidden={!!showingResults} inert={state.opening !== null}>
-        <VehicleModelTree
+        {showStartPage && (
+          <VehicleModelingStartPage
+            startingPoints={startingPoints}
+            vehicleProjects={state.vehicleProjects}
+            vehicleProjectsDirectory={state.vehicleProjectsDirectory}
+            problem={startupProblem ?? (state.commandRefusal?.source === 'list_vehicle_projects' ? state.commandRefusal.message : null)}
+            refusal={state.commandRefusal}
+            shownOver={state.vehicle === null ? null : (state.vehicleProjectFile?.name ?? state.outline?.vehicleName ?? '')}
+            onOpen={open}
+            onLeave={() => session.leaveOpenChoices()}
+          />
+        )}
+        {state.vehicle !== null && <VehicleModelTree
           tree={state.modelTree}
           elementCount={state.outline?.elements.length ?? null}
           kinds={state.elementKinds}
@@ -189,8 +201,8 @@ export function VehicleModelingInterface() {
           onCreate={(row) => showInProperties(() => session.startCreation(row))}
           onAddInstance={(owner) => showInProperties(() => session.startAddingInstance(owner))}
           onAttach={(rowKey, bodies) => showInProperties(() => session.startAttaching(rowKey, bodies))}
-        />
-        {(!state.modelOnly || showStartPage) && <VehicleModelView
+        />}
+        {state.vehicle !== null && !state.modelOnly && <VehicleModelView
           vehicle={state.vehicle}
           visualGeometry={state.visualGeometry}
           preview={state.preview}
@@ -200,23 +212,11 @@ export function VehicleModelingInterface() {
           kinds={state.elementKinds}
           onPick={selectElement}
         >
-          {state.sequenceTable && state.selection && 'sequence' in state.selection && !showStartPage && (
+          {state.sequenceTable && state.selection && 'sequence' in state.selection && (
             <SequenceEditor key={state.sequenceTable.location.group} table={state.sequenceTable} selected={state.selection.sequence.index}
               session={session} onSelect={select}>{plot}</SequenceEditor>
           )}
-          {plot && !state.sequenceTable && !showStartPage && <section className="sequence-editor">{plot}</section>}
-          {showStartPage && (
-            <VehicleModelingStartPage
-              startingPoints={startingPoints}
-              vehicleProjects={state.vehicleProjects}
-              vehicleProjectsDirectory={state.vehicleProjectsDirectory}
-              problem={startupProblem ?? (state.commandRefusal?.source === 'list_vehicle_projects' ? state.commandRefusal.message : null)}
-              refusal={state.commandRefusal}
-              shownOver={state.vehicle === null ? null : (state.vehicleProjectFile?.name ?? state.outline?.vehicleName ?? '')}
-              onOpen={open}
-              onLeave={() => session.leaveOpenChoices()}
-            />
-          )}
+          {plot && !state.sequenceTable && <section className="sequence-editor">{plot}</section>}
         </VehicleModelView>}
         {state.vehicle !== null && <SelectionPropertyPanel
           state={state}

@@ -2,15 +2,12 @@ import { useState } from 'react';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import { openChoiceSource, type OpenChoice, type SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
-import { BilingualTitleText } from './BilingualTitleText.tsx';
-import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
+import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
+import { CenteredModalDialog } from './CenteredModalDialog.tsx';
 import { startingPointsByCategory } from './group_project_starting_points_by_category.ts';
-
-// What can be started or opened, as two different things side by side: the
-// starting points a new project starts from, under their categories, and
-// the projects one can open for editing. Shown when nothing is open, and
-// over the open session when New / Open is asked for; then it can be left
-// back to the session without opening anything.
+import { RunPath } from './RunDetails.tsx';
+import { ToolbarIcon } from './ToolbarIcon.tsx';
+import { Tooltip } from './Tooltip.tsx';
 
 export function VehicleModelingStartPage(props: {
   startingPoints: ProjectStartingPoint[] | null;
@@ -26,89 +23,120 @@ export function VehicleModelingStartPage(props: {
   onLeave: () => void;
 }) {
   const [file, setFile] = useState('');
+  const [filter, setFilter] = useState<string | null>(null);
+  const [details, setDetails] = useState<ProjectStartingPoint | null>(null);
   const choice: OpenChoice = { source: 'file', name: file };
-  const back = props.shownOver === null ? undefined : (
-    <button type="button" className="chip back-button" onClick={props.onLeave}>
-      <span className="en">Back to {props.shownOver}</span>
-      <span className="zh">返回</span>
-    </button>
-  );
+  const folder = props.vehicleProjectsDirectory;
+  const groups = startingPointsByCategory(props.startingPoints ?? []);
+
   return (
-    <div className={props.shownOver === null ? 'open-stage' : 'open-stage over-session'}>
-      <section className="open-card" aria-label="New or open">
-        <DockedPanelTitleStrip en="New / Open" zh="新建/打开" detail={back} />
-        {props.problem !== null && <p className="open-problem">{props.problem}</p>}
-        <div className="open-columns">
-          <section className="open-column">
-            <h2 className="open-column-title">
-              New project <span className="zh">新建工程</span>
-            </h2>
-            {props.startingPoints !== null && props.startingPoints.length === 0 && (
+    <section className="open-card" aria-label="New or open">
+      {props.problem !== null && <p className="open-problem">{props.problem}</p>}
+      <div className="open-columns">
+        <section className="new-project">
+          <div className="open-heading">
+            <h2>New project <span className="zh">新建工程</span></h2>
+            {props.shownOver !== null && (
+              <button type="button" className="chip back-button" onClick={props.onLeave}>
+                <ToolbarIcon name="back" />
+                <span className="en">Back to {props.shownOver}</span>
+                <span className="zh">返回当前工程</span>
+              </button>
+            )}
+          </div>
+          <div className="category-filters" role="group" aria-label="Category 分类">
+            <button type="button" aria-pressed={filter === null} onClick={() => setFilter(null)}>
+              All <span className="zh">全部</span> <span className="category-count">{props.startingPoints?.length ?? 0}</span>
+            </button>
+            {groups.map(({ category, startingPoints }) => (
+              <button type="button" key={titleText(category)} aria-pressed={filter === titleText(category)}
+                onClick={() => setFilter(titleText(category))}>
+                <BilingualTitleText title={category} /><span className="category-count">{startingPoints.length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="starting-points" key={filter}>
+            {props.startingPoints?.length === 0 && (
               <p className="open-empty">
                 No starting points available. <span className="zh">暂无可用的工程起点。</span>
               </p>
             )}
-            {startingPointsByCategory(props.startingPoints ?? []).map(({ category, startingPoints }) => (
-              <section className="open-category" key={`${category.en} ${category.zh}`}>
-                <h3 className="open-category-title">
-                  <BilingualTitleText title={category} />
-                </h3>
+            {groups.map(({ category, startingPoints }) => (filter === null || filter === titleText(category)) && (
+              <section className="open-category" key={titleText(category)}>
+                <h3 className="open-category-title"><BilingualTitleText title={category} /></h3>
                 <div className="open-choices">
-                  {startingPoints.map((startingPoint) => {
-                    const choice: OpenChoice = { source: 'starting_point', startingPoint };
+                  {startingPoints.map(point => {
+                    const start: OpenChoice = { source: 'starting_point', startingPoint: point };
                     return (
-                      <div key={startingPoint.name} className="template-choice">
-                        <button type="button" className="open-choice" onClick={() => props.onOpen(choice)}>
-                          <span className="choice-title"><BilingualTitleText title={startingPoint.title} /></span>
-                          <span className="choice-description"><BilingualTitleText title={startingPoint.description} /></span>
-                          <span className="choice-tag">{startingPoint.name}</span>
+                      <div key={point.name} className="template-choice">
+                        <Tooltip text={`${point.description.en}\n${point.description.zh}\n${point.name}`}>{trigger =>
+                          <button type="button" {...trigger} className="open-choice" onClick={() => props.onOpen(start)}>
+                            <span className="choice-title"><BilingualTitleText title={point.title} /></span>
+                            {/^[A-Z][A-Z0-9]+$/.test(point.name) && <span className="choice-tag">{point.name}</span>}
+                          </button>}
+                        </Tooltip>
+                        <button type="button" className="icon-button choice-info" aria-label="Details 说明"
+                          aria-description={titleText(point.title)} aria-haspopup="dialog" onClick={() => setDetails(point)}>
+                          <ToolbarIcon name="info" />
                         </button>
-                        <ActionRefusal refusal={props.refusal} source={openChoiceSource(choice)} />
+                        <ActionRefusal refusal={props.refusal} source={openChoiceSource(start)} />
                       </div>
                     );
                   })}
                 </div>
               </section>
             ))}
-          </section>
-          <section className="open-column vehicle-projects">
-            <h2 className="open-column-title">
-              Your projects <span className="zh">我的工程</span>
-            </h2>
-            <p className="open-column-note">
-              Folder <span className="zh">文件夹</span> <span className="projects-folder">{props.vehicleProjectsDirectory ?? '—'}</span>
+          </div>
+        </section>
+        <section className="vehicle-projects">
+          <h2>Your projects <span className="zh">我的工程</span></h2>
+          {folder !== null && (
+            <details className="project-directory">
+              <summary>Folder <span className="zh">文件夹</span> <code className="projects-folder">{folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder}</code></summary>
+              <RunPath path={folder} />
+            </details>
+          )}
+          {props.vehicleProjects?.length === 0 && (
+            <p className="open-empty">
+              No saved projects. <span className="zh">暂无已保存的工程。</span>
             </p>
-            <form className="project-file-form" onSubmit={(event) => {
-              event.preventDefault();
-              props.onOpen(choice);
-            }}>
-              <label className="dialog-field">
-                <span>File on server <span className="zh">服务端文件路径</span></span>
-                <span className="text-field"><input value={file} onChange={(event) => setFile(event.target.value)} /></span>
-              </label>
-              <button className="chip" type="submit" disabled={!file}>Open file <span className="zh">打开文件</span></button>
-              <ActionRefusal refusal={props.refusal} source={openChoiceSource(choice)} />
-            </form>
-            {props.vehicleProjects !== null && props.vehicleProjects.length === 0 && (
-              <p className="open-empty">
-                No saved projects. <span className="zh">暂无已保存的工程。</span>
-              </p>
-            )}
-            {props.vehicleProjects !== null && props.vehicleProjects.length > 0 && (
-              <ul className="project-choices">
-                {props.vehicleProjects.map((name) => (
-                  <li key={name}>
-                    <button type="button" className="project-choice" onClick={() => props.onOpen({ source: 'vehicle_project', name })}>
-                      {name}
-                    </button>
-                    <ActionRefusal refusal={props.refusal} source={openChoiceSource({ source: 'vehicle_project', name })} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-      </section>
-    </div>
+          )}
+          {props.vehicleProjects !== null && props.vehicleProjects.length > 0 && (
+            <ul className="project-choices">
+              {props.vehicleProjects.map((name) => (
+                <li key={name}>
+                  <button type="button" className="project-choice" onClick={() => props.onOpen({ source: 'vehicle_project', name })}>
+                    {name}
+                  </button>
+                  <ActionRefusal refusal={props.refusal} source={openChoiceSource({ source: 'vehicle_project', name })} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <form className="project-file-form" onSubmit={(event) => {
+            event.preventDefault();
+            props.onOpen(choice);
+          }}>
+            <label className="dialog-field">
+              <span>File on server <span className="zh">服务端文件路径</span></span>
+              <span className="text-field"><input value={file} onChange={(event) => setFile(event.target.value)} /></span>
+            </label>
+            <button className="chip" type="submit" disabled={!file}>Open file <span className="zh">打开文件</span></button>
+            <ActionRefusal refusal={props.refusal} source={openChoiceSource(choice)} />
+          </form>
+        </section>
+      </div>
+      {details && (
+        <CenteredModalDialog className="choice-details" {...details.title} onDismiss={() => setDetails(null)}>
+          <div className="dialog-body">
+            <p className="dialog-note"><BilingualTitleText title={details.description} /></p>
+            <code>{details.name}</code>
+            <div className="form-buttons">
+              <button className="chip" type="button" onClick={() => setDetails(null)}>Close <span className="zh">关闭</span></button>
+            </div>
+          </div>
+        </CenteredModalDialog>
+      )}
+    </section>
   );
 }

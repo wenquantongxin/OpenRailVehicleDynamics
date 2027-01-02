@@ -39,7 +39,7 @@ export function VehicleModelView(props: {
   /** The element kinds with their titles, which name a drawing under the pointer. */
   kinds: readonly ElementKindDescription[];
   onPick: (element: ElementReference | null) => void;
-  /** Shown over the view, such as the choice of what to open. */
+  /** Shown over the view, such as the sequence editor. */
   children?: ReactNode;
 }) {
   const { vehicle, preview, visualGeometry } = props;
