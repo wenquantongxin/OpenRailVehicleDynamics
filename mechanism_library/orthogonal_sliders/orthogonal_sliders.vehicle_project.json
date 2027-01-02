@@ -111,11 +111,62 @@
           "mass_kilograms": 1.0,
           "moves_freely_in_world": false,
           "name": "vertical_slider"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.000054,
+            "y": 0.313627,
+            "z": 0.313627
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 0.75,
+          "moves_freely_in_world": false,
+          "name": "horizontal_guide_rod"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.313627,
+            "y": 0.313627,
+            "z": 0.000054
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 0.75,
+          "moves_freely_in_world": false,
+          "name": "vertical_guide_rod"
         }
       ],
       "tyre_road_contacts": [],
       "vehicle_name": "orthogonal_sliders",
-      "weld_joints": []
+      "weld_joints": [
+        {
+          "child_frame_name": "horizontal_guide_rod",
+          "name": "horizontal_guide_anchor",
+          "parent_frame_name": "world"
+        },
+        {
+          "child_frame_name": "vertical_guide_rod",
+          "name": "vertical_guide_anchor",
+          "parent_frame_name": "world"
+        }
+      ]
     },
     "visual_definition": {
       "length_unit": "meter",
@@ -152,6 +203,42 @@
             0.1,
             0.06,
             0.18
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "horizontal_guide_rod",
+          "color": "#C33074",
+          "end_in_body_frame_meters": [
+            1.12,
+            0.0,
+            0.0
+          ],
+          "name": "horizontal_rod_shape",
+          "radius_meters": 0.012,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -1.12,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "vertical_guide_rod",
+          "color": "#C33074",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0,
+            1.12
+          ],
+          "name": "vertical_rod_shape",
+          "radius_meters": 0.012,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            0.0,
+            -1.12
           ]
         }
       ]

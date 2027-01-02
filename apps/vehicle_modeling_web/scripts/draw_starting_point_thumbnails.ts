@@ -10,11 +10,11 @@ import { VehicleEditingSession } from '../src/session/vehicle_editing_session.ts
 // Camera directions from the model towards the eye, in Three's y-up scene.
 const views: Record<string, [number, number, number]> = {
   single_body: [1, 0.8, -1.3],
-  double_pendulum: [1, 1, -0.55],
+  double_pendulum: [-0.98, 0.35, 1],
   thrown_wing_nut: [0.5, 0.8, -1],
   spring_four_bar: [0.2, 0.25, -1],
   pantograph: [0.35, 0.25, -1],
-  orthogonal_sliders: [-1, 0.48, -0.34],
+  orthogonal_sliders: [0, 0.78, 1],
   geared_pendulum: [0.3, 0.2, -1],
   rectangular_bricard: [0.8, 0.9, -1],
   Stand: [1, 0.22, -0.65],

@@ -18,7 +18,7 @@
         {
           "angular_rate_radians_per_second": 0.0,
           "joint_name": "first_elbow",
-          "position_radians": 0.0
+          "position_radians": 1.0471975511965976
         },
         {
           "angular_rate_radians_per_second": 0.0,
@@ -28,7 +28,7 @@
         {
           "angular_rate_radians_per_second": 0.0,
           "joint_name": "second_elbow",
-          "position_radians": 0.0
+          "position_radians": 1.0471975511965976
         }
       ],
       "series_spring_viscous_dampers": [],
@@ -242,7 +242,7 @@
             1.0
           ],
           "name": "first_upper_rod_shape",
-          "radius_meters": 0.02,
+          "radius_meters": 0.03,
           "shape": "cylinder",
           "start_in_body_frame_meters": [
             0.0,
@@ -260,7 +260,7 @@
             1.0
           ],
           "name": "first_lower_rod_shape",
-          "radius_meters": 0.02,
+          "radius_meters": 0.03,
           "shape": "cylinder",
           "start_in_body_frame_meters": [
             0.0,
@@ -278,7 +278,7 @@
             1.0
           ],
           "name": "second_upper_rod_shape",
-          "radius_meters": 0.02,
+          "radius_meters": 0.03,
           "shape": "cylinder",
           "start_in_body_frame_meters": [
             0.0,
@@ -296,12 +296,228 @@
             1.0
           ],
           "name": "second_lower_rod_shape",
-          "radius_meters": 0.02,
+          "radius_meters": 0.03,
           "shape": "cylinder",
           "start_in_body_frame_meters": [
             0.0,
             0.0,
             0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "first_upper_rod",
+          "color": "#84909E",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0525,
+            0.0
+          ],
+          "name": "first_shoulder_bushing",
+          "radius_meters": 0.076,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.0525,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "first_upper_rod",
+          "color": "#414E62",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.085,
+            0.0
+          ],
+          "name": "first_shoulder_pin",
+          "radius_meters": 0.037,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.085,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "first_upper_rod",
+          "color": "#178258",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.044,
+            1.0
+          ],
+          "name": "first_elbow_disc",
+          "radius_meters": 0.074,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.044,
+            1.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "first_lower_rod",
+          "color": "#ADB9C4",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.06,
+            0.0
+          ],
+          "name": "first_elbow_hub",
+          "radius_meters": 0.036,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.06,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "first_lower_rod",
+          "color": "#364054",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.065,
+            0.0
+          ],
+          "name": "first_elbow_pin",
+          "radius_meters": 0.018,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.065,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "first_lower_rod",
+          "color": "#178258",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.034,
+            1.0
+          ],
+          "name": "first_end_cap",
+          "radius_meters": 0.049,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.034,
+            1.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "second_upper_rod",
+          "color": "#84909E",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0525,
+            0.0
+          ],
+          "name": "second_shoulder_bushing",
+          "radius_meters": 0.076,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.0525,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "second_upper_rod",
+          "color": "#414E62",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.085,
+            0.0
+          ],
+          "name": "second_shoulder_pin",
+          "radius_meters": 0.037,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.085,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "second_upper_rod",
+          "color": "#E88A32",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.044,
+            1.0
+          ],
+          "name": "second_elbow_disc",
+          "radius_meters": 0.074,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.044,
+            1.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "second_lower_rod",
+          "color": "#ADB9C4",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.06,
+            0.0
+          ],
+          "name": "second_elbow_hub",
+          "radius_meters": 0.036,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.06,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "second_lower_rod",
+          "color": "#364054",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.065,
+            0.0
+          ],
+          "name": "second_elbow_pin",
+          "radius_meters": 0.018,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.065,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "second_lower_rod",
+          "color": "#E88A32",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.034,
+            1.0
+          ],
+          "name": "second_end_cap",
+          "radius_meters": 0.049,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.034,
+            1.0
           ]
         }
       ]
