@@ -64,6 +64,12 @@ constexpr Sentence kSentences[] = {
     {"{} cannot reference '{}'. Use a rigid body at this level.",
      "这里不能引用“{1}”。请选本级的刚体。"},
 
+    // --- Visual parts ---
+    {"{} must be an RGB string like #1890A4 (#RRGGBB)",
+     "“{0}”的颜色请用井号加六位十六进制数字填写，例如 #1890A4。"},
+    {"'color' must be 'follow_style' or an RGB string like #1890A4 (#RRGGBB)",
+     "颜色请选择“跟随样式”（follow_style），或填写井号加六位十六进制数字，例如 #1890A4。"},
+
     // --- Bodies and joints ---
     {"rigid body '{}' must have finite positive mass", "刚体“{0}”的质量必须是有限的正数。"},
     {"rigid body '{}' must have finite positive moments of inertia about its centre of mass",

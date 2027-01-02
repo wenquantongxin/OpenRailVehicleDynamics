@@ -38,6 +38,9 @@ inline constexpr auto kVisualColors = std::to_array<VisualColorChoice>({
     {"#B66AAB", "Orchid", "兰紫"},         {"#9EA19A", "Silver gray", "银灰"},
 });
 
+// Any six-digit sRGB colour is valid. Return uppercase #RRGGBB or no value for invalid text.
+[[nodiscard]] std::optional<std::string> ParseVisualColor(std::string_view text);
+
 // Positions are in the owning body's frame. part_order preserves the order
 // shared by all shapes in the file. Extra fields retain labels and other
 // presentation data outside the editable geometry.

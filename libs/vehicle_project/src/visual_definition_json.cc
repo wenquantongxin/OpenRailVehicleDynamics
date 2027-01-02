@@ -32,11 +32,13 @@ std::string TakeText(Json& object, const char* key, const std::string& path) {
     return text;
 }
 
-std::string PaletteColor(std::string color, const std::string& path) {
-    if (!std::ranges::contains(kVisualColors, color, &VisualColorChoice::rgb)) {
-        ThrowExpected(path + ".color ('" + color + "')", "a colour from the visual palette");
-    }
-    return color;
+constexpr std::string_view kRgbFormat = "an RGB string like #1890A4 (#RRGGBB)";
+
+std::string CheckedColor(const std::string& text, const std::string& path) {
+    auto color = ParseVisualColor(text);
+    if (!color)
+        ThrowExpected(path + ".color ('" + text + "')", kRgbFormat);
+    return std::move(*color);
 }
 
 double TakeNumber(Json& object, const char* key, const std::string& path) {
@@ -105,8 +107,12 @@ void ReadPart(VisualDefinition& visual, Json object, std::size_t order, const st
     }
     const std::string appearance = TakeText(object, "appearance", path);
     std::optional<std::string> color;
-    if (object.contains("color"))
-        color = PaletteColor(TakeText(object, "color", path), path);
+    if (const auto field = object.find("color"); field != object.end()) {
+        if (!field->is_string())
+            ThrowExpected(path + ".color", kRgbFormat);
+        color = CheckedColor(field->get_ref<const std::string&>(), path);
+        object.erase(field);
+    }
     if (shape == "box") {
         visual.boxes.push_back(
             {.name = name,
@@ -159,7 +165,7 @@ Json EncodePart(const Part& part, const std::string& path) {
     } else {
         object["appearance"] = part.appearance;
         if (part.color) {
-            object["color"] = *part.color;
+            object["color"] = CheckedColor(*part.color, path);
         }
         if constexpr (std::is_same_v<Part, VisualCylinder>) {
             object["shape"] = "cylinder";

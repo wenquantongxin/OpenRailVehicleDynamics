@@ -65,10 +65,15 @@ test('a swatch edits only its own part, and playback keeps the colour recorded f
   await grid.getByRole('radio', { name: jade, checked: true }).waitFor();
   await page.getByRole('button', { name: /Redo 重做/ }).click();
   await grid.getByRole('radio', { name: follows, checked: true }).waitFor();
-  await choice(jade).check();
+  await page.getByRole('button', { name: 'RGB…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'RGB color' });
+  await dialog.getByLabel('R', { exact: true }).fill('24');
+  await dialog.getByLabel('G', { exact: true }).fill('144');
+  await dialog.getByLabel('B', { exact: true }).fill('164');
+  await dialog.getByRole('button', { name: 'Apply 应用' }).click();
   const canvas = '.viewport canvas';
   await page.locator(canvas).click({ position: { x: 15, y: 80 } });
-  await expectPartColors(page, canvas, '178258');
+  await expectPartColors(page, canvas, '1890a4');
 
   const job = page.getByRole('region', { name: 'Job 任务' });
   await job.getByRole('button', { name: 'Run 运行' }).click();
@@ -83,6 +88,6 @@ test('a swatch edits only its own part, and playback keeps the colour recorded f
   await results.click();
   const { result } = await (await readScene).json() as { result: RecordedScene };
   const parts = result.assets.visual_definition!.parts;
-  assert.deepEqual(parts.map(p => [p.name, 'color' in p ? p.color : null]), [['body_cube', null], ['ball', '#178258']]);
-  await expectPartColors(page, '.recorded-scene-viewport canvas', '178258');
+  assert.deepEqual(parts.map(p => [p.name, 'color' in p ? p.color : null]), [['body_cube', null], ['ball', '#1890A4']]);
+  await expectPartColors(page, '.recorded-scene-viewport canvas', '1890a4');
 });

@@ -32,6 +32,7 @@ using internal::SettingsRecordProperty;
 using internal::SettingsTokenMember;
 using internal::TextTokenMember;
 using internal::ValueTokenMember;
+using internal::VisualColorMember;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
 using vehicle_project::InitialStateReferenceFrame;
@@ -107,11 +108,20 @@ PropertyDescription DescribeMember(std::string_view name,
     return description;
 }
 
-template <typename Record, typename Text>
-PropertyDescription DescribeMember(std::string_view name, const TextTokenMember<Record, Text>& token) {
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name, const TextTokenMember<Record>& token) {
     PropertyDescription description = Described(name, PropertyValueKind::kToken);
     description.choices = token.tokens;
     description.choice_titles = token.titles;
+    return description;
+}
+
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name, VisualColorMember<Record>) {
+    auto description = Described(name, PropertyValueKind::kToken);
+    description.choices = internal::kVisualColorChoices.tokens;
+    description.choice_titles = internal::kVisualColorChoices.titles;
+    description.color_swatches = true;
     return description;
 }
 
@@ -173,7 +183,6 @@ PropertyDescription DescribeProperty(const RecordProperty<Record>& property,
         [&](const auto& member) { return DescribeMember(property.name, member); }, property.member);
     description.title = property.title;
     description.component_titles = property.component_titles;
-    description.color_swatches = property.color_swatches;
     description.derivative_title = property.derivative_title;
     if (property.section) {
         DescribeSection(description, *property.section, frame);
@@ -251,10 +260,8 @@ PropertyValue ReadMember(const Record& record, const TextTokenMember<Record>& to
 }
 
 template <typename Record>
-PropertyValue ReadMember(const Record& record,
-                         const TextTokenMember<Record, std::optional<std::string>>& token) {
-    const auto& value = record.*token.member;
-    return PropertyToken{value ? *value : std::string(token.empty_token)};
+PropertyValue ReadMember(const Record& record, VisualColorMember<Record> color) {
+    return PropertyToken{(record.*color.member).value_or(internal::kFollowStyle)};
 }
 
 // The token standing for `value`, among `tokens` standing for `values` at

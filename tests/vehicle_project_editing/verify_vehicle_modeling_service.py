@@ -2760,7 +2760,7 @@ def verify_visual_editing(service, templates):
     service.accepted("set_property", subject={"element": box}, property="corner_radius_meters", value=0.5)
     before = get_parts()
     assert before[-1]["appearance"] == "accent" and before[0]["corner_radius_meters"] == 0.5
-    for element, key, invalid in ((box, "size_meters", [1, 0.9, 1]), (box, "color", "#123456"),
+    for element, key, invalid in ((box, "size_meters", [1, 0.9, 1]), (box, "color", "#12345G"),
                                   (cylinder, "radius_meters", 0), (sphere, "appearance", "unlisted")):
         service.refused("set_property", subject={"element": element}, property=key, value=invalid)
     assert get_parts() == before

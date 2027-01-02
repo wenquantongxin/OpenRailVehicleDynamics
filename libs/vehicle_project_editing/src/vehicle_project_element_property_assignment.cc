@@ -209,20 +209,30 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     return {};
 }
 
-// A token must be one of its choices.
-template <typename Record, typename Text>
+template <typename Record>
 std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
-                                              const TextTokenMember<Record, Text>& token,
+                                              VisualColorMember<Record> color,
+                                              const PropertyValue& value) {
+    const auto& given = std::get<PropertyToken>(value).token;
+    if (given == kFollowStyle) {
+        (edit.record.*color.member).reset();
+        return {};
+    }
+    auto rgb = vehicle_project::ParseVisualColor(given);
+    if (!rgb)
+        return std::unexpected(edit.quoted_property_name +
+                               " must be 'follow_style' or an RGB string like #1890A4 (#RRGGBB)");
+    edit.record.*color.member = std::move(rgb);
+    return {};
+}
+
+template <typename Record>
+std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
+                                              const TextTokenMember<Record>& token,
                                               const PropertyValue& value) {
     const std::string& given = std::get<PropertyToken>(value).token;
     if (std::ranges::find(token.tokens, given) == token.tokens.end()) {
         return std::unexpected(RefuseTokenOutsideChoices(edit.property.name, token.tokens, given));
-    }
-    if constexpr (std::is_same_v<Text, std::optional<std::string>>) {
-        if (given == token.empty_token) {
-            (edit.record.*token.member).reset();
-            return {};
-        }
     }
     edit.record.*token.member = given;
     return {};

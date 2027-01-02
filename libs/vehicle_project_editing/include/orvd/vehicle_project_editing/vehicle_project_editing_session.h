@@ -150,7 +150,7 @@ class VehicleProjectEditingSession {
     //   quaternion for a free body's initial orientation;
     // - a reference names an element of a kind it may name, or names none
     //   where it may;
-    // - a token is one of its choices;
+    // - a token is a listed choice or, for a visual colour, any #RRGGBB;
     // - a new name is not empty, is not `world` for a rigid body or a fixed
     //   frame, and is held by no other element of the element's name space,
     //   shared respectively by bodies and frames, joints, force elements, or visual parts.

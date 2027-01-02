@@ -130,7 +130,8 @@
 //      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
 //   References and reference_number_rows supply referenced_kinds and candidates
 //   relative to the declaring model. Only element_reference supplies optional.
-//   Tokens supply choices (color_swatches: true for a palette). Damper curves and
+//   Tokens supply choices. With color_swatches: true these list the palette and
+//   follow_style, and the value can also be any #RRGGBB colour. Damper curves and
 //   reference_number_rows supply row_fields and row_field_titles. Each property's value
 //   follows its value kind:
 //     number             a JSON number; a count held as an integer is one
@@ -152,8 +153,7 @@
 //     element_reference  a string naming an element of one of
 //                        referenced_kinds, which all lie in one name space, or
 //                        null where optional is true and it names none
-//     token              a string, one of choices: a force element's axis, a
-//                        wheel's side, a value of an enumeration
+//     token              a string naming a choice or a custom colour as above
 //     reference_number_rows
 //                        array of rows, each with a required reference and a number
 //                        in row_fields order. One edit replaces all rows together.
@@ -471,7 +471,7 @@
 //     angles. A reference names an element of one of its referenced_kinds or, where optional,
 //     none. Coupling terms name distinct revolute or prismatic joints in this model or
 //     descendants. At least one coefficient must be nonzero. A refusal identifies the
-//     property and counts rows from one. A token is one of its choices.
+//     property and counts rows from one.
 //     A new name is not empty and taken by no other
 //     element of the element's name space. Renaming changes every reference to the element and its
 //     group memberships, its initial state and, for a body, its wheel-pair reference and visual
@@ -1042,6 +1042,9 @@ std::expected<PropertyValue, std::string> DecodePropertyValue(
             if (value.is_string()) {
                 return PropertyToken{value.get<std::string>()};
             }
+            if (description.color_swatches)
+                return std::unexpected(property +
+                                       " must be 'follow_style' or an RGB string like #1890A4 (#RRGGBB)");
             return std::unexpected(property + " takes a string");
         case PropertyValueKind::kReferenceNumberRows: {
             if (!value.is_array())

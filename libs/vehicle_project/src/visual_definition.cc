@@ -70,6 +70,18 @@ void EditWheelLabels(VisualDefinition& visual, Change change) {
 
 }  // namespace
 
+std::optional<std::string> ParseVisualColor(std::string_view text) {
+    if (text.size() != 7 || text.front() != '#' ||
+        text.find_first_not_of("0123456789ABCDEFabcdef", 1) != std::string_view::npos)
+        return std::nullopt;
+    std::string color(text);
+    for (char& digit : color) {
+        if (digit >= 'a' && digit <= 'f')
+            digit = static_cast<char>(digit - 'a' + 'A');
+    }
+    return color;
+}
+
 std::size_t NextVisualPartOrder(const VisualDefinition& visual) {
     std::size_t next{};
     const auto collect = [&next](const auto& records) {

@@ -1342,6 +1342,22 @@ table.value.curve {
 .color-swatches input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 .color-swatches input[aria-disabled="true"] { cursor: progress; }
 
+.rgb-choice,
+.rgb-sample {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rgb-choice { margin-top: 6px; }
+.rgb-sample { font: 13px var(--mono); }
+.rgb-sample > span {
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: var(--radius);
+}
+
 /* A curve being edited: rows of inputs, each with its remove button, and a button that adds a row. */
 .curve-rows {
   display: flex;
@@ -2443,6 +2459,10 @@ button.check-warning:hover {
   background: var(--panel);
   color: var(--ink0);
 }
+
+.rgb-dialog { width: min(370px, calc(100vw - 32px)); }
+.rgb-dialog .form-buttons { align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.rgb-dialog .rgb-sample { margin-right: auto; }
 
 .time-value {
   display: grid;

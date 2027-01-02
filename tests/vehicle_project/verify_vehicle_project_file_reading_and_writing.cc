@@ -301,7 +301,7 @@ void VerifyVisualColors(VehicleProject project, const std::filesystem::path& dir
         }
     };
     save_and_freeze("original", std::nullopt);
-    save_and_freeze("painted", "#B54133");
+    save_and_freeze("painted", "#123456");
     save_and_freeze("cleared", std::nullopt);
 }
 
@@ -498,10 +498,10 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     RequireReadingRefused(unknown_key.dump(2), directory, {"$.vehicle_colour"}, "an unknown key");
     auto invalid_color = document;
     auto& color = invalid_color["model"]["visual_definition"]["parts"][0]["color"];
-    for (const char* invalid : {"#123456", "follow_style"}) {
+    for (const char* invalid : {"#12345G", "follow_style"}) {
         color = invalid;
         RequireReadingRefused(invalid_color.dump(), directory,
-                              {"parts[0].color", invalid}, "a colour outside the palette");
+                              {"parts[0].color", invalid}, "an invalid RGB colour");
     }
 
     // A station layout naming a reference body, as a project file written

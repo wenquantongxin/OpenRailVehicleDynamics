@@ -41,8 +41,8 @@
 // property like any other: setting it renames the element. A reference names
 // another element; its description lists the kinds it may name, all of one
 // name space, so that the name identifies the element, and says whether it may
-// name none. A token is one of a fixed set of choices, which its description
-// lists, and a curve's description lists the fields of its rows. A text is
+// name none. A token takes one of the listed choices. Visual colours also
+// accept any #RRGGBB value. A curve lists the fields of its rows. A text is
 // shown as it is: never an element's own name and never a reference. A count
 // held as an integer is a number, and an enumeration a token. A rotation, a
 // marker's or a carrier's matrix or a free body's initial quaternion, is read and
@@ -106,7 +106,7 @@ struct ReferencedElementName {
     friend bool operator==(const ReferencedElementName&, const ReferencedElementName&) = default;
 };
 
-// The value of a token property: one of the property's choices.
+// A listed choice or a custom RGB colour.
 struct PropertyToken {
     std::string token;
 
@@ -184,6 +184,7 @@ struct PropertyDescription {
     // A token's choices or a time table's interpolation methods.
     std::span<const std::string_view> choices{};
     std::span<const PropertyTitle> choice_titles{};
+    // When true, choices are presets and follow_style. Any #RRGGBB is also valid.
     bool color_swatches{};
     std::span<const PropertyTitle> component_titles{};
     // A time input whose derivative is also used names that derivative.

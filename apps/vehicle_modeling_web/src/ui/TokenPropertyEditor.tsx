@@ -4,8 +4,7 @@ import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
 import { useChoiceCommit } from './property_field_commit_hooks.ts';
 import { TokenChoiceSelect } from './TokenChoiceSelect.tsx';
 
-// The selected subject's token, one of the choices the service names. A
-// choice is committed the moment it is made; while it is on its way the field
+// Commit a listed choice or a confirmed RGB colour. While it is on its way the field
 // shows it and takes no other, and neither does the field of an element whose
 // rename is on its way. A refused choice leaves the token as it was and shows
 // the service's reason.
@@ -22,7 +21,7 @@ export function TokenPropertyEditor(props: ChoicePropertyEditorProps & { propert
         refused={props.refusal !== null}
         onChoose={choose}
       />
-      {props.refusal !== null && <FieldRefusalMessage message={props.refusal.message} />}
+      {props.refusal !== null && <FieldRefusalMessage message={props.refusal.message} messageZh={props.refusal.messageZh} />}
     </div>
   );
 }

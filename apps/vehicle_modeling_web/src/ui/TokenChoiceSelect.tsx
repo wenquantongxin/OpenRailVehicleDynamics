@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { TokenChoices } from '../service/vehicle_modeling_service_protocol.ts';
 import { titleText } from './BilingualTitleText.tsx';
+import { RgbColorButton } from './RgbColorDialog.tsx';
 import { shownChoice } from './token_choice_select_rules.ts';
 import { Tooltip } from './Tooltip.tsx';
 
@@ -21,14 +22,15 @@ export function TokenChoiceSelect({ description, ...props }: Omit<ChoiceSelectPr
 function ColorSwatches({ label, options, value, disabled, refused, onChoose }: ChoiceSelectProps) {
   const group = useId();
   const followStyle = 'follow_style';
-  return (
+  const selected = value ?? followStyle;
+  return <>
     <div className="color-swatches" role="radiogroup" aria-label={label} aria-invalid={refused}>
       {options.map((option) => {
         const follows = option.value === followStyle;
         return <Tooltip key={option.value} text={option.label}>{(trigger) => (
           <label className={follows ? 'follow-style' : undefined}>
             <input {...trigger} type="radio" name={group} aria-label={option.label} value={option.value}
-              checked={(value ?? followStyle) === option.value} aria-disabled={disabled || undefined}
+              checked={selected === option.value} aria-disabled={disabled || undefined}
               onClick={disabled ? event => event.preventDefault() : undefined}
               onChange={() => { if (!disabled) onChoose(option.value); }} />
             <span aria-hidden="true" style={follows ? undefined : { backgroundColor: option.value }}>{follows && option.label}</span>
@@ -36,7 +38,9 @@ function ColorSwatches({ label, options, value, disabled, refused, onChoose }: C
         )}</Tooltip>;
       })}
     </div>
-  );
+    <RgbColorButton color={selected === followStyle ? null : selected}
+      custom={!options.some(option => option.value === selected)} disabled={disabled} onChoose={onChoose} />
+  </>;
 }
 
 export function ChoiceSelect(props: ChoiceSelectProps) {

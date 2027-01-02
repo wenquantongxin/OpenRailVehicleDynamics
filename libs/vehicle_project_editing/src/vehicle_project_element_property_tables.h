@@ -186,13 +186,18 @@ struct TextMember {
     std::string Record::* member;
 };
 
-// A text choice. For an optional member, empty_token selects no stored value.
-template <typename Record, typename Text = std::string>
+// A text choice restricted to the listed tokens.
+template <typename Record>
 struct TextTokenMember {
-    Text Record::* member;
+    std::string Record::* member;
     std::span<const std::string_view> tokens;
     std::span<const PropertyTitle> titles;
-    std::string_view empty_token{};
+};
+
+// An explicit RGB colour or no colour when following the part's style.
+template <typename Record>
+struct VisualColorMember {
+    std::optional<std::string> Record::* member;
 };
 
 // A member holding the value one of `tokens` stands for.
@@ -212,7 +217,7 @@ using RecordMember =
                  TextMember<Record>, ReferenceMember<Record, std::string>,
                  ReferenceMember<Record, std::optional<std::string>>,
                  ReferenceMember<Record, ReferenceNumberRows>, TextTokenMember<Record>,
-                 TextTokenMember<Record, std::optional<std::string>>,
+                 VisualColorMember<Record>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
                  ValueTokenMember<Record, multibody_constraints::HeldRotation>,
                  ValueTokenMember<Record, std::array<bool, 3>>, ValueTokenMember<Record, bool>,
@@ -235,7 +240,6 @@ struct RecordProperty {
     RecordMember<Record> member;
     std::optional<PropertySection> section{};
     std::span<const PropertyTitle> component_titles{};
-    bool color_swatches{};
     std::optional<PropertyTitle> derivative_title{};
 };
 
@@ -252,11 +256,10 @@ constexpr ReferenceMember<Record, Name> ReferenceIncludingSubsystems(
     return {member, referenced_kinds, {}, true};
 }
 
-template <typename Record, typename Text, std::size_t count>
-constexpr TextTokenMember<Record, Text> Token(Text Record::* member,
-                                             const TokenChoices<count>& choices,
-                                             std::string_view empty_token = {}) {
-    return {member, choices.tokens, choices.titles, empty_token};
+template <typename Record, std::size_t count>
+constexpr TextTokenMember<Record> Token(std::string Record::* member,
+                                        const TokenChoices<count>& choices) {
+    return {member, choices.tokens, choices.titles};
 }
 
 template <typename Record, typename Value, std::size_t count>
@@ -277,9 +280,8 @@ template <typename Record>
 constexpr RecordProperty<Record> VisualColorProperty() {
     return {.name = "color",
             .title = {"Color", "颜色"},
-            .member = Token(&Record::color, kVisualColorChoices, kFollowStyle),
-            .section = PropertySection::kAppearance,
-            .color_swatches = true};
+            .member = VisualColorMember<Record>{&Record::color},
+            .section = PropertySection::kAppearance};
 }
 
 // A rigid body's moves_freely_in_world is left out: the body's attachment
