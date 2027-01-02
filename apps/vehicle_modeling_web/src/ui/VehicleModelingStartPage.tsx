@@ -13,6 +13,7 @@ import { startingPointsByCategory } from './group_project_starting_points_by_cat
 // back to the session without opening anything.
 
 export function VehicleModelingStartPage(props: {
+  visible: boolean;
   startingPoints: ProjectStartingPoint[] | null;
   /** The projects of the folder, sorted by the service; null until listed. */
   vehicleProjects: string[] | null;
@@ -26,6 +27,8 @@ export function VehicleModelingStartPage(props: {
   onLeave: () => void;
 }) {
   const [file, setFile] = useState('');
+  // Retain the draft path but don't leave an inactive project chooser on the results page.
+  if (!props.visible) return null;
   const choice: OpenChoice = { source: 'file', name: file };
   const back = props.shownOver === null ? undefined : (
     <button type="button" className="chip back-button" onClick={props.onLeave}>

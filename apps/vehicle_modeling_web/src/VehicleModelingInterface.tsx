@@ -36,12 +36,16 @@ import { VehicleModelView, type SetModelView } from './ui/VehicleModelView.tsx';
 
 const serverOrigin = window.location.origin;
 const ModelingChatPanel = lazy(() => import('./ui/ModelingChatPanel.tsx'));
+const PageChat = lazy(() => import('./ui/PageChat.tsx'));
 
 export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: boolean }) {
   const send = useMemo(() => modelingServerCommandChannel(serverOrigin), []);
   const session = useMemo(() => new VehicleEditingSession(send), [send]);
   const resultSession = useMemo(() => new ResultCurvesSession(send), [send]);
   const [showingResults, setShowingResults] = useState(false);
+  const resultPage = useSyncExternalStore(resultSession.subscribe, () =>
+    resultSession.state.directory ? 'results' : resultSession.state.results.length ? 'chooseRun' : 'noRuns');
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [startingPoints, setStartingPoints] = useState<ProjectStartingPoint[] | null>(null);
   const examples = (startingPoints ?? []).flatMap(({ exampleFile, title }) =>
@@ -182,7 +186,19 @@ export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: bool
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
       {showingResults && <ResultPage session={resultSession} />}
       <div className="workspace" hidden={showingResults} inert={state.opening !== null}>
-        <VehicleModelTree
+        {pageOnly && showStartPage && state.vehicle === null ? (
+          <aside className="panel tree-panel start-guide">
+            <h2>第一次使用 ORVD？</h2>
+            <p>可以直接描述你想建的模型，也可以从右侧选择一个起点。</p>
+            <section>
+              <strong>用一句话建模</strong>
+              <p>“帮我搭一个单摆，仿真 5 秒，播放它的运动。”</p>
+              {!assistantOpen && <button type="button" onClick={() => setAssistantOpen(true)}>打开 AI 建模助手</button>}
+            </section>
+            <strong>自己动手</strong>
+            <p>点击“新建工程”下的卡片直接开始。已有工程可在“我的工程”中打开。</p>
+          </aside>
+        ) : <VehicleModelTree
           tree={state.modelTree}
           elementCount={state.outline?.elements.length ?? null}
           kinds={state.elementKinds}
@@ -193,7 +209,7 @@ export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: bool
           onCreate={(row) => showInProperties(() => session.startCreation(row))}
           onAddInstance={(owner) => showInProperties(() => session.startAddingInstance(owner))}
           onAttach={(rowKey, bodies) => showInProperties(() => session.startAttaching(rowKey, bodies))}
-        />
+        />}
         {(!state.modelOnly || showStartPage) && <VehicleModelView
           controls={viewControls}
           vehicle={state.vehicle}
@@ -212,6 +228,7 @@ export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: bool
           {plot && !state.sequenceTable && !showStartPage && <section className="sequence-editor">{plot}</section>}
           {showStartPage && (
             <VehicleModelingStartPage
+              visible={!showingResults}
               startingPoints={startingPoints}
               vehicleProjects={state.vehicleProjects}
               vehicleProjectsDirectory={state.vehicleProjectsDirectory}
@@ -255,7 +272,7 @@ export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: bool
     </div>
   );
 
-  return (
+  const workspace = (
     <div className={['app', state.vehicle !== null && 'with-properties', !propertiesExpanded && 'properties-collapsed', showingResults && 'viewing-results',
       state.modelOnly && !state.choosingWhatToOpen && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
       {/* The front dialog precedes the project chooser in the page's reading order. */}
@@ -283,4 +300,9 @@ export function VehicleModelingInterface({ pageOnly = false }: { pageOnly?: bool
       {editor}
     </div>
   );
+  // Keep chat outside the controls it operates. Only the visible page selects the starter examples.
+  return <>{workspace}{pageOnly && <Suspense>
+    <PageChat collapsed={!assistantOpen} onToggle={() => setAssistantOpen(open => !open)}
+      page={localDialog ? 'dialog' : showingResults ? resultPage : showStartPage ? 'start' : state.modelOnly ? 'definition' : 'model'} />
+  </Suspense>}</>;
 }
