@@ -810,7 +810,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   assert.equal(state.outline?.vehicleName, savedProjectName);
   assert.equal(state.revision, revisionBeforeSaving + 1);
   assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: { directory, name: savedProjectName } });
-  const expectedEntries = ['examples', savedProjectName + '.vehicle_project.json'].sort();
+  const expectedEntries = ['examples', savedProjectName + '.orvd_project.json'].sort();
   assert.deepEqual((await readdir(directory)).sort(), expectedEntries);
   const savedOutline = state.outline!;
   const savedCheck = checkStatus(state);
@@ -898,7 +898,7 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   await accepted(emptyRail.openCommand, emptyRail.openArguments);
   const name = 'composed';
   await accepted('save_vehicle_project_as', { directory, name });
-  const project = async () => JSON.parse(await readFile(join(directory, name + '.vehicle_project.json'), 'utf8'));
+  const project = async () => JSON.parse(await readFile(join(directory, name + '.orvd_project.json'), 'utf8'));
   const empty = await project();
   assert.deepEqual(empty.model.vehicle_definition.rigid_bodies, []);
   assert.equal(empty.run.wheel_rail_contact, null);
@@ -946,7 +946,7 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   await accepted(startingPoint.openCommand, startingPoint.openArguments);
   const sources = join(directory, 'input');
   await mkdir(sources);
-  const cube = JSON.parse(await readFile(join(repositoryRoot!, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'), 'utf8'));
+  const cube = JSON.parse(await readFile(join(repositoryRoot!, 'apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json'), 'utf8'));
   cube.run = null;
   const mechanics = cube.model.vehicle_definition;
   const mechanicsFile = join(sources, 'mechanics.json');
@@ -954,7 +954,7 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   cube.model.vehicle_definition = { file: 'mechanics.json' };
   await writeFile(join(sources, 'cube.json'), JSON.stringify(cube));
   cube.model.subsystems.push({ name: 'nested', definition: { file: 'cube.json' }, initial_values: {} });
-  const file = join(sources, 'pair.vehicle_project.json');
+  const file = join(sources, 'pair.orvd_project.json');
   await writeFile(file, JSON.stringify(cube));
   const choices = await accepted('list_definitions', { directory: sources }) as DefinitionChoices;
   assert.deepEqual(choices.projects, [{ name: 'pair', file }]);
@@ -1014,10 +1014,10 @@ async function checkOwnedInstances(origin: string, directory: string, simulate: 
   train.run = await json(join(repositoryRoot!, 'tests/vehicle_project/subsystems/rail_run.json'));
   train.run.simulation.duration_nanoseconds = 10_000_000;
   for (const instance of train.model.subsystems) instance.definition = { file: 'car.json' };
-  const original = join(sources, 'train.vehicle_project.json');
+  const original = join(sources, 'train.orvd_project.json');
   await writeFile(original, JSON.stringify(train));
   train.model.subsystems[1].definition.file = 'heavier-car.json';
-  const reference = join(sources, 'reference.vehicle_project.json');
+  const reference = join(sources, 'reference.orvd_project.json');
   await writeFile(reference, JSON.stringify(train));
 
   const run = async (file: string, dataRoot: string, name: string) => {

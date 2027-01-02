@@ -13,7 +13,7 @@ def element(kind, name):
 
 
 def verify(service, template, directory):
-    path = directory / "world_joints.vehicle_project.json"
+    path = directory / "world_joints.orvd_project.json"
     model = template["model"]
     unit = deepcopy(model)
     unit["vehicle_definition"]["rigid_bodies"].clear()
@@ -240,6 +240,6 @@ if __name__ == "__main__":
     executable, root = map(Path, sys.argv[1:])
     service = Service([executable, "--data-root", root])
     with tempfile.TemporaryDirectory() as directory:
-        verify(service, json.loads((root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json").read_text()),
+        verify(service, json.loads((root / "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json").read_text()),
                Path(directory))
     service.finish()

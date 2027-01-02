@@ -36,7 +36,7 @@ def verify_three_car(root, command, service, benchmark, reader, scratch, duratio
     numerical = expected["numerical_execution_contract"]
     for key in run["simulation"]["integration"]:
         run["simulation"]["integration"][key] = numerical["integrator_recipe_identifier" if key == "method" else key]
-    write_json(scratch / "train.vehicle_project.json", document)
+    write_json(scratch / "train.orvd_project.json", document)
     snapshot = scratch / "train-snapshot"
     with editing_session(service, root) as request:
         request("open_vehicle_project", directory=str(scratch), name="train")
@@ -90,7 +90,7 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
         for body in instance["initial_values"]["free_bodies"]:
             body["position_meters"]["x"] += 250
     project["run"]["simulation"]["duration_nanoseconds"] = 20_000_000
-    write_json(scratch / "curve.vehicle_project.json", project)
+    write_json(scratch / "curve.orvd_project.json", project)
     radius, origin = "nominal_rolling_radius_meters", "profile_origin_mode"
     declaration = read_json(root / "vehicle_library/gz18/contact_record.json")["declaration"]
     edits = [("wheel", radius, 0.42, 0.4201),
@@ -148,7 +148,7 @@ def verify_tyre_parameter_snapshot(root, command, service, scratch):
         asset = car["model"][field]
         asset["file"] = "vehicle/" + asset["file"]
     write_json(source / "car.json", car)
-    project = read_json(root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json")
+    project = read_json(root / "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json")
     children = project["model"]["subsystems"]
     children.append({"name": "car", "definition": {"file": "car.json"}, "initial_values": {}})
     write_json(source / "module.json", {"model": project["model"], "run": None})
@@ -157,7 +157,7 @@ def verify_tyre_parameter_snapshot(root, command, service, scratch):
     step = simulation["sample_period_nanoseconds"]
     simulation.update(duration_nanoseconds=step, frame_period_nanoseconds=step)
     simulation["integration"]["tyre_lateral_force_absolute_tolerance_newtons"] = 1e-6
-    write_json(source / "imported.vehicle_project.json", project)
+    write_json(source / "imported.orvd_project.json", project)
 
     saved = scratch / "tyre-saved"
     saved.mkdir()
@@ -166,7 +166,7 @@ def verify_tyre_parameter_snapshot(root, command, service, scratch):
         request("save_vehicle_project_as", directory=str(saved), name="owned")
         frozen = Path(request("freeze_project", directory=str(scratch / "tyre-frozen"))["result"]["file"])
     (vehicle / "tyre_properties").rename(scratch / "removed-properties")
-    for file in (saved / "owned.vehicle_project.json", frozen):
+    for file in (saved / "owned.orvd_project.json", frozen):
         nested, direct = read_json(file)["model"]["subsystems"]
         for model in (direct["model"], nested["model"]["subsystems"][0]["model"]):
             tyres = model["vehicle_definition"]["tyre_road_contacts"]
@@ -184,7 +184,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
     shutil.copytree(root / "vehicle_library/gz18", data / "vehicle_library/gz18",
                     ignore=shutil.ignore_patterns("reference_models"))
     shutil.copytree(root / "track_library", data / "track_library")
-    cube = root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json"
+    cube = root / "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json"
     shutil.copyfile(cube, source / "cube.json")
     # Preview and run assembly report the same declaration when a child needs a track.
     missing_track = read_json(cube)
@@ -193,7 +193,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
     write_json(source / "track-body.json", child)
     missing_track["model"]["subsystems"] = [
         {"name": "child", "definition": {"file": "track-body.json"}, "initial_values": {}}]
-    write_json(source / "no-line.vehicle_project.json", missing_track)
+    write_json(source / "no-line.orvd_project.json", missing_track)
     with editing_session(service, data) as request:
         request("open_vehicle_project", directory=str(source), name="no-line")
         refusal, = request("check")["result"]["refusals"]
@@ -214,7 +214,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
     run = document["run"]
     run["track"]["geometry"] = {"data_file": "track_library/geometries/straight_level_2000m.json"}
     run["simulation"]["sample_period_nanoseconds"] = 10_000_000
-    project_file = source / "mixed.vehicle_project.json"
+    project_file = source / "mixed.orvd_project.json"
     write_json(project_file, document)
     snapshot = scratch / "snapshot"
     with editing_session(service, data) as request:
@@ -246,7 +246,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
             survey[axis + "_station"], survey[axis + "_value"] = "s", "m"
         request("import_irregularity_columns", **survey)
         name = Path(request("freeze_project", directory=str(snapshot))["result"]["file"]).name
-    assert read_json(saved / "retained.vehicle_project.json")["run"]["simulation"]["duration_nanoseconds"] == 500_000_000
+    assert read_json(saved / "retained.orvd_project.json")["run"]["simulation"]["duration_nanoseconds"] == 500_000_000
     before_move = scratch / "before-move"
     simulate(command, snapshot / name, snapshot, before_move)
     for directory in (source, saved, data):
@@ -288,13 +288,13 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
 
 
 def verify_world_joints(root, command, service, reader, scratch):
-    template = root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json"
+    template = root / "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json"
     tilt = [0, -math.pi / 2, 0]  # Local x is vertical in the world.
     end = 1_000_000_000
     models = {}
     for case in ("origin", "offset", "turn"):
         document = read_json(template)
-        source = scratch / (case + ".vehicle_project.json")
+        source = scratch / (case + ".orvd_project.json")
         snapshot = scratch / (case + "-snapshot")
         result = scratch / (case + "-result")
         document["run"]["simulation"].update(sample_period_nanoseconds=end // 2,
@@ -371,7 +371,7 @@ def verify_world_joints(root, command, service, reader, scratch):
     unit["subsystems"][0]["model"]["vehicle_definition"]["fixed_frames"][0]["position_in_body_frame_meters"]["z"] = -2
     document["model"] = models["origin"]
     document["model"]["subsystems"] = [{"name": "pair", "model": unit}]
-    source = scratch / "pair.vehicle_project.json"
+    source = scratch / "pair.orvd_project.json"
     write_json(source, document)
     snapshot = scratch / "pair-snapshot"
     with editing_session(service, root) as request:

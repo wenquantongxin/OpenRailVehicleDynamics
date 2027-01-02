@@ -17,7 +17,7 @@ export async function openThreeCarProject(
   project.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
   project.run.simulation.duration_nanoseconds = 50_000_000;
   project.run.simulation.frame_period_nanoseconds = 10_000_000;
-  const file = join(directory, 'three_car.vehicle_project.json');
+  const file = join(directory, 'three_car.orvd_project.json');
   await writeFile(file, JSON.stringify(project));
   await page.setViewportSize({ width: 1727, height: 880 });
   await page.goto(origin);

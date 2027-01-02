@@ -323,7 +323,7 @@ void VerifySubsystemForceSettings(const std::filesystem::path& root) {
 void VerifyNestedDraftInvariants(const std::filesystem::path& root) {
     using vehicle_project::ElementKind;
     auto document = vehicle_project::ReadProjectDocument(
-        root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json", root);
+        root / "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json", root);
     auto local = document.model;
     auto& child = document.model.subsystems.emplace_back("sub", std::move(local)).model;
     auto& body = child.initial_state->free_bodies.front();

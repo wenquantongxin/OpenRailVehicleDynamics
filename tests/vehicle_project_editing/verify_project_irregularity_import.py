@@ -25,7 +25,7 @@ def exercise(service, root, folder):
         location = dict(directory=str(directory), name=name)
         service.accepted("save_vehicle_project_as", **location)
         service.accepted("open_vehicle_project", **location)
-        document = json.loads((directory / (name + ".vehicle_project.json")).read_text())
+        document = json.loads((directory / (name + ".orvd_project.json")).read_text())
         return document["run"]["track"]["irregularity"]
 
     def check_failure(settings, fragment):
@@ -90,14 +90,14 @@ def exercise(service, root, folder):
     # A copied project can use an existing manifest relative to its own directory.
     shared = folder / "shared"
     shared.mkdir()
-    document = json.loads((target / "moved.vehicle_project.json").read_text())
+    document = json.loads((target / "moved.orvd_project.json").read_text())
     document["run"]["track"]["irregularity"]["manifest_path"] = "../" + second.relative_to(folder).as_posix()
-    (shared / "moved.vehicle_project.json").write_text(json.dumps(document))
+    (shared / "moved.orvd_project.json").write_text(json.dumps(document))
     service.accepted("open_vehicle_project", directory=str(shared), name="moved")
     assert plot("track_cross_section", [0, 4]) == drawn
     snapshot = folder / "snapshot"
     service.accepted("freeze_project", directory=str(snapshot))
-    frozen = json.loads((snapshot / "moved.vehicle_project.json").read_text())
+    frozen = json.loads((snapshot / "moved.orvd_project.json").read_text())
     assert (snapshot / frozen["run"]["track"]["irregularity"]["manifest_path"]).resolve().is_relative_to(snapshot.resolve())
     service.accepted("open_vehicle_project", directory=str(snapshot), name="moved")
     assert plot("track_cross_section", [0, 4]) == drawn

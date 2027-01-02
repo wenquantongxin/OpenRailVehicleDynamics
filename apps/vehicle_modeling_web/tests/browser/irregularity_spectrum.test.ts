@@ -46,7 +46,7 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
   await dialog.getByRole('textbox').fill('spectrum_example');
   await dialog.locator('button[type="submit"]').click();
   await dialog.waitFor({ state: 'hidden' });
-  const saved = JSON.parse(await readFile(join(directory, 'spectrum_example.vehicle_project.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(join(directory, 'spectrum_example.orvd_project.json'), 'utf8'));
   assert.equal(saved.run.track.irregularity.spectrum.realization_seed, decimal);
 
   await page.getByRole('button', { name: /Check passed/, expanded: false }).getByLabel('Warnings 提醒 1', { exact: true }).waitFor();

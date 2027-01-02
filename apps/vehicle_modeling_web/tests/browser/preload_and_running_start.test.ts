@@ -48,7 +48,7 @@ test('the initial conditions offer the preload without a value and the running s
   await dialog.getByRole('textbox').fill('started');
   await dialog.locator('button[type="submit"]').click();
   await dialog.waitFor({ state: 'hidden' });
-  const saved = JSON.parse(await readFile(join(directory, 'started.vehicle_project.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(join(directory, 'started.orvd_project.json'), 'utf8'));
   const carbody = saved.model.initial_state.free_bodies.find((body: { body_name: string }) => body.body_name === 'carbody');
   assert.equal(carbody.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second.x, 20.1234567);
   // The rails are shifted, not the vehicle: the car body stands where the library has it.

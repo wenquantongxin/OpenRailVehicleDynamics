@@ -33,11 +33,11 @@ async function save(page: Page) {
 
 test('rename a nested mount and instance, follow their links, and undo a connected removal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
-  const root = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/empty_rail.vehicle_project.json'));
+  const root = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/empty_rail.orvd_project.json'));
   root.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
   root.model.subsystems.push({ name: 'train', initial_values: {},
     definition: { data_file: 'vehicle_library/gz18/consists/three_car.json' } });
-  const file = join(directory, 'nested.vehicle_project.json');
+  const file = join(directory, 'nested.orvd_project.json');
   await writeFile(file, JSON.stringify(root));
   await page.setViewportSize({ width: 1727, height: 880 });
   await page.goto(origin);
@@ -219,7 +219,7 @@ test('editing a picked body changes the middle car alone, including after reopen
   await dialog.getByRole('textbox').fill('train_copy');
   await dialog.getByRole('button', { name: 'Save 保存' }).click();
   await dialog.waitFor({ state: 'detached' });
-  assert.deepEqual(bogieMasses((await readJson(join(directory, 'train_copy.vehicle_project.json'))).model), [8900, 9000, 8900]);
+  assert.deepEqual(bogieMasses((await readJson(join(directory, 'train_copy.orvd_project.json'))).model), [8900, 9000, 8900]);
 
   const source = join(directory, 'shared.json');
   await rename(join(directory, 'moved.json'), source);
@@ -236,7 +236,7 @@ test('editing a picked body changes the middle car alone, including after reopen
   await add.getByRole('button', { name: 'Add 添加' }).click();
   await add.waitFor({ state: 'detached' });
   await save(page);
-  assert.deepEqual(bogieMasses((await readJson(join(directory, 'train_copy.vehicle_project.json'))).model), [8900, 9000, 8900, 8950]);
+  assert.deepEqual(bogieMasses((await readJson(join(directory, 'train_copy.orvd_project.json'))).model), [8900, 9000, 8900, 8950]);
 });
 
 test('opening a source manifest and changing one station retains its three references', async (t) => {
@@ -263,7 +263,7 @@ test('opening a source manifest and changing one station retains its three refer
   bogie.position_meters.x = -15;
   assert.deepEqual(await readJson(file), expected);
 
-  const listed = join(directory, 'my_train.vehicle_project.json');
+  const listed = join(directory, 'my_train.orvd_project.json');
   for (const car of expected.model.subsystems) car.definition.file = 'gz18/subsystem.json';
   await writeFile(listed, JSON.stringify(expected));
   await page.getByRole('button', { name: /New \/ Open/ }).click();

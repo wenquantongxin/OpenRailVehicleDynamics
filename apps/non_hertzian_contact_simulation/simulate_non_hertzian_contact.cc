@@ -93,7 +93,7 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     const project::VehicleProjectFileLocation location{project_file.parent_path(),
                                                        project_file.stem().stem().string()};
     if (project::VehicleProjectFilePath(location) != project_file)
-        throw std::invalid_argument("expected a <name>.vehicle_project.json file");
+        throw std::invalid_argument("expected a <name>.orvd_project.json file");
     const auto stated = project::ReadVehicleProjectFile(location, data_root);
     if (!stated.track)
         throw std::invalid_argument("the project has no track");

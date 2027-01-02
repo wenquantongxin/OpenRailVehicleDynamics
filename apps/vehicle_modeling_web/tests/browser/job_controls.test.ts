@@ -7,7 +7,7 @@ import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 async function openJobTemplate(t: TestContext, settings: Record<string, unknown>) {
   const { page, origin, directory } = await modelingBrowser(t);
-  const file = 'single_body.vehicle_project.json';
+  const file = 'single_body.orvd_project.json';
   const template = new URL(`../../project_templates/${file}`, import.meta.url);
   const project = JSON.parse(await readFile(template, 'utf8'));
   Object.assign(project.run.simulation, settings);

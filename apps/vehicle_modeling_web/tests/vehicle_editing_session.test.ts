@@ -66,7 +66,7 @@ function serviceWithTwoVehicles(options: ConstructorParameters<typeof FakeVehicl
   other.vehicleName = 'OTHER';
   return new FakeVehicleModelingService(
     { '/fake/vehicle.json': fakeVehicle(), '/fake/other.json': other },
-    { projectsDirectory, templates: { '/fake/templates/made_up.vehicle_project.json': madeUpTemplateProject() }, ...options },
+    { projectsDirectory, templates: { '/fake/templates/made_up.orvd_project.json': madeUpTemplateProject() }, ...options },
   );
 }
 
@@ -324,7 +324,7 @@ test('a template that cannot be read is refused, and the project that was open s
   const before = session.state;
   await session.open(startingAt({ ...template, openArguments: { directory: '/fake/templates', name: 'missing' } }));
   assert.equal(commands(service).at(-1), 'new_project_from_template');
-  assert.match(session.state.commandRefusal?.message ?? '', /cannot read '\/fake\/templates\/missing\.vehicle_project\.json'/);
+  assert.match(session.state.commandRefusal?.message ?? '', /cannot read '\/fake\/templates\/missing\.orvd_project\.json'/);
   assert.equal(session.state.outline, before.outline);
   assert.equal(session.state.vehicle, before.vehicle);
 });
@@ -792,7 +792,7 @@ test('instance actions retain the addressed selection and edit its own initial v
   const child = { element: { kind: body.kind, name: 'pair.left/member' } };
   const renamed = { element: { ...child.element, name: 'middle/member' } };
   const calls: [string, Readonly<Record<string, unknown>>][] = [];
-  const choices = { projects: [{ name: 'Pair', file: '/projects/pair.vehicle_project.json' }] };
+  const choices = { projects: [{ name: 'Pair', file: '/projects/pair.orvd_project.json' }] };
   const accepted = (result: unknown) => ({ ok: true as const, session: {
     revision: 0, canUndo: true, canRedo: true, hasUnsavedChanges: true,
   }, result });

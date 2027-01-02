@@ -425,7 +425,7 @@ if(DEPENDENCY_PREFIX_PATH)
 endif()
 run_checked("simulating a project with the relocated command"
     "${relocated_prefix}/${INSTALL_BINDIR}/orvd_simulate_project${EXECUTABLE_SUFFIX}"
-    "${installed_data_root}/vehicle_modeling_web/project_templates/single_body.vehicle_project.json"
+    "${installed_data_root}/vehicle_modeling_web/project_templates/single_body.orvd_project.json"
     --data-root "${installed_data_root}" --output "${project_simulation_result}")
 file(STRINGS "${project_simulation_result}/COMPLETE" project_simulation_completion)
 if(NOT project_simulation_completion MATCHES "^[1-9][0-9]* samples$")
@@ -433,7 +433,7 @@ if(NOT project_simulation_completion MATCHES "^[1-9][0-9]* samples$")
 endif()
 run_checked("simulating an installed mechanism with the relocated command"
     "${relocated_prefix}/${INSTALL_BINDIR}/orvd_simulate_project${EXECUTABLE_SUFFIX}"
-    "${installed_data_root}/mechanism_library/double_pendulum/double_pendulum.vehicle_project.json"
+    "${installed_data_root}/mechanism_library/double_pendulum/double_pendulum.orvd_project.json"
     --data-root "${installed_data_root}" --output "${WORK_ROOT}/double-pendulum")
 run_installed_consumer(vehicle_simulation_installation_smoke
     "${WORK_ROOT}/simulation-result" "${project_simulation_result}")

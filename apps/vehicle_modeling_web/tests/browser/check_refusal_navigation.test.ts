@@ -7,7 +7,7 @@ import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 test('both check lists navigate located refusals and show unlocated reasons as text', async (t) => {
   const { directory, page, origin } = await modelingBrowser(t);
-  const file = 'single_body.vehicle_project.json';
+  const file = 'single_body.orvd_project.json';
   const template = new URL(`../../project_templates/${file}`, import.meta.url);
   const project = JSON.parse(await readFile(template, 'utf8'));
   const [body] = project.model.initial_state.free_bodies;

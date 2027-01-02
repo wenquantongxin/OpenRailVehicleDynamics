@@ -268,7 +268,7 @@ export class FakeVehicleModelingService {
    * Vehicles by the vehicle_definition_path that opens them, visual definition
    * documents by the visual_definition_path that reads them, the one folder of
    * projects, and templates by the path of their project file,
-   * <directory>/<name>.vehicle_project.json.
+   * <directory>/<name>.orvd_project.json.
    */
   constructor(
     vehicles: Record<string, FakeVehicle>,
@@ -461,7 +461,7 @@ export class FakeVehicleModelingService {
         return this.accepted({});
       }
       case 'new_project_from_template': {
-        const path = `${String(commandArguments['directory'])}/${String(commandArguments['name'])}.vehicle_project.json`;
+        const path = `${String(commandArguments['directory'])}/${String(commandArguments['name'])}.orvd_project.json`;
         const template = this.templates.get(path);
         if (template === undefined) return this.refused(`cannot read '${path}'`);
         this.openProject(template.vehicle, template.visualGeometry, null);

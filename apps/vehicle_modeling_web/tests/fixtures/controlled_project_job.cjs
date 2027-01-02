@@ -24,7 +24,7 @@ if (args[0] === '--data-root') {
         }
         fs.mkdirSync(request.directory);
         fs.copyFileSync(path.join(args[1], 'control-port'), path.join(request.directory, 'worker-port'));
-        const file = path.join(request.directory, name + '.vehicle_project.json');
+        const file = path.join(request.directory, name + '.orvd_project.json');
         fs.writeFileSync(file, JSON.stringify({ name, source: 'samples.json' }));
         fs.writeFileSync(path.join(request.directory, 'samples.json'), JSON.stringify(value));
         result = { name, file, source_directory: source };

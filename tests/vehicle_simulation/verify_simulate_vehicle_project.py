@@ -111,7 +111,7 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
     unit["initial_state"]["translational_spring_dampers"] = [
         dict(element_name="preload", force_on_reference_end_in_reference_frame_newtons=dict(x=0, y=3, z=0))]
     project["run"]["gravitational_acceleration_meters_per_second_squared"] = 10
-    source = scratch / "reactions.vehicle_project.json"
+    source = scratch / "reactions.orvd_project.json"
     rail = read_json(rail_project)
     rail_joints = [joint["name"] for family, records in rail["model"]["vehicle_definition"].items()
                    if family.endswith("_joints") for joint in records]
@@ -154,7 +154,7 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
 
 
 def verify_prescribed_force(command, reader, template, root, scratch):
-    rail = scratch / "straight/gz18.vehicle_project.json"
+    rail = scratch / "straight/gz18.orvd_project.json"
     table = "prescribed_forces.tsv"
     for name, path in (("mechanical", template), ("rail", rail)):
         project = read_json(path)
@@ -169,7 +169,7 @@ def verify_prescribed_force(command, reader, template, root, scratch):
                                              sample_period_nanoseconds=5_000_000,
                                              frame_period_nanoseconds=5_000_000)
         result = scratch / ("push_" + name)
-        source = result.with_suffix(".vehicle_project.json")
+        source = result.with_suffix(".orvd_project.json")
         write_json(source, project)
         simulate(command, source, root, result)
         with (result / table).open() as stream:
@@ -215,7 +215,7 @@ def verify_point_plane_contact(command, reader, template, root, scratch):
     simulation["integration"].update(method="cvode_bdf5", relative_tolerance=1e-9,
                                      generalized_position_absolute_tolerance=1e-11,
                                      generalized_velocity_absolute_tolerance=1e-10)
-    source = scratch / "point_plane.vehicle_project.json"
+    source = scratch / "point_plane.orvd_project.json"
     write_json(source, project)
     result = scratch / "point_plane"
     simulate(command, source, root, result)
@@ -281,7 +281,7 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
                 normal_damping_newton_seconds_per_meter=5000,
                 damping_transition_depth_meters=.0001, friction_coefficient=1,
                 friction_transition_speed_meters_per_second=.004))
-        source = scratch / f"hinge_{turns}.vehicle_project.json"
+        source = scratch / f"hinge_{turns}.orvd_project.json"
         output = scratch / f"hinge_{turns}"
         write_json(source, project)
         simulate(command, source, root, output)
@@ -324,7 +324,7 @@ def verify_revolute_spring_damper(command, reader, template, root, scratch):
         additional_torque_newton_meters=dict(interpolation="smooth_step5", points=[
             dict(time_seconds=0, value=0), dict(time_seconds=.1, value=1)]))
     mechanics["force_elements"] = [spring, bias]
-    source = scratch / "driven.vehicle_project.json"
+    source = scratch / "driven.orvd_project.json"
     output = scratch / "driven"
     write_json(source, project)
     simulate(command, source, root, output)
@@ -389,7 +389,7 @@ def verify_hanging_spring(command, reader, template, root, scratch):
                 relative_tolerance=1e-10, generalized_position_absolute_tolerance=1e-11,
                 generalized_velocity_absolute_tolerance=1e-11)
             result = scratch / f"{family}-{reference}-{displacement}-{nominal_force}"
-            source = scratch / (result.name + ".vehicle_project.json")
+            source = scratch / (result.name + ".orvd_project.json")
             write_json(source, project)
             simulate(command, source, root, result)
             layout = read_json(result / "metadata.json")["assembled_state_and_force_layout"]
@@ -489,7 +489,7 @@ def verify_integration_methods(command, template, root, scratch):
             steps, remainder = divmod(settings["duration_nanoseconds"], integration["step_size_nanoseconds"])
             assert remainder == 0
             integration[budget] = steps
-        source = scratch / (method + ".vehicle_project.json")
+        source = scratch / (method + ".orvd_project.json")
         write_json(source, project)
         result = scratch / method
         events = progress(simulate(command, source, root, result))
@@ -595,7 +595,7 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
     settings = project["run"]["simulation"]
     settings["duration_nanoseconds"] = settings["sample_period_nanoseconds"]
     field = "tyre_lateral_force_absolute_tolerance_newtons"
-    source = scratch / "wheel.vehicle_project.json"
+    source = scratch / "wheel.orvd_project.json"
     output = scratch / "wheel"
     model = project["model"]
     body = model["initial_state"]["free_bodies"][0]
@@ -667,7 +667,7 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
 
 
 def verify_refusals(command, template, root, scratch):
-    broken = scratch / "draft.vehicle_project.json"
+    broken = scratch / "draft.orvd_project.json"
     for reason, location in (("terminal time must be positive", "simulation_settings.duration_seconds"),
                              ("mass", "rigid_body 'body'"),
                              ("unit quaternion", "rigid_body 'body'.initial_state.rotation_reference_from_body")):
@@ -688,7 +688,7 @@ def verify_refusals(command, template, root, scratch):
         assert not output.with_suffix(".failure_result.json").exists() and not output.with_suffix(".partial").exists()
 
     # Even a project that cannot be opened must first be refused an occupied destination.
-    absent_project = scratch / "absent.vehicle_project.json"
+    absent_project = scratch / "absent.orvd_project.json"
     for suffix in ("", ".failure_result.json"):
         destination = scratch / "occupied"
         occupied = destination.with_suffix(suffix)
@@ -704,7 +704,7 @@ def verify_refusals(command, template, root, scratch):
 def verify_vertical_rack(command, reader, template, root, scratch):
     """A falling rack with z = 0.25 theta. Its weight must also accelerate the pinion."""
     mechanisms = root / "mechanism_library"
-    project = read_json(mechanisms / "geared_pendulum/geared_pendulum.vehicle_project.json")
+    project = read_json(mechanisms / "geared_pendulum/geared_pendulum.orvd_project.json")
     model = project["model"]
     vehicle = model["vehicle_definition"]
     rack, pinion = vehicle["rigid_bodies"]
@@ -727,7 +727,7 @@ def verify_vertical_rack(command, reader, template, root, scratch):
     # Include the instance in both dotted names. The free cube has no effect on the rack.
     project["model"] = read_json(template)["model"]
     project["model"]["subsystems"] = [{"name": "unit", "model": model}]
-    file, output = scratch / "rack.vehicle_project.json", scratch / "rack-result"
+    file, output = scratch / "rack.orvd_project.json", scratch / "rack-result"
     write_json(file, project)
     simulate(command, file, root, output)
 
@@ -769,7 +769,7 @@ def verify_vertical_rack(command, reader, template, root, scratch):
     for repeat in (False, True):
         if repeat:
             vehicle["constraints"].append(dict(mesh, name="copy"))
-        project_file = scratch / "permitted.vehicle_project.json"
+        project_file = scratch / "permitted.orvd_project.json"
         write_json(project_file, project)
         output = scratch / ("double-mesh" if repeat else "one-mesh")
         simulate(command, project_file, root, output)
@@ -793,8 +793,8 @@ def verify_constraints(command, root, scratch):
     """The four bars of the mechanism library, which a pin closes. What the stated positions leave open is closed
     where it could be rounding and refused otherwise, as are velocities that the pin does not allow and a method
     that does not keep it closed. A run stopped near a singular position reports what it reached and why."""
-    library = read_json(root / "mechanism_library/spring_four_bar/spring_four_bar.vehicle_project.json")
-    file, output = scratch / "linkage.vehicle_project.json", scratch / "linkage-result"
+    library = read_json(root / "mechanism_library/spring_four_bar/spring_four_bar.orvd_project.json")
+    file, output = scratch / "linkage.orvd_project.json", scratch / "linkage-result"
 
     def joint(project, name):
         return next(record for record in project["model"]["initial_state"]["revolute_joints"]
@@ -1004,7 +1004,7 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
         assert request("check")["result"]["passed"]
         preview = request("get_preview")["result"]["preview"]
 
-    project_file = scratch / (vehicle + ".vehicle_project.json")
+    project_file = scratch / (vehicle + ".orvd_project.json")
     project = read_json(project_file)
     assert project["run"]["wheel_rail_contact"]["parameters"]["wheel"]["profile"] == profile
     # Save As names the vehicle and definition after its file. Compare the original asset identities too.
@@ -1055,7 +1055,7 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
 
 def verify_track_without_contact(command, template, root, scratch):
     project = read_json(template)
-    track = read_json(scratch / "straight/gz18.vehicle_project.json")["run"]["track"]
+    track = read_json(scratch / "straight/gz18.orvd_project.json")["run"]["track"]
     track["irregularity"] = None
     for key in ("curvature_profile", "vertical_profile", "superelevation_profile"):
         track["geometry"][key]["segments"][0]["length_meters"] = 1
@@ -1068,7 +1068,7 @@ def verify_track_without_contact(command, template, root, scratch):
     body["body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"]["x"] = 4.4
     project["run"]["simulation"].update(duration_nanoseconds=2_000_000_000, sample_period_nanoseconds=50_000_000,
                                  frame_period_nanoseconds=3_000_000_000)
-    source = scratch / "short-line.vehicle_project.json"
+    source = scratch / "short-line.orvd_project.json"
     write_json(source, project)
     result = scratch / "short-line"
     simulate(command, source, root, result)
@@ -1097,13 +1097,13 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
     with editing_session(service, root) as request:
         draft = read_json(project_file)
         draft["model"]["vehicle_definition"]["vehicle_name"] = "unnamed model"
-        write_json(scratch / "draft.vehicle_project.json", draft)
+        write_json(scratch / "draft.orvd_project.json", draft)
         request("new_project_from_template", directory=str(scratch), name="draft")
         refused = request("freeze_project", directory=str(memory_snapshot), accepted=False)
         assert "vehicle project name" in refused["error"]["message"] and not memory_snapshot.exists()
 
         request("open_vehicle_project", directory=str(project_file.parent),
-                name=project_file.name.removesuffix(".vehicle_project.json"))
+                name=project_file.name.removesuffix(".orvd_project.json"))
         request("set_property", **duration, value="0.004")
         request("save_vehicle_project_as", directory=str(saved), name=name)
         request("new_project_from_template", directory=str(saved), name=name)
@@ -1128,7 +1128,7 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
         assert before["can_undo"] and before["can_redo"] and before["has_unsaved_changes"]
         for field in ("revision", "can_undo", "can_redo", "has_unsaved_changes"):
             assert frozen[field] == before[field]
-        filename = name + ".vehicle_project.json"
+        filename = name + ".orvd_project.json"
         assert frozen["result"] == {"name": name, "file": str(memory_snapshot / filename),
                                     "source_directory": None}
         assert request("get_session")["result"]["vehicle_project_file"] is None
@@ -1174,7 +1174,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
         templates = root / "apps/vehicle_modeling_web/project_templates"
-        template = templates / "single_body.vehicle_project.json"
+        template = templates / "single_body.orvd_project.json"
         simulate(command, template, root, scratch / "free-fall")
         check_free_fall_result(scratch / "free-fall", read_json(template))
         verify_hanging_spring(command, reader, template, root, scratch)
@@ -1194,10 +1194,10 @@ def main():
             ("smooth", irw, "irw", curve, None, ["irw_r300_no_irregularity_v60_passive"]),
         ):
             verify_contact_case(command, service, executable, root, scratch / name, vehicle, line, dataset, recipe)
-        verify_joint_reactions(command, reader, template, scratch / "smooth/irw.vehicle_project.json", root, scratch)
+        verify_joint_reactions(command, reader, template, scratch / "smooth/irw.orvd_project.json", root, scratch)
         verify_prescribed_force(command, reader, template, root, scratch)
         verify_track_without_contact(command, template, root, scratch)
-        verify_project_snapshots(command, service, root, scratch / "smooth/irw.vehicle_project.json", scratch)
+        verify_project_snapshots(command, service, root, scratch / "smooth/irw.orvd_project.json", scratch)
 
 
 if __name__ == "__main__":

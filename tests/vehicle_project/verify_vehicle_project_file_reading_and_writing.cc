@@ -786,10 +786,10 @@ void VerifyOnlyProjectFilesAreListed(const VehicleProject& project,
                                      const std::filesystem::path& directory) {
     vehicle_project::WriteVehicleProjectFile(project, {directory, "second_project"});
     vehicle_project::WriteVehicleProjectFile(project, {directory, "First-project.1"});
-    WriteBytes(directory / "pending_project.vehicle_project.json.pending", "{}\n");
+    WriteBytes(directory / "pending_project.orvd_project.json.pending", "{}\n");
     WriteBytes(directory / "other_document.json", "{}\n");
-    WriteBytes(directory / "not a name.vehicle_project.json", "{}\n");
-    std::filesystem::create_directory(directory / "folder.vehicle_project.json");
+    WriteBytes(directory / "not a name.orvd_project.json", "{}\n");
+    std::filesystem::create_directory(directory / "folder.orvd_project.json");
     Require(vehicle_project::ListVehicleProjectNames(directory) ==
                 std::vector<std::string>{"First-project.1", "second_project"},
             "the projects listed are not exactly the project files, sorted");
@@ -842,7 +842,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     };
     const auto cube_file =
         data_root /
-        "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json";
+        "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json";
     auto cube = Json::parse(ReadBytes(cube_file));
     auto& cube_model = cube.at("model");
     auto& original_body = cube_model.at("initial_state").at("free_bodies").at(0);

@@ -169,7 +169,7 @@ test('reopening a run after saving new geometry and a new line shows the archive
   await saveAs.getByRole('textbox').fill('archived');
   await saveAs.locator('button[type="submit"]').click();
   await saveAs.waitFor({ state: 'detached' });
-  const project = () => readFile(join(directory, 'archived.vehicle_project.json'), 'utf8').then(JSON.parse);
+  const project = () => readFile(join(directory, 'archived.orvd_project.json'), 'utf8').then(JSON.parse);
   const original = await project();
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Compute 计算' }).click();
@@ -292,14 +292,14 @@ test('opening the three-car project checks and runs the train, then plays it on 
 
 test('a child mass refusal selects its body and focuses its editable mass', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
-  const template = join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json');
+  const template = join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json');
   const root = JSON.parse(await readFile(template, 'utf8'));
   const child = structuredClone(root);
   child.run = null;
   child.model.vehicle_definition.rigid_bodies[0].mass_kilograms = 0;
   root.model.subsystems.push({ name: 'payload', definition: { file: 'payload.json' }, initial_values: {} });
   await writeFile(join(directory, 'payload.json'), JSON.stringify(child));
-  await writeFile(join(directory, 'invalid_subsystem.vehicle_project.json'), JSON.stringify(root));
+  await writeFile(join(directory, 'invalid_subsystem.orvd_project.json'), JSON.stringify(root));
 
   await page.setViewportSize({ width: 1727, height: 880 });
   await page.goto(origin);

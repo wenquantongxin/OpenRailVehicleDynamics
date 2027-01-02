@@ -27,9 +27,9 @@ async function expectPartColors(page: Page, canvas: string, sphereColor: string)
 test('a swatch edits only its own part, and playback keeps the colour recorded for the run', async t => {
   const { page, directory, origin } = await modelingBrowser(t);
   await observeRenderedScene(page);
-  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'));
+  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json'));
   doc.run.simulation.duration_nanoseconds = 50_000_000;
-  const file = join(directory, 'colours.vehicle_project.json');
+  const file = join(directory, 'colours.orvd_project.json');
   await writeFile(file, JSON.stringify(doc));
   await page.goto(origin + '/?project=colours');
   await page.locator('[data-row="rigid_body:body"]').getByRole('button', { name: 'Open', exact: true }).click();

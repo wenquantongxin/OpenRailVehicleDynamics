@@ -129,7 +129,7 @@
             "startup_states/moving_startup_60kmh.json",
             "wheel_profiles/gz18_reference_wheel_profile.json"
           ],
-          "run_template_path": "project_templates/empty_rail.vehicle_project.json",
+          "run_template_path": "project_templates/empty_rail.orvd_project.json",
           "simulation_settings_path": "project_templates/gz18.simulation.json"
         }
       }
@@ -144,7 +144,7 @@
         "example": {
           "file": "vehicle_library/gz18/consists/three_car.json",
           "resources": [],
-          "run_template_path": "project_templates/empty_rail.vehicle_project.json",
+          "run_template_path": "project_templates/empty_rail.orvd_project.json",
           "simulation_settings_path": "project_templates/gz18.simulation.json"
         }
       }
@@ -165,7 +165,7 @@
             "startup_states/moving_startup_60kmh.json",
             "wheel_profiles/irw_reference_wheel_profile.json"
           ],
-          "run_template_path": "project_templates/empty_rail.vehicle_project.json",
+          "run_template_path": "project_templates/empty_rail.orvd_project.json",
           "simulation_settings_path": "project_templates/irw.simulation.json"
         }
       }
@@ -192,7 +192,7 @@
             "tyre_properties/vtt_reference_tyre.json",
             "visualization/visual_definition.json"
           ],
-          "run_template_path": "project_templates/empty_road.vehicle_project.json",
+          "run_template_path": "project_templates/empty_road.orvd_project.json",
           "simulation_settings_path": "project_templates/vtt.simulation.json"
         }
       }

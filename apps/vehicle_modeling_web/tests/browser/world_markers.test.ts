@@ -14,7 +14,7 @@ const initialAngle = Math.PI / 4;
 async function openRotors(t: TestContext) {
   const { page, directory, origin } = await modelingBrowser(t);
   await observeRenderedScene(page);
-  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'));
+  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json'));
   doc.model.subsystems = anchors.map(({ name, x }) => {
     const model = structuredClone(doc.model);
     const mechanics = model.vehicle_definition;
@@ -35,7 +35,7 @@ async function openRotors(t: TestContext) {
   doc.model.initial_state.free_bodies = [];
   doc.model.visual_definition = null;
   doc.run.simulation.frame_period_nanoseconds = 500_000_000;
-  await writeFile(join(directory, 'rotors.vehicle_project.json'), JSON.stringify(doc));
+  await writeFile(join(directory, 'rotors.orvd_project.json'), JSON.stringify(doc));
   await page.goto(`${origin}/?project=rotors`);
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
   return page;

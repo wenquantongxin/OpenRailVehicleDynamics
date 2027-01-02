@@ -574,7 +574,7 @@ def main():
         scratch = Path(directory)
         for name, check in CHECKS.items():
             source = library / name
-            project = read_json(source / f"{name}.vehicle_project.json")
+            project = read_json(source / f"{name}.orvd_project.json")
             # As the modelling page does: a new project, and a run of its frozen copy.
             request("new_project_from_template", directory=str(source), name=name)
             frozen = request("freeze_project", directory=str(scratch / f"{name}-project"))["result"]

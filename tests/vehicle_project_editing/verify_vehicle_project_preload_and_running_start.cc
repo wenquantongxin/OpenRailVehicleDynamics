@@ -43,7 +43,7 @@ constexpr double kSpeed = 60.0 / 3.6;  // of the library's start-up states
 
 VehicleProject Example(const std::filesystem::path& root, const char* model,
                        const char* simulation,
-                       const char* run = "empty_rail.vehicle_project.json") {
+                       const char* run = "empty_rail.orvd_project.json") {
     const auto templates = root / "apps/vehicle_modeling_web/project_templates";
     return VehicleProjectEditingSession::NewFromExample(
                root / "vehicle_library" / model, root, root, templates / run,
@@ -309,7 +309,7 @@ void VerifyWithoutWheels(const std::filesystem::path& root) {
 
 void VerifyRoadVehicle(const std::filesystem::path& root) {
     const auto stored = Example(root, "vtt/subsystem.json", "vtt.simulation.json",
-                                "empty_road.vehicle_project.json");
+                                "empty_road.orvd_project.json");
     auto drawn = stored;
     LeaveOutTheStart(drawn.initial_state);
     drawn.initial_state.free_bodies.front().position_meters.z() -= 0.01;

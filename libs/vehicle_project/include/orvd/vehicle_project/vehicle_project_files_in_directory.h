@@ -6,7 +6,7 @@
 
 // Where vehicle projects are saved: a directory of projects, one file per
 // project, named after the project. A project named N lives in the file
-// N.vehicle_project.json of the directory.
+// N.orvd_project.json of the directory.
 //
 // A project name is an identifier under the rule the configuration library
 // applies to the identifiers it reads: not empty, and only the characters
@@ -29,7 +29,7 @@ struct VehicleProjectFileLocation {
     const VehicleProjectFileLocation& location);
 
 // The names of the projects saved in `directory`, sorted: every regular file
-// named N.vehicle_project.json with N a project name. Nothing else in the
+// named N.orvd_project.json with N a project name. Nothing else in the
 // directory is a project.
 //
 // Throws std::filesystem::filesystem_error when the directory cannot be read.

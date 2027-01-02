@@ -10,7 +10,7 @@
 namespace orvd::vehicle_project {
 namespace {
 
-constexpr std::string_view kVehicleProjectFileSuffix = ".vehicle_project.json";
+constexpr std::string_view kVehicleProjectFileSuffix = ".orvd_project.json";
 
 void RequireVehicleProjectName(const std::string& name) {
     configuration::internal::RequireConfigurationIdentifier(name, "the vehicle project name",

@@ -145,7 +145,7 @@ test('an empty road project saves and reopens a wheel, an angle-driven frame and
   await save.getByRole('textbox').fill('road_parts');
   await save.getByRole('button', { name: 'Save 保存' }).click();
   await save.waitFor({ state: 'detached' });
-  const { model } = JSON.parse(await readFile(join(directory, 'road_parts.vehicle_project.json'), 'utf8'));
+  const { model } = JSON.parse(await readFile(join(directory, 'road_parts.orvd_project.json'), 'utf8'));
   const [tyre] = model.vehicle_definition.tyre_road_contacts;
   const parameters = JSON.parse(await readFile(join(bundledDataRoot, 'vehicle_library', asset), 'utf8'));
   assert.deepEqual(tyre.parameters, parameters);

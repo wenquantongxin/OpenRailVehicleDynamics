@@ -134,7 +134,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     const vehicle_project::VehicleProjectFileLocation location{
         paths.project.parent_path(), paths.project.stem().stem().string()};
     if (vehicle_project::VehicleProjectFilePath(location) != paths.project)
-        throw std::invalid_argument("expected a <name>.vehicle_project.json file");
+        throw std::invalid_argument("expected a <name>.orvd_project.json file");
     const auto failure_path = vehicle_simulation::FailureResultPath(paths.output);
     WriteProgress({{"phase", "check"},
                    {"working_directories", {result.working_path(),

@@ -6,7 +6,7 @@
 // answer: the protocol's JSON lives here, and every rule an edit, a check or a
 // project file follows lives there. It opens a vehicle from its own files, a
 // project from its project file, or a new project from a template. It saves
-// <name>.vehicle_project.json and publishes its imported datasets beside it in
+// <name>.orvd_project.json and publishes its imported datasets beside it in
 // the directory a request names. Bundled templates are read-only project files
 // in project_templates beside the starting point catalogue.
 //
@@ -202,7 +202,7 @@
 //   list_vehicle_projects  {"directory": "<path>"}
 //     result: {"vehicle_projects": ["<name>", ...]}
 //     The names of the projects saved in the directory, sorted: one for each
-//     file <name>.vehicle_project.json there whose <name> is a project name.
+//     file <name>.orvd_project.json there whose <name> is a project name.
 //     Answered whether or not anything is open; changes nothing. Refused when
 //     the directory cannot be read.
 //
@@ -231,7 +231,7 @@
 //
 //   new_project_from_template  {"directory": "<path>", "name": "<name>"}
 //     result: {}
-//     Reads the template <name>.vehicle_project.json in that directory, a
+//     Reads the template <name>.orvd_project.json in that directory, a
 //     project file, exactly as open_vehicle_project reads one, and opens a new
 //     session over its project as open_vehicle does: revision 0, empty
 //     history, no preview, no project file and nothing unsaved, so that
@@ -561,7 +561,7 @@
 //     result: {}
 //     Writes the project, its vehicle definition's vehicle_name and
 //     mechanical_definition_identifier set to <name>, as the file
-//     <name>.vehicle_project.json of the directory, replacing a project of that
+//     <name>.orvd_project.json of the directory, replacing a project of that
 //     name whole or not at all. Only once it is written do the two names
 //     become those of the session's project and of every project its undo and
 //     redo history holds: they are the project's identity, not an edit, so

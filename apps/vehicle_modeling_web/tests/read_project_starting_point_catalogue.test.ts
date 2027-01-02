@@ -92,11 +92,11 @@ test('the catalogue’s templates and mechanisms are project files at hand, its 
   assert.ok(templates.length > 0 && vehicles.length > 0);
   for (const { name, open } of templates) {
     assert.equal(open.arguments.name, name);
-    await access(join(open.arguments.directory!, `${name}.vehicle_project.json`));
+    await access(join(open.arguments.directory!, `${name}.orvd_project.json`));
   }
   for (const vehicle of vehicles) {
     const template = vehicle.name === 'VTT' ? 'empty_road' : 'empty_rail';
-    assert.equal(vehicle.open.arguments.run_template_path, rootPath(`apps/vehicle_modeling_web/project_templates/${template}.vehicle_project.json`));
+    assert.equal(vehicle.open.arguments.run_template_path, rootPath(`apps/vehicle_modeling_web/project_templates/${template}.orvd_project.json`));
     const simulation = vehicle.name === 'three_car' ? 'gz18' : vehicle.name.toLowerCase();
     assert.equal(vehicle.open.arguments.simulation_settings_path, rootPath(`apps/vehicle_modeling_web/project_templates/${simulation}.simulation.json`));
   }

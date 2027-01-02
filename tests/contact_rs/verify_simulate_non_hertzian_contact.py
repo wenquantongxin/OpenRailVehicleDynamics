@@ -59,7 +59,7 @@ def main():
             child.stdin.close()
             assert child.wait() == 0
 
-        project = scratch / "gz18.vehicle_project.json"
+        project = scratch / "gz18.orvd_project.json"
         output = scratch / "result"
         run = subprocess.run([command, project, root, grid, str(SPEED), output],
                              capture_output=True, text=True)
@@ -224,7 +224,7 @@ def main():
         # A parallelogram pinned to the world comes to a singular position about 3 ms
         # into the run. Only the listed samples reached before the stop can be replayed.
         stopped = json.loads(project.read_text())
-        library = root / "mechanism_library/spring_four_bar/spring_four_bar.vehicle_project.json"
+        library = root / "mechanism_library/spring_four_bar/spring_four_bar.orvd_project.json"
         bars = json.loads(library.read_text())["model"]
         linkage = bars["vehicle_definition"]
         ends = {frame["name"]: frame["position_in_body_frame_meters"] for frame in linkage["fixed_frames"]}
@@ -235,7 +235,7 @@ def main():
             sign = -1 if joint["joint_name"] == "coupler_bearing" else 1
             joint.update(position_radians=sign * 0.04, angular_rate_radians_per_second=-sign * 12)
         stopped["model"]["subsystems"].append({"name": "linkage", "model": bars})
-        short_project = scratch / "short.vehicle_project.json"
+        short_project = scratch / "short.orvd_project.json"
         short_project.write_text(json.dumps(stopped))
         for keep in ([0, 1], []):
             into = scratch / f"short_{len(keep)}"
@@ -274,7 +274,7 @@ def main():
 
         # A project that names no track is refused, and nothing is left behind.
         refused = subprocess.run([command, root / "apps/vehicle_modeling_web/project_templates"
-                                  / "single_body.vehicle_project.json", root, grid, str(SPEED),
+                                  / "single_body.orvd_project.json", root, grid, str(SPEED),
                                   scratch / "refused"], capture_output=True, text=True)
         assert refused.returncode == 1 and "no track" in refused.stderr, refused
         assert not list(scratch.glob("refused*"))

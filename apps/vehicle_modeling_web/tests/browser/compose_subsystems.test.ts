@@ -100,7 +100,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   await save.getByRole('textbox').fill('composed_train');
   await save.getByRole('button', { name: 'Save 保存' }).click();
   await save.waitFor({ state: 'detached' });
-  const saved = await readJson(join(directory, 'composed_train.vehicle_project.json'));
+  const saved = await readJson(join(directory, 'composed_train.orvd_project.json'));
   assert.equal(saved.model.subsystems.length, cars.length);
   for (const [index, instance] of saved.model.subsystems.entries()) {
     const car = cars[index]!;
@@ -132,11 +132,11 @@ test('compose three cars and their couplers in an empty rail project, run and pl
 test('create and attach objects in the middle car and connect descendant frames from the train', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   const templates = join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates');
-  const document = await readJson(join(templates, 'empty_rail.vehicle_project.json'));
+  const document = await readJson(join(templates, 'empty_rail.orvd_project.json'));
   document.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
   const trainFile = 'vehicle_library/gz18/consists/three_car.json';
   document.model.subsystems.push({ name: 'train', definition: { data_file: trainFile }, initial_values: {} });
-  const file = join(directory, 'nested.vehicle_project.json');
+  const file = join(directory, 'nested.orvd_project.json');
   await writeFile(file, JSON.stringify(document));
   await page.setViewportSize({ width: 1727, height: 880 });
   await page.goto(origin);
@@ -192,7 +192,7 @@ test('create and attach objects in the middle car and connect descendant frames 
   const add = page.getByRole('dialog', { name: 'Add instance' });
   await add.getByLabel('Name 名称').fill('sensor');
   await add.getByLabel('Source 来源').selectOption('file');
-  await add.getByLabel('Definition 定义').fill(join(templates, 'single_body.vehicle_project.json'));
+  await add.getByLabel('Definition 定义').fill(join(templates, 'single_body.orvd_project.json'));
   await add.getByRole('button', { name: 'Add 添加' }).click();
   await selected(scope + '/sensor').waitFor();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();

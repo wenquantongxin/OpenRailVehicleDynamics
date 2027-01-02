@@ -685,7 +685,7 @@ int main(int argc, char** argv) {
         train.run = car.run;
         const auto cube = vehicle_project::ReadProjectDocument(
             root /
-                "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json",
+                "apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json",
             root);
         VerifyEquivalentDocuments(car, train, root);
         VerifyMixedCoordinates(car, cube.model);

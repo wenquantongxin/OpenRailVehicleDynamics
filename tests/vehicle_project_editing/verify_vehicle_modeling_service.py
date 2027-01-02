@@ -402,13 +402,13 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     refusal = service.refused("set_property", subject=subject, property=rule, value="unknown")
     assert "cvode" in refusal["message_zh"] and "tolerance_ratio" in refusal["message_zh"]
 
-    invalid = json.loads((templates / "single_body.vehicle_project.json").read_text())
+    invalid = json.loads((templates / "single_body.orvd_project.json").read_text())
     settings = invalid["run"]["simulation"]
     del settings[cores]
     for value in ("missing", 0, -1, 1.5, "3", None, True, False):
         if value != "missing":
             settings[cores] = value
-        (work / "invalid_cores.vehicle_project.json").write_text(json.dumps(invalid))
+        (work / "invalid_cores.orvd_project.json").write_text(json.dumps(invalid))
         refusal = service.refused("open_vehicle_project", directory=str(work), name="invalid_cores")
         for text in (refusal["message"], refusal["message_zh"]):
             assert "run.simulation.core_count" in text, refusal
@@ -418,7 +418,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
 
     def refuse_integration(change):
         invalid["run"]["simulation"]["integration"] = {**integration, **change}
-        (work / "invalid_rule.vehicle_project.json").write_text(json.dumps(invalid))
+        (work / "invalid_rule.orvd_project.json").write_text(json.dumps(invalid))
         return service.refused("open_vehicle_project", directory=str(work), name="invalid_rule")
 
     for method in ("cvode_bdf3", "Radau5"):
@@ -597,7 +597,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     draft = values()
     location = {"directory": str(work), "name": "simulation_draft"}
     service.accepted("save_vehicle_project_as", **location)
-    path = work / "simulation_draft.vehicle_project.json"
+    path = work / "simulation_draft.orvd_project.json"
     stored = json.loads(path.read_text())
     assert stored["run"]["simulation"]["duration_nanoseconds"] == 9007199254740993
     assert stored["run"]["simulation"][cores] == 9007199254740993
@@ -1042,7 +1042,7 @@ def verify_project_track(service_command, vehicle, work_directory):
 
     location = {"directory": str(work_directory), "name": "unfinished_line"}
     service.accepted("save_vehicle_project_as", **location)
-    saved = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
+    saved = json.loads((work_directory / "unfinished_line.orvd_project.json").read_text())
     assert saved["run"]["track"]["geometry"] == invalid
     library_section = Path(vehicle["track_cross_section_path"])
     section = json.loads(library_section.read_text())
@@ -1072,11 +1072,11 @@ def verify_project_track(service_command, vehicle, work_directory):
     assert list(saved["run"]["wheel_rail_contact"]) == ["parameters"]
     saved["run"]["track"]["geometry"] = json.loads(curve.read_text())
     saved["run"]["track"]["cross_section"]["rail_profile"]["profile_identifier"] = "another_rail"
-    (work_directory / "unfinished_line.vehicle_project.json").write_text(json.dumps(saved))
+    (work_directory / "unfinished_line.orvd_project.json").write_text(json.dumps(saved))
     service.accepted("open_vehicle_project", **location)
     assert service.accepted("check")["result"]["passed"]
     service.accepted("save_vehicle_project")
-    reopened = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
+    reopened = json.loads((work_directory / "unfinished_line.orvd_project.json").read_text())
     assert list(reopened["run"]["wheel_rail_contact"]) == ["parameters"]
     service.finish()
 
@@ -1132,7 +1132,7 @@ def verify_free_body_properties(service_command, gz18, work_directory):
     projects = work_directory / "vehicle_projects_with_a_layout_reference_body"
     projects.mkdir()
     service.accepted("save_vehicle_project_as", directory=str(projects), name="layout_reference_body")
-    project_path = projects / "layout_reference_body.vehicle_project.json"
+    project_path = projects / "layout_reference_body.orvd_project.json"
     document = json.loads(project_path.read_text())
     document["model"]["vehicle_definition"]["mechanical_track_station_layout"]["reference_body_name"] = (
         "carbody")
@@ -1155,7 +1155,7 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     name, is not there or is no project file refused, the open session
     staying; and a marker and a second body hung on a revolute joint added to
     it, the check still passing. The template itself is never written."""
-    template_path = templates / "single_body.vehicle_project.json"
+    template_path = templates / "single_body.orvd_project.json"
     template_bytes = template_path.read_bytes()
     service = Service(service_command)
     single_body = {"directory": str(templates), "name": "single_body"}
@@ -1227,7 +1227,7 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     # A template that cannot be read is refused, and the open session stays.
     not_a_project = work_directory / "templates_that_are_no_project_files"
     not_a_project.mkdir()
-    (not_a_project / "single_body.vehicle_project.json").write_text('{"parts": []}\n')
+    (not_a_project / "single_body.orvd_project.json").write_text('{"parts": []}\n')
     def open_session():
         outline = service.accepted("get_outline")
         return (service.accepted("get_session")["result"], session_of(outline), outline["result"])
@@ -1235,7 +1235,7 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     before = open_session()
     for arguments, named in (({**single_body, "name": "single body"}, "'single body'"),
                              ({**single_body, "directory": str(work_directory)},
-                              str(work_directory / "single_body.vehicle_project.json")),
+                              str(work_directory / "single_body.orvd_project.json")),
                              ({**single_body, "directory": str(not_a_project)}, "$.parts")):
         refusal = service.refused("new_project_from_template", **arguments)
         assert (refusal["subject"], refusal["property"]) == (None, None), refusal
@@ -1259,7 +1259,7 @@ def verify_new_project_from_template(service_command, templates, work_directory)
 
 def verify_prescribed_force(service_command, templates, directory):
     service = Service(service_command)
-    project = json.loads((templates / "single_body.vehicle_project.json").read_text())
+    project = json.loads((templates / "single_body.orvd_project.json").read_text())
     points = [dict(time_seconds=-1, value=2), dict(time_seconds=.1000000003, value=-3)]
     curve = dict(interpolation="smooth_step5", points=points)
     push = dict(kind="prescribed_force", name="push", reference_frame_name="world",
@@ -1268,7 +1268,7 @@ def verify_prescribed_force(service_command, templates, directory):
     bias = dict(push, name="bias", force_newtons=1)
     project["model"]["vehicle_definition"]["force_elements"] = [push, bias]
     location = dict(directory=str(directory), name="loads")
-    path = directory / "loads.vehicle_project.json"
+    path = directory / "loads.orvd_project.json"
     path.write_text(json.dumps(project))
     subject = dict(element=dict(kind=push["kind"], name="push"))
 
@@ -1433,7 +1433,7 @@ def verify_point_plane_contact(service_command, templates):
 
 def verify_revolute_spring_damper(service_command, mechanisms, directory):
     service = Service(service_command)
-    source = mechanisms / "geared_pendulum/geared_pendulum.vehicle_project.json"
+    source = mechanisms / "geared_pendulum/geared_pendulum.orvd_project.json"
     project = json.loads(source.read_text())
     model = project["model"]
     model["vehicle_definition"]["constraints"].clear()
@@ -1447,7 +1447,7 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
     child["initial_state"]["prismatic_joints"] = [
         dict(joint_name="slide", displacement_meters=0, linear_rate_meters_per_second=0)]
     model["subsystems"] = [dict(name="copy", model=child)]
-    (directory / "springs.vehicle_project.json").write_text(json.dumps(project))
+    (directory / "springs.orvd_project.json").write_text(json.dumps(project))
     service.accepted("open_vehicle_project", directory=str(directory), name="springs")
     axle = dict(kind="revolute_joint", name="axle")
     spring = dict(kind="revolute_spring_damper", name="return")
@@ -1560,7 +1560,7 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
 
     def write_bad(address):
         record["joint_name"] = address
-        (directory / "bad_joint.vehicle_project.json").write_text(json.dumps(project))
+        (directory / "bad_joint.orvd_project.json").write_text(json.dumps(project))
 
     for address in ("copy/missing", "copy/slide", "copy.axle"):
         write_bad(address)
@@ -1592,7 +1592,7 @@ def verify_revolute_spring_damper(service_command, mechanisms, directory):
                      property="stiffness_newton_meters_per_radian", value=4)
     service.accepted("save_vehicle_project")
     record["stiffness_newton_meters_per_radian"] = 4
-    assert json.loads((directory / "bad_joint.vehicle_project.json").read_text()) == project
+    assert json.loads((directory / "bad_joint.orvd_project.json").read_text()) == project
     service.accepted("open_vehicle_project", **bad)
     assert service.accepted("check")["result"]["passed"]
     for key, (name, _, _) in commands.items():
@@ -1697,7 +1697,7 @@ def verify_couplings(service_command, mechanisms, directory):
     assert service.accepted("check")["result"]["passed"]
 
     # Only the root names this joint, two levels down. Each level also has a local axle.
-    project = json.loads((source / "geared_pendulum.vehicle_project.json").read_text())
+    project = json.loads((source / "geared_pendulum.orvd_project.json").read_text())
     part = deepcopy(project)
     part["run"] = None
     part["model"]["vehicle_definition"]["constraints"] = []
@@ -1709,7 +1709,7 @@ def verify_couplings(service_command, mechanisms, directory):
         dict(name="pack", definition={"file": "outer.json"}, initial_values={})]
     link, = project["model"]["vehicle_definition"]["constraints"]
     link["terms"][1]["joint_name"] = "pack/input/axle"
-    (directory / "nested.vehicle_project.json").write_text(json.dumps(project))
+    (directory / "nested.orvd_project.json").write_text(json.dumps(project))
     service.accepted("open_vehicle_project", directory=str(directory), name="nested")
     assert service.accepted("check")["result"]["passed"]
 
@@ -1982,10 +1982,10 @@ def verify_constraints(service_command, mechanisms, work_directory):
     # A definition is written with its constraints, and with their empty list once the last one is gone.
     def saved_definition(name):
         service.accepted("save_vehicle_project_as", name=name, directory=str(work_directory))
-        saved = json.loads((work_directory / f"{name}.vehicle_project.json").read_text(encoding="utf-8"))
+        saved = json.loads((work_directory / f"{name}.orvd_project.json").read_text(encoding="utf-8"))
         return saved["model"]["vehicle_definition"]
 
-    library = json.loads((mechanisms / "spring_four_bar/spring_four_bar.vehicle_project.json").read_text())
+    library = json.loads((mechanisms / "spring_four_bar/spring_four_bar.orvd_project.json").read_text())
     assert saved_definition("closed_bars")["constraints"] == library["model"]["vehicle_definition"]["constraints"]
     service.accepted("remove_element", element=pin)
     assert saved_definition("open_bars")["constraints"] == []
@@ -2299,7 +2299,7 @@ def verify_saving_and_reopening(service_command, gz18, irw, work_directory):
     assert session_of(service.accepted("undo")) == (5, False, True, True)
     assert service.accepted("get_outline")["result"]["vehicle_name"] == "edited_gz18"
     assert session_of(service.accepted("save_vehicle_project")) == (5, False, True, False)
-    written = json.loads((projects / "edited_gz18.vehicle_project.json").read_text())
+    written = json.loads((projects / "edited_gz18.orvd_project.json").read_text())
     assert (written["model"]["vehicle_definition"]["vehicle_name"],
             written["model"]["vehicle_definition"]["mechanical_definition_identifier"]) == (
         "edited_gz18", "edited_gz18")
@@ -2353,7 +2353,7 @@ def verify_saving_and_reopening(service_command, gz18, irw, work_directory):
     assert service.accepted("list_vehicle_projects", directory=str(projects))["result"] == {
         "vehicle_projects": ["edited_gz18", "unfinished_gz18"]}
     assert sorted(path.name for path in projects.iterdir()) == [
-        "edited_gz18.vehicle_project.json", "unfinished_gz18.vehicle_project.json"]
+        "edited_gz18.orvd_project.json", "unfinished_gz18.orvd_project.json"]
     service.finish()
 
 
@@ -2371,7 +2371,7 @@ def verify_instance_preview(service, root, templates, projects):
     visual = json.loads((library / "visualization/visual_definition.json").read_text())
     visual["wheel_visual"]["width_meters"] += 0.01
     alternate["model"]["visual_definition"] = visual
-    cube = json.loads((templates / "single_body.vehicle_project.json").read_text())
+    cube = json.loads((templates / "single_body.orvd_project.json").read_text())
     cube_body, = cube["model"]["vehicle_definition"]["rigid_bodies"]
     cube_start, = cube["model"]["initial_state"]["free_bodies"]
     cube_body["name"] = cube_start["body_name"] = "box.local"
@@ -2385,7 +2385,7 @@ def verify_instance_preview(service, root, templates, projects):
     alternate["run"] = None
     (projects / "alternate.json").write_text(json.dumps(alternate))
     middle["definition"] = {"file": "alternate.json"}
-    (projects / "three_car.vehicle_project.json").write_text(json.dumps(document))
+    (projects / "three_car.orvd_project.json").write_text(json.dumps(document))
     service.accepted("open_vehicle_project", directory=str(projects), name="three_car")
 
     vehicle = service.accepted("get_outline")["result"]
@@ -2474,11 +2474,11 @@ def verify_instance_preview(service, root, templates, projects):
     service.accepted("open_vehicle_project", directory=str(projects), name="owned")
     assert masses(cars) == [8900, 9000, 8900] and value(frame, POSITION) == [-15, *position[1:]]
     service.accepted("save_vehicle_project_as", directory=str(projects), name="owned_again")
-    service.accepted("open_vehicle_project", file=str(projects / "owned_again.vehicle_project.json"))
+    service.accepted("open_vehicle_project", file=str(projects / "owned_again.orvd_project.json"))
     assert masses(cars) == [8900, 9000, 8900]
 
     # Directly editing a source manifest preserves the three links and all other inputs.
-    source = projects / "source_train.vehicle_project.json"
+    source = projects / "source_train.orvd_project.json"
     manifest = json.loads((library / "consists/three_car.json").read_text())
     for car in manifest["model"]["subsystems"]:
         car["definition"]["file"] = os.path.relpath(library / "subsystem.json", source.parent)
@@ -2516,7 +2516,7 @@ def verify_instance_preview(service, root, templates, projects):
 
     # A new import can have the same name and identical values as a removed source row.
     replacement = projects / "replacement.json"
-    first_model = json.loads((projects / "owned_again.vehicle_project.json").read_text())["model"]["subsystems"][0]["model"]
+    first_model = json.loads((projects / "owned_again.orvd_project.json").read_text())["model"]["subsystems"][0]["model"]
     replacement.write_text(json.dumps({"model": first_model, "run": None}))
     service.accepted("remove_element", subject={"instance": "car_1"})
     service.accepted("add_instance", name="car_1", definition={"file": str(replacement)})
@@ -2587,13 +2587,13 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     assert "right.front" in [row["interface_name"] for row in
                              edited["model"]["wheel_rail_contact_declaration"]["value"]["interfaces"]]
 
-    template = templates / "empty_rail.vehicle_project.json"
+    template = templates / "empty_rail.orvd_project.json"
     start = {"file": str(source), "run_template_path": str(template),
              "simulation_settings_path": str(templates / "gz18.simulation.json")}
     service.accepted("new_project_from_example", **start)
     assert service.accepted("get_session")["result"] == {"open": True, "vehicle_project_file": None}
     service.accepted("save_vehicle_project_as", directory=str(projects), name="from_example")
-    new = json.loads((projects / "from_example.vehicle_project.json").read_text())
+    new = json.loads((projects / "from_example.orvd_project.json").read_text())
 
     service.accepted("new_project_from_template", directory=str(templates), name="empty_rail")
     result = service.accepted("add_instance", name="first", definition={"file": str(source)})["result"]
@@ -2603,7 +2603,7 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     service.accepted("set_property", subject={"settings": "simulation_settings"}, property=field, value=0.1)
     assert service.accepted("check")["result"]["passed"]
     service.accepted("save_vehicle_project_as", directory=str(projects), name="with_example")
-    composed = json.loads((projects / "with_example.vehicle_project.json").read_text())
+    composed = json.loads((projects / "with_example.orvd_project.json").read_text())
     first, = composed["model"]["subsystems"]
     for model in (new["model"], first["model"]):
         frame = next(row for row in model["initial_state"]["free_bodies"]
@@ -2623,7 +2623,7 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     source.write_text(json.dumps(edited))
     service.accepted("new_project_from_example", **start)
     service.accepted("save_vehicle_project_as", directory=str(projects), name="mechanical_example")
-    saved = json.loads((projects / "mechanical_example.vehicle_project.json").read_text())
+    saved = json.loads((projects / "mechanical_example.orvd_project.json").read_text())
     expected = json.loads(template.read_text())["run"]
     expected["simulation"] = json.loads((templates / "gz18.simulation.json").read_text())
     assert saved["run"] == expected
@@ -2632,7 +2632,7 @@ def verify_example_model(service, templates, vehicle_directory, projects):
 
 def verify_rebuild_after_removing_root_bodies(service, templates, library, projects):
     service.accepted("new_project_from_example", file=str(library / "subsystem.json"),
-                     run_template_path=str(templates / "empty_rail.vehicle_project.json"),
+                     run_template_path=str(templates / "empty_rail.orvd_project.json"),
                      simulation_settings_path=str(templates / "gz18.simulation.json"))
 
     def tree_keys():
@@ -2640,7 +2640,7 @@ def verify_rebuild_after_removing_root_bodies(service, templates, library, proje
         return {row["key"] for row, _ in rows_of(nodes)}
 
     name = "rebuilt_gz18"
-    file = projects / f"{name}.vehicle_project.json"
+    file = projects / f"{name}.orvd_project.json"
     service.accepted("save_vehicle_project_as", directory=str(projects), name=name)
     original_run = json.loads(file.read_text())["run"]
     assert original_run["wheel_rail_contact"] is not None
@@ -2718,7 +2718,7 @@ def verify_visual_assets(service, arguments, projects, expected_count):
 
     name = source["vehicle_name"].lower()
     location = {"name": name, "directory": str(projects)}
-    project_file = projects / (name + ".vehicle_project.json")
+    project_file = projects / (name + ".orvd_project.json")
     service.accepted("save_vehicle_project_as", **location)
     original = json.loads(project_file.read_text())
     assert original["model"]["visual_definition"] == source
@@ -2785,7 +2785,7 @@ def verify_visual_references(service, gz18, projects):
     service.accepted("open_vehicle", **gz18)
     location = {"directory": str(projects), "name": "display_roles"}
     service.accepted("save_vehicle_project_as", **location)
-    project_file = projects / "display_roles.vehicle_project.json"
+    project_file = projects / "display_roles.orvd_project.json"
 
     def saved_visual():
         service.accepted("save_vehicle_project")

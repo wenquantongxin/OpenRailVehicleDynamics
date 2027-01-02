@@ -53,7 +53,7 @@ test('the selected hinged body shows its centre of mass at the pivot until its m
   const { page, directory, origin } = await modelingBrowser(t);
   await observeRenderedScene(page);
   await page.setViewportSize({ width: 1000, height: 810 });
-  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'));
+  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.orvd_project.json'));
   const { vehicle_definition, initial_state, visual_definition } = doc.model;
   vehicle_definition.rigid_bodies[0].moves_freely_in_world = false;
   vehicle_definition.revolute_joints = [{ name: 'hinge', parent_frame_name: 'world', child_frame_name: 'body',
@@ -62,7 +62,7 @@ test('the selected hinged body shows its centre of mass at the pivot until its m
   initial_state.revolute_joints = [{ joint_name: 'hinge', position_radians: 0, angular_rate_radians_per_second: 0 }];
   visual_definition.parts = [{ name: 'rod', body_name: 'body', shape: 'cylinder', appearance: 'structure',
     start_in_body_frame_meters: [0, 0, 0], end_in_body_frame_meters: [2, 0, 0], radius_meters: 0.15 }];
-  await writeFile(join(directory, 'pendulum.vehicle_project.json'), JSON.stringify(doc));
+  await writeFile(join(directory, 'pendulum.orvd_project.json'), JSON.stringify(doc));
   await page.goto(origin + '/?project=pendulum');
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
   const body = page.locator('[data-row="rigid_body:body"]');
