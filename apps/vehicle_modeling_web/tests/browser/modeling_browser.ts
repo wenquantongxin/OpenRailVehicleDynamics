@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Page } from 'playwright-core';
+import { chromium, type Locator, type Page } from 'playwright-core';
 import type { Camera, Scene } from 'three';
 import { build } from 'vite';
 
 import { readProjectStartingPointCatalogue } from '../../server/read_project_starting_point_catalogue.ts';
 import { startVehicleModelingHttpServer } from '../../server/vehicle_modeling_http_server.ts';
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
+import { modelingServerCommandChannel } from '../../src/service/modeling_server_command_channel.ts';
 
 export type RenderedCanvas = HTMLCanvasElement & { view: { scene: Scene; camera: Camera } };
 
@@ -35,6 +36,27 @@ export async function openMessages(page: Page) {
   const panel = page.getByRole('region', { name: 'Messages 消息' });
   await panel.waitFor();
   return panel;
+}
+
+export async function editNumber(input: Locator, value: string) {
+  await input.fill(value);
+  await input.press('Enter');
+  await input.and(input.page().locator('input:read-write:not(.changed)')).waitFor();
+}
+
+export async function saveProject(page: Page) {
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/command') &&
+    response.request().postDataJSON().command === 'save_vehicle_project');
+  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
+  const answer = await (await saved).json();
+  assert.ok(answer.ok, answer.error?.message);
+  assert.equal(answer.has_unsaved_changes, false);
+}
+
+export async function hasUnsavedChanges(origin: string) {
+  const answer = await modelingServerCommandChannel(origin)('get_session');
+  assert.ok(answer.ok && answer.session);
+  return answer.session.hasUnsavedChanges;
 }
 
 export async function modelingBrowser(t: TestContext, dataRoot = bundledDataRoot) {

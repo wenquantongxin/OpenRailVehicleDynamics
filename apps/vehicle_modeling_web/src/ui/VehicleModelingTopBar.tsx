@@ -3,9 +3,6 @@ import type { SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { IconButton } from './IconButton.tsx';
 import { openChoiceName } from './open_choice_and_edited_project_wording.ts';
-import { Tooltip } from './Tooltip.tsx';
-
-const unsaved = 'Unsaved changes 未保存的更改';
 
 export function VehicleModelingTopBar(props: {
   state: SessionState;
@@ -22,8 +19,6 @@ export function VehicleModelingTopBar(props: {
   const { state } = props;
   const opened = state.vehicle !== null;
   const busy = state.opening !== null || state.failure !== null;
-  const file = state.sourceFile ?? state.vehicleProjectFile?.name;
-  const name = file ?? state.outline?.vehicleName ?? '';
   const brand = (
     <div className="brand">
       <div className="tile">
@@ -56,19 +51,8 @@ export function VehicleModelingTopBar(props: {
           <IconButton icon="save" en="Save" zh="保存" shortcuts={['Control+S']} className="primary" disabled={!opened || busy} onClick={props.onSave} />
           <ActionRefusal refusal={state.commandRefusal} source="save_vehicle_project" />
           {!state.modelOnly && <IconButton icon="saveAs" en="Save as" zh="另存为" disabled={!opened || busy} onClick={props.onSaveAs} />}
+          <IconButton icon="results" en="Computation history" zh="计算记录" disabled={state.opening !== null} onClick={props.onShowResults} />
         </div>
-        {opened && (
-          <span className="edited-project">
-            <Tooltip text={`${file ? 'Project 工程' : 'New project 新工程'} · ${name}`}>{(trigger) =>
-              <span {...trigger} className="edited-name" tabIndex={0}>{name}</span>}
-            </Tooltip>
-            {state.hasUnsavedChanges && <Tooltip text={unsaved}>{(trigger) =>
-              <span {...trigger} className="unsaved-mark" role="status" aria-label={unsaved} tabIndex={0}>
-                <span className="visually-hidden">{unsaved}</span>
-              </span>}
-            </Tooltip>}
-          </span>
-        )}
         {state.opening !== null && (
           <span className="opening-chip" role="status">
             <span className="en">Opening {openChoiceName(state.opening)}</span>
@@ -76,8 +60,6 @@ export function VehicleModelingTopBar(props: {
           </span>
         )}
       </div>
-      <div className="toolbar-group"><IconButton icon="results" en="Computation history" zh="计算记录"
-        disabled={state.opening !== null} onClick={props.onShowResults} /></div>
       {props.jobs}
       <div className="top-session">
         <div className="toolbar-group history">

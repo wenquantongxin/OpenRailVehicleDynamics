@@ -4,22 +4,19 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { formatResultTime, formatResultValue } from '../../src/ui/result_display_format.ts';
-import { modelingBrowser, selectResultChannel } from './modeling_browser.ts';
+import { editNumber, hasUnsavedChanges, modelingBrowser, selectResultChannel } from './modeling_browser.ts';
 
 test('a completed cube run opens its height curve and leaves the modelling draft in place', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   await page.goto(`${origin}/?starting_point=single_body`);
   await page.locator('[data-element="rigid_body:body"] .row-label').click();
   const mass = page.locator('[data-property="mass_kilograms"] input');
-  await mass.fill('2');
-  await mass.press('Enter');
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
+  await editNumber(mass, '2');
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Compute 计算' }).click();
-  await jobs.getByRole('button', { name: 'View results 查看结果' }).waitFor();
-  const published = await jobs.locator('code').innerText();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
+  const published = (await page.locator('.result-location code').textContent())!;
   await selectResultChannel(page, 'observations.tsv', 'body', /Position Z.*位置 Z/);
   const trace = page.getByRole('img', { name: /Position Z/ }).locator('polyline');
   await trace.waitFor();
@@ -31,7 +28,7 @@ test('a completed cube run opens its height curve and leaves the modelling draft
 
   await page.getByRole('button', { name: 'Back to modelling 返回建模' }).click();
   assert.equal(await mass.inputValue(), '2');
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
+  assert.equal(await hasUnsavedChanges(origin), true);
   const moved = join(directory, 'moved result');
   await rename(published, moved);
   await page.getByRole('banner').getByRole('button', { name: 'Computation history 计算记录', exact: true }).click();
@@ -57,14 +54,16 @@ test('a previous wheelset run shares a time window and cursor across displacemen
   await page.goto(`${origin}/?starting_point=GZ18`);
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Compute 计算', disabled: false }).click();
-  const published = await jobs.locator('code').innerText();
+  const view = jobs.getByRole('button', { name: 'View results 查看结果' });
+  await view.waitFor();
   await jobs.getByRole('button', { name: 'Dismiss 关闭提示' }).click();
-  await jobs.locator('code').waitFor({ state: 'detached' });
+  await view.waitFor({ state: 'detached' });
   await page.getByRole('banner').getByRole('button', { name: 'Computation history 计算记录', exact: true }).click();
   const row = page.getByRole('rowgroup').filter({ hasText: 'GZ18' });
   await row.getByRole('button', { name: 'Computation details 计算详情' }).click();
-  await row.getByText(published, { exact: true }).waitFor();
+  const published = await row.locator('.run-path code').innerText();
   await row.getByRole('button', { name: 'View results 查看结果' }).click();
+  assert.equal(await page.locator('.result-location code').textContent(), published);
   await selectResultChannel(page, 'observations.tsv', 'front_leading_wheelset', /Lateral displacement.*横移/);
   await selectResultChannel(page, 'observations.tsv', 'front_leading_wheelset', /Yaw angle.*摇头角/);
   const lateral = page.getByRole('img', { name: /Lateral displacement/ });

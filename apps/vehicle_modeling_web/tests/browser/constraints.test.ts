@@ -43,10 +43,10 @@ test('the four bars show their pin under Constraints, refuse a second pin until 
   const job = page.getByRole('region', { name: 'Job 任务' });
   await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
-  const directory = await job.locator('code').innerText();
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  const directory = (await page.locator('.result-location code').textContent())!;
   assert.match(await readFile(join(directory, 'COMPLETE'), 'utf8'), /^\d+ samples\n$/);
 
-  await job.getByRole('button', { name: 'View results 查看结果' }).click();
   const title = 'Joint reaction force X 关节反力 X 分量';
   await selectResultChannel(page, 'joint_reactions.tsv', 'coupler_pin', title);
   await page.locator('figcaption').getByText(title, { exact: true }).waitFor();

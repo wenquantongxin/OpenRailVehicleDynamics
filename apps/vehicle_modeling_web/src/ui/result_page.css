@@ -39,7 +39,7 @@
 .run-history .folder-browser { margin: 16px 0; }
 .run-management, .run-select-all { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .run-select-all { gap: 4px; cursor: pointer; }
-.run-history input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+.run-history input[type=checkbox], .playback-loop input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
 .result-manual { margin-right: auto; }
 .result-manual[open] { flex: 1; min-width: min(320px, 100%); }
 .run-list .run-check { width: 32px; padding-right: 0; }
@@ -163,6 +163,7 @@
 }
 .playback-disclosure::before { content: '▸'; display: inline-block; margin-right: 6px; }
 .playback-disclosure[aria-expanded=true]::before { transform: rotate(90deg); }
+.playback-loop { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .playback-frame { margin-left: auto; color: var(--ink2); }
 .playback-frame output, .result-sample-time output, .result-plot figcaption output {
   font: 12px var(--mono); color: var(--ink0);

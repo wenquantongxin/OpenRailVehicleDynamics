@@ -8,7 +8,7 @@ import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_li
 import { modelingServerCommandChannel } from '../../src/service/modeling_server_command_channel.ts';
 import { readProperties } from '../../src/service/vehicle_modeling_service_protocol.ts';
 import { formatResultTime, formatResultValue } from '../../src/ui/result_display_format.ts';
-import { modelingBrowser, selectResultChannel, openMessages } from './modeling_browser.ts';
+import { editNumber, hasUnsavedChanges, modelingBrowser, selectResultChannel, openMessages, saveProject } from './modeling_browser.ts';
 import { openThreeCarProject, pickMiddleBogie } from './three_car_fixture.ts';
 
 async function frameAt(page: Page, seconds: number) {
@@ -31,9 +31,7 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
   const interval = page.locator('[data-property="frame_period_seconds"] input');
-  await interval.fill('0.009999999');
-  await interval.press('Enter');
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
+  await editNumber(interval, '0.009999999');
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Compute 计算' }).click();
@@ -43,8 +41,8 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
     const { command } = request.postDataJSON();
     if (command !== 'read_sample') reads.push(command);
   });
-  const published = await jobs.locator('code').innerText();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
+  const published = (await page.locator('.result-location code').textContent())!;
   const playback = page.getByRole('region', { name: 'Playback 回放' });
   const canvas = playback.locator('canvas');
   const sceneOnly = await canvas.boundingBox();
@@ -184,9 +182,7 @@ test('reopening a run after saving new geometry and a new line shows the archive
   await search.fill('carbody_shell');
   await page.locator('[data-element$=":carbody_shell"] .row-label').click();
   const length = page.locator('[data-property="size_meters"] input').first();
-  await length.fill('6');
-  await length.press('Enter');
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
+  await editNumber(length, '6');
   await search.fill('');
   await page.locator('[data-row="track"] .row-label').click();
   await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
@@ -196,8 +192,7 @@ test('reopening a run after saving new geometry and a new line shows the archive
     response.request().postDataJSON().command === 'replace_track_geometry');
   await replace.getByRole('button', { name: /Apply/ }).click();
   assert.ok((await (await changed).json()).ok);
-  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
+  await saveProject(page);
   const edited = await project();
   assert.notDeepEqual(edited.run.track.geometry, original.run.track.geometry);
   assert.notDeepEqual(edited.model.visual_definition, original.model.visual_definition);
@@ -230,9 +225,7 @@ test('the second car retains its own station through undo, redo and save as', as
   const originalPeers = await peers();
   const original = await position('car_2');
   assert.ok(Array.isArray(original));
-  await station.fill('-15');
-  await station.press('Enter');
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
+  await editNumber(station, '-15');
   assert.deepEqual(await position('car_2'), [-15, ...original.slice(1)]);
   assert.deepEqual(await peers(), originalPeers);
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
@@ -254,7 +247,7 @@ test('the second car retains its own station through undo, redo and save as', as
 });
 
 test('opening the three-car project checks and runs the train, then plays it on the wheelset timeline', async (t) => {
-  const { page, canvas, bogie, address } = await openThreeCarAndPickBogie(t);
+  const { page, origin, canvas, bogie, address } = await openThreeCarAndPickBogie(t);
   // The same point picks the individual part once the tree highlights its body.
   await page.locator('[data-element="rigid_body:car_2/carbody"] .row-label').click();
   await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();
@@ -265,13 +258,11 @@ test('opening the three-car project checks and runs the train, then plays it on 
   await page.locator('[data-subject="settings/wheel"] .row-label').click();
   const radius = page.locator('[data-property="nominal_rolling_radius_meters"] input');
   assert.equal(await radius.inputValue(), '0.42');
-  await radius.fill('0.42001');
-  await radius.press('Enter');
-  const dirty = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
-  await dirty.waitFor();
+  await editNumber(radius, '0.42001');
+  assert.equal(await hasUnsavedChanges(origin), true);
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
-  await dirty.waitFor({ state: 'hidden' });
-  assert.equal(await radius.inputValue(), '0.42');
+  await page.locator('[data-property="nominal_rolling_radius_meters"] input[value="0.42"]').waitFor();
+  assert.equal(await hasUnsavedChanges(origin), false);
 
   await page.locator('[data-subject="settings/contact_computation"] .row-label').click();
   assert.equal(await page.locator('[data-property="profile_origin_mode"] select').inputValue(), 'profile_coordinate');

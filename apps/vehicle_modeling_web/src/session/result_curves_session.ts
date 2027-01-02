@@ -51,6 +51,7 @@ export interface ResultCurvesState extends FileFolder {
   scene: RecordedScene | null;
   frame: RecordedSceneFrame | null;
   speed: number;
+  loop: boolean;
   playing: boolean;
   opening: boolean;
   error: string | null;
@@ -86,7 +87,7 @@ export class ResultCurvesSession {
   private current: ResultCurvesState = {
     results: [], root: '', folder: '', folders: [], listing: false, listError: null, directory: '', run: null, tables: new Map(), selected: [],
     extent: [0, 0], window: [0, 0], cursor: 0, opening: false, error: null,
-    hasScene: false, scene: null, frame: null, speed: 1, playing: false,
+    hasScene: false, scene: null, frame: null, speed: 1, loop: false, playing: false,
   };
 
   constructor(send: SendCommand) {
@@ -285,11 +286,22 @@ export class ResultCurvesSession {
     this.publish({ speed });
   }
 
+  setLoop(loop: boolean) {
+    this.publish({ loop });
+  }
+
   async advancePlayback(elapsedSeconds: number) {
-    const { playing, speed, cursor, window } = this.current;
+    const { playing, speed, loop, cursor, window } = this.current;
     if (!playing || !this.frameBlock?.frames) return;
     const next = cursor + elapsedSeconds * speed;
-    await this.placeCursor(next, nanoseconds(next) < nanoseconds(window[1]));
+    const tick = nanoseconds(next);
+    const end = nanoseconds(window[1]);
+    if (loop && tick >= end && window[0] < window[1]) {
+      const start = nanoseconds(window[0]);
+      const wrapped = start + (tick - end) % (end - start);
+      return this.placeCursor(wrapped / nanosecondsPerSecond, true);
+    }
+    await this.placeCursor(next, tick < end);
   }
 
   private async placeCursor(seconds: number, playing: boolean, window = this.current.window) {

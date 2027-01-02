@@ -65,11 +65,4 @@ test('toolbar hints show bilingual names and shortcuts on hover and keyboard foc
   await hint('Check passed 检查通过');
   const box = (await tip.boundingBox())!;
   assert.ok(box.x >= 0 && box.x + box.width <= 1000 && box.y >= 0 && box.y + box.height <= 810);
-  await bar.locator('.edited-name').hover();
-  await hint('New project 新工程 · single_body');
-  const mass = page.locator('[data-property="mass_kilograms"] input');
-  await mass.fill(String(Number(await mass.inputValue()) + 1));
-  await mass.press('Enter');
-  await bar.getByRole('status', { name: 'Unsaved changes 未保存的更改' }).hover();
-  await hint('Unsaved changes 未保存的更改');
 });

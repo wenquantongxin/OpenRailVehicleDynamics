@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Locator, Page } from 'playwright-core';
 
-import { modelingBrowser, selectResultChannel, openMessages } from './modeling_browser.ts';
+import { editNumber, modelingBrowser, selectResultChannel, openMessages, saveProject } from './modeling_browser.ts';
 
 function numericValues(inputs: Locator) {
   return inputs.evaluateAll(fields => fields.map(field => {
@@ -26,12 +26,8 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   await cores.press('Enter');
   const frameInterval = page.locator('[data-property="frame_period_seconds"] input');
   assert.equal(await frameInterval.inputValue(), '0.05');
-  await frameInterval.fill('1.000000001');
-  await frameInterval.press('Enter');
-  const unsaved = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
-  await unsaved.waitFor();
-  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await unsaved.waitFor({ state: 'hidden' });
+  await editNumber(frameInterval, '1.000000001');
+  await saveProject(page);
   const saved = JSON.parse(await readFile(join(directory, file), 'utf8')).run.simulation;
   assert.equal(saved.frame_period_nanoseconds, 1_000_000_001);
   assert.equal(saved.core_count, 3);
@@ -111,7 +107,8 @@ async function runVtt(page: Page, method: string) {
   const job = page.getByRole('region', { name: 'Job 任务' });
   await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
-  const directory = await job.locator('code').innerText();
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  const directory = (await page.locator('.result-location code').textContent())!;
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '201 samples\n');
   const settings = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8')).numerical_execution_contract;
   const performance = JSON.parse(await readFile(join(directory, 'performance.json'), 'utf8'));
@@ -119,7 +116,6 @@ async function runVtt(page: Page, method: string) {
   assert.ok(!('series_force_absolute_tolerance_newtons' in settings));
   assert.equal(performance.integrator_recipe_identifier, method);
 
-  await job.getByRole('button', { name: 'View results 查看结果' }).click();
   await selectResultChannel(page, 'continuous_states.tsv', 'car1_fl_tyre', 'Lateral force 横向力');
   await page.getByRole('img', { name: 'Lateral force 横向力' }).locator('polyline').waitFor({ state: 'attached' });
   await page.getByRole('region', { name: 'Playback 回放' }).locator('canvas').waitFor();

@@ -17,11 +17,11 @@ export function RunStatus({ status }: { status: ProjectJob['status'] | WebRun['s
   return <strong className={`run-status ${status}`}><BilingualTitleText title={titles[status]} /></strong>;
 }
 
-export function RunTime({ start, short = false }: { start: string; short?: boolean }) {
+export function RunTime({ start }: { start: string }) {
   const date = new Date(start);
   return <time dateTime={start} title={date.toLocaleString()}>
-    {!short && date.toLocaleDateString('sv-SE') + ' '}
-    {date.toLocaleTimeString('en-GB', short ? undefined : {
+    {date.toLocaleDateString('sv-SE')}{' '}
+    {date.toLocaleTimeString('en-GB', {
       hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
     })}
   </time>;

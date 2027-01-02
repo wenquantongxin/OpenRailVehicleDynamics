@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { editNumber, modelingBrowser, saveProject } from './modeling_browser.ts';
 
 async function selectFrontBogie(page: Page, prefix: string) {
   const address = prefix + 'front_bogie_frame';
@@ -22,12 +22,6 @@ test('edits to the example files are used for both new and imported trains', asy
   const mass = page.locator('[data-property="mass_kilograms"] input');
   const station = page.locator('[data-property="initial_state.position_meters"] input').first();
   const save = page.getByRole('button', { name: 'Save 保存', exact: true });
-  const unsaved = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
-  async function saveExample() {
-    await unsaved.waitFor();
-    await save.click();
-    await unsaved.waitFor({ state: 'hidden' });
-  }
   async function checkTrain(prefix: string) {
     for (const [index, meters] of [7.85, -15, -39.35].entries()) {
       await selectFrontBogie(page, `${prefix}car_${index + 1}/`);
@@ -51,21 +45,21 @@ test('edits to the example files are used for both new and imported trains', asy
   await start.getByRole('button', { name: 'Open file 打开文件' }).click();
   await selectFrontBogie(page, 'car_2/');
   assert.equal(await station.inputValue(), '-15.750000000000002');
-  await station.fill('-15');
-  await station.press('Enter');
-  await saveExample();
+  await editNumber(station, '-15');
+  await saveProject(page);
 
   await showStart.click();
   await start.getByLabel(/File on server/).fill(singleCar);
+  const opening = page.waitForResponse(response => response.url().endsWith('/api/command') &&
+    response.request().postDataJSON().command === 'open_vehicle_project');
   await start.getByRole('button', { name: 'Open file 打开文件' }).click();
   await selectFrontBogie(page, '');
-  assert.equal(await page.getByRole('banner').locator('.edited-name').innerText(), singleCar);
+  assert.equal((await (await opening).json()).result.source_file, singleCar);
   assert.equal(await page.locator('canvas, .check-chip').count(), 0);
   assert.ok(await save.isEnabled());
   assert.equal(await mass.inputValue(), '8900');
-  await mass.fill('8950');
-  await mass.press('Enter');
-  await saveExample();
+  await editNumber(mass, '8950');
+  await saveProject(page);
 
   await showStart.click();
   await start.locator('.open-choice').filter({ hasText: train }).click();
@@ -74,7 +68,7 @@ test('edits to the example files are used for both new and imported trains', asy
   await page.getByRole('searchbox').fill('');
   await showStart.click();
   await start.getByRole('button', { name: /Empty rail project/ }).click();
-  await page.locator('header .edited-name').filter({ hasText: 'empty_rail' }).waitFor();
+  await start.waitFor({ state: 'detached' });
   await page.locator('[data-row="subsystems"]').getByRole('button', { name: 'Add instance 添加实例' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add instance' });
   await dialog.getByLabel('Name 名称').fill('train');

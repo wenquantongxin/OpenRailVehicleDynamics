@@ -32,10 +32,10 @@ test('the road vehicle starting point displays the three VTT bodies and twelve w
   const job = page.getByRole('region', { name: 'Job 任务' });
   await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
-  const directory = await job.locator('code').innerText();
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  const directory = (await page.locator('.result-location code').textContent())!;
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '2001 samples\n');
 
-  await job.getByRole('button', { name: 'View results 查看结果' }).click();
   for (const [table, object, title] of [
     ['tyre_observations.tsv', 'car1_fl_tyre', 'Normal force 法向力'],
     ['continuous_states.tsv', 'car1_fl_tyre', 'Lateral force 横向力'],

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser, selectResultChannel, openMessages } from './modeling_browser.ts';
+import { modelingBrowser, selectResultChannel, openMessages, saveProject } from './modeling_browser.ts';
 import { pickMiddleBogie, readJson } from './three_car_fixture.ts';
 
 async function addFromExample(page: Page, name: string, example: string, row = 'subsystems') {
@@ -60,7 +60,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   await page.locator('[data-element="rigid_body:body"]').waitFor();
   await page.getByRole('button', { name: /New \/ Open/ }).click();
   await empty.click();
-  await page.locator('header .edited-name').filter({ hasText: 'empty_rail' }).waitFor();
+  await page.locator('.open-card').waitFor({ state: 'detached' });
   assert.equal(await page.locator('[data-element^="rigid_body:"]').count(), 0);
 
   const recipe = (await readJson(join(bundledDataRoot, 'vehicle_library/gz18/consists/three_car.json'))).model;
@@ -196,8 +196,7 @@ test('create and attach objects in the middle car and connect descendant frames 
   await add.getByRole('button', { name: 'Add 添加' }).click();
   await selected(scope + '/sensor').waitFor();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
-  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
+  await saveProject(page);
 
   const [train] = (await readJson(file)).model.subsystems;
   assert.deepEqual(train.model.vehicle_definition.force_elements.at(-1), extra);

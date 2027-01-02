@@ -3,7 +3,7 @@ import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser } from './modeling_browser.ts';
+import { editNumber, hasUnsavedChanges, modelingBrowser } from './modeling_browser.ts';
 
 test('import station and value columns, plot both gauge curves and retain the import through save and undo', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
@@ -67,22 +67,18 @@ test('import station and value columns, plot both gauge curves and retain the im
   const originalDuration = await duration.inputValue();
   const passed = page.getByRole('button', { name: /Check passed 检查通过/ });
   const stale = page.locator('.stale-badge');
-  const unsaved = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
   const requireCurrent = async (seconds: string) => {
-    assert.equal(await duration.inputValue(), seconds);
+    await page.locator(`[data-property="duration_seconds"] input[value="${seconds}"]`).waitFor();
+    assert.equal(await hasUnsavedChanges(origin), seconds !== originalDuration);
     assert.ok(await passed.isVisible());
     assert.equal(await stale.isVisible(), false);
   };
 
-  await duration.fill('2');
-  await duration.press('Enter');
-  await unsaved.waitFor();
+  await editNumber(duration, '2');
   await requireCurrent('2');
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
-  await unsaved.waitFor({ state: 'hidden' });
   await requireCurrent(originalDuration);
   await page.getByRole('button', { name: /Redo 重做/ }).click();
-  await unsaved.waitFor();
   await requireCurrent('2');
 });
 

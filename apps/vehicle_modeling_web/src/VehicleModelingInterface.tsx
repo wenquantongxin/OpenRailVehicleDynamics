@@ -163,7 +163,7 @@ export function VehicleModelingInterface() {
         state={state}
         onShowResults={() => showResults()}
         onReturn={showingResults ? () => setShowingResults(null) : undefined}
-        jobs={((!state.modelOnly && state.vehicle !== null) || state.job !== null) && <JobControls key={state.job?.job_id} job={state.job} refusal={state.commandRefusal}
+        jobs={((!state.modelOnly && state.vehicle !== null) || state.job !== null) && <JobControls job={state.job} refusal={state.commandRefusal}
           canRun={state.vehicle !== null && !state.choosingWhatToOpen && !state.modelOnly}
           busy={state.jobActionPending || state.opening !== null || state.failure !== null}
           onViewResults={showResults}

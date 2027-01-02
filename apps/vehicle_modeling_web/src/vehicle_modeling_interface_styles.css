@@ -33,7 +33,6 @@
   --alert-line: rgba(164, 80, 74, 0.35);
   --alert-tint: rgba(164, 80, 74, 0.08);
   --stale: #735c2d;
-  --unsaved: #7a5c25;
   --axis-x: #c0564a;
   --axis-y: #4f9668;
   --axis-z: #4a72b8;
@@ -480,33 +479,6 @@ input {
 }
 
 .file-actions { flex: none; }
-.edited-project {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 18vw;
-  font: 600 12.5px var(--mono);
-}
-.edited-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.unsaved-mark {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 18px;
-  height: 24px;
-}
-.unsaved-mark::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--unsaved);
-}
 
 /* ---------- component tree ---------- */
 
@@ -1824,13 +1796,6 @@ table.value.curve {
   min-width: 0;
   padding: 0 4px;
 }
-.job-name {
-  max-width: min(16vw, 220px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 600 12px var(--mono);
-}
 .run-status { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; font-size: 12px; }
 .run-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .run-status .zh { font-weight: 400; color: inherit; }
@@ -1839,10 +1804,9 @@ table.value.curve {
 .run-status.failed { color: var(--alert-deep); }
 .run-status.stopped_by_constraints { color: var(--stale); }
 .run-status.cancelled { color: var(--ink2); }
-.run-progress, .job-controls time { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.run-progress { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .run-progress progress { width: 5em; height: .5em; accent-color: var(--accent); }
-.job-controls time { color: var(--ink2); }
-.job-controls .action-refusal, .job-notice, .job-details {
+.job-controls .action-refusal, .job-notice {
   order: 1;
   flex-basis: 100%;
   min-width: 0;
@@ -1852,7 +1816,6 @@ table.value.curve {
   font-size: 12px;
 }
 .job-notice { max-height: 18vh; overflow: auto; color: var(--alert-deep); white-space: pre-wrap; }
-.job-details:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .run-path code { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--ink1); user-select: all; }
 .run-path .icon-button { height: 24px; vertical-align: middle; color: var(--accent-deep); }
 .run-path [role=status] { font-size: 12px; color: var(--ink2); }

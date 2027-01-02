@@ -7,7 +7,7 @@ import type { Mesh, MeshStandardMaterial } from 'three';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import type { RecordedScene } from '../../src/service/recorded_scene.ts';
-import { modelingBrowser, observeRenderedScene, type RenderedCanvas } from './modeling_browser.ts';
+import { modelingBrowser, observeRenderedScene, type RenderedCanvas, saveProject } from './modeling_browser.ts';
 import { readJson } from './three_car_fixture.ts';
 
 // The original cube and the new sphere share a style. Read both materials
@@ -58,8 +58,7 @@ test('a swatch edits only its own part, and playback keeps the colour recorded f
   assert.ok(await choice('Burnt orange 焦橙').evaluate(input => input === document.activeElement));
   await choice(jade).check();
   await choice(follows).check();
-  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByRole('status', { name: /Unsaved changes/ }).waitFor({ state: 'hidden' });
+  await saveProject(page);
   assert.ok((await readJson(file)).model.visual_definition.parts.every((p: object) => !('color' in p)));
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await grid.getByRole('radio', { name: jade, checked: true }).waitFor();

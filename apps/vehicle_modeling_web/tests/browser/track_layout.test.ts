@@ -34,7 +34,7 @@ test('the last starting point is reachable at both window sizes and IRW opens wi
     assert.equal(basename(run.track.geometry.data_file), 'straight_level_2000m.json');
     assert.equal(basename(run.track.cross_section.data_file), 'standard_gauge.json');
     await card.waitFor({ state: 'hidden' });
-    await page.getByRole('banner').getByText('IRW', { exact: true }).waitFor();
+    await page.locator('[data-element="rigid_body:wheel_ff_l"]').waitFor();
   }
 });
 

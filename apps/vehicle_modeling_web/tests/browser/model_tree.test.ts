@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page, Request } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, saveProject } from './modeling_browser.ts';
 import { openThreeCarProject, readJson } from './three_car_fixture.ts';
 
 const originTitle = 'World origin 世界原点';
@@ -94,8 +94,7 @@ test('a nested joint stores the global world name and follows a local marker thr
   await change.waitFor({ state: 'hidden' });
 
   const savedJoints = async () => {
-    await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-    await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
+    await saveProject(page);
     return (await readJson(file)).model.subsystems[0].model.vehicle_definition.weld_joints;
   };
   assert.equal((await savedJoints())[0].parent_frame_name, 'world');
@@ -167,7 +166,7 @@ test('picking or creating opens properties and only the panel button collapses t
   await panel.locator('.panel-empty').waitFor();
   await page.getByRole('button', { name: /New \/ Open/ }).click();
   await page.getByRole('button', { name: /Empty rail project/ }).click();
-  await page.locator('header .edited-name').filter({ hasText: 'empty_rail' }).waitFor();
+  await page.locator('.open-card').waitFor({ state: 'detached' });
   await expand.waitFor();
 });
 
@@ -225,8 +224,7 @@ test('a spring stays in its car while picking, browsing and closing the properti
 
   await form.getByRole('button', { name: 'Create 创建' }).click();
   await page.locator('.selection-name').filter({ hasText: 'car_2/' + spring }).waitFor();
-  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
+  await saveProject(page);
   const stored = [];
   for (const car of (await readJson(file)).model.subsystems) {
     for (const force of car.model.vehicle_definition.force_elements) {
@@ -448,8 +446,7 @@ test('a time table is one edit on creation or replacement and survives refusal, 
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   await property.locator('button:focus').waitFor();
-  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByRole('status', { name: /Unsaved changes/ }).waitFor({ state: 'hidden' });
+  await saveProject(page);
   const saved = await readJson(join(directory, file));
   assert.deepEqual(saved.model.vehicle_definition.force_elements[0].force_newtons, {
     interpolation: 'natural_cubic', points: [{ time_seconds: -1, value: .5 }, { time_seconds: .10000000025, value: -20 }],
