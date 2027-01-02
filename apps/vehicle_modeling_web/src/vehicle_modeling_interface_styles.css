@@ -2411,15 +2411,16 @@ button.check-warning:hover {
   position: relative;
 }
 
-/* Keep the right end clear for a thumbnail. Long titles can wrap. */
+/* The thumbnail and the independent details button share the right end. */
 .open-choice {
+  position: relative;
   display: flex;
   align-items: center;
   align-content: center;
   flex-wrap: wrap;
-  gap: 5px 8px;
+  gap: 5px 6px;
   min-height: 88px;
-  padding: 9px 88px 9px 14px;
+  padding: 9px 103px 9px 12px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--field);
@@ -2428,26 +2429,29 @@ button.check-warning:hover {
   cursor: pointer;
 }
 
+.open-choice img {
+  position: absolute;
+  right: 23px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 80px;
+  height: 60px;
+  pointer-events: none;
+}
+
 .open-choice .choice-title { display: contents; }
 .open-choice .en { flex-basis: 100%; font-size: 14px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
-.open-choice .zh { font-size: 12px; }
-.open-choice .choice-tag {
-  padding: 1px 5px;
-  border-radius: var(--radius);
-  font: 600 12px var(--mono);
-  background: var(--accent-tint);
-  color: var(--accent-deep);
-}
+.open-choice .zh,
+.open-choice .choice-tag { font-size: 12px; color: var(--ink2); }
 
 .choice-info {
   position: absolute;
-  right: 4px;
-  top: 4px;
+  right: 0;
+  top: 0;
+  min-width: 24px;
+  padding: 0;
+  height: 24px;
   color: var(--ink2);
-}
-
-@container (max-width: 300px) {
-  .open-choice { padding-right: 36px; }
 }
 
 .open-choice:hover,

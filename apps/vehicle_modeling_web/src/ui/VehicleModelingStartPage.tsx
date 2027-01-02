@@ -71,6 +71,7 @@ export function VehicleModelingStartPage(props: {
                       <div key={point.name} className="template-choice">
                         <Tooltip text={`${point.description.en}\n${point.description.zh}\n${point.name}`}>{trigger =>
                           <button type="button" {...trigger} className="open-choice" onClick={() => props.onOpen(start)}>
+                            <img src={`/starting-points/${point.thumbnail}`} alt="" onError={event => { event.currentTarget.hidden = true; }} />
                             <span className="choice-title"><BilingualTitleText title={point.title} /></span>
                             {/^[A-Z][A-Z0-9]+$/.test(point.name) && <span className="choice-tag">{point.name}</span>}
                           </button>}

@@ -39,6 +39,7 @@ lines.on('line', (line) => {
 const startingPoints: ProjectStartingPointCatalogueEntry[] = [
   {
     name: 'T',
+    thumbnail: 't.png',
     title: { en: 'Template T', zh: '模板 T' },
     description: { en: 'A made-up template.', zh: '虚构模板。' },
     category: { en: 'Made-up', zh: '虚构' },
@@ -46,6 +47,7 @@ const startingPoints: ProjectStartingPointCatalogueEntry[] = [
   },
   {
     name: 'A',
+    thumbnail: 'a.png',
     title: { en: 'Vehicle A', zh: '车辆 A' },
     description: { en: 'A made-up vehicle.', zh: '虚构车辆。' },
     category: { en: 'Other made-up', zh: '其他虚构' },
@@ -177,6 +179,7 @@ test('the starting points with the commands that open them, the folder of projec
   try {
     const offered = await fetchProjectStartingPoints(origin);
     assert.deepEqual(offered.map((entry) => entry.name), startingPoints.map((entry) => entry.name));
+    assert.deepEqual(offered.map((entry) => entry.thumbnail), startingPoints.map((entry) => entry.thumbnail));
     assert.deepEqual(offered.map((entry) => entry.openArguments), startingPoints.map((entry) => entry.open.arguments));
     assert.deepEqual(await (await fetch(`${origin}/api/vehicle_projects_directory`)).json(), { directory: vehicleProjectsDirectory });
     assert.match(await (await fetch(`${origin}/?starting_point=A`)).text(), /modelling/);

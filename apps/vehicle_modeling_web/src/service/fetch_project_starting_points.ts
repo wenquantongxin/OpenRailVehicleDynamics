@@ -1,13 +1,14 @@
 import type { BilingualTitle } from './vehicle_modeling_service_protocol.ts';
 
 // The starting points the modelling server offers a new project, each with its
-// title, its line of description and its category, in the server's order.
+// thumbnail, title, description and category, in the server's order.
 // Each comes with the service command that starts a new project from it and
 // its arguments.
 
 export interface ProjectStartingPoint {
   /** The key of ?starting_point= links. */
   name: string;
+  thumbnail: string;
   title: BilingualTitle;
   description: BilingualTitle;
   /** Only helps to find a starting point. */
@@ -32,12 +33,14 @@ export async function fetchProjectStartingPoints(serverOrigin: string): Promise<
   if (!Array.isArray(listed)) {
     throw new Error('the list of starting points is not a list');
   }
-  return listed.map((entry: { name?: unknown; title?: unknown; description?: unknown; category?: unknown; example_file?: string; open?: { command?: unknown; arguments?: Readonly<Record<string, unknown>> } }) => {
+  return listed.map((entry: { name?: unknown; thumbnail?: unknown; title?: unknown; description?: unknown; category?: unknown; example_file?: string; open?: { command?: unknown; arguments?: Readonly<Record<string, unknown>> } }) => {
     const [title, description, category] = [bilingual(entry.title), bilingual(entry.description), bilingual(entry.category)];
     const openArguments = entry.open?.arguments;
-    if (typeof entry.name !== 'string' || title === null || description === null || category === null || typeof entry.open?.command !== 'string' || typeof openArguments !== 'object' || openArguments === null) {
-      throw new Error('a starting point lacks its name, title, description, category or the command that opens it');
+    if (typeof entry.name !== 'string' || typeof entry.thumbnail !== 'string' || title === null || description === null || category === null ||
+        typeof entry.open?.command !== 'string' || typeof openArguments !== 'object' || openArguments === null) {
+      throw new Error('a starting point lacks its name, thumbnail, title, description, category or the command that opens it');
     }
-    return { name: entry.name, title, description, category, openCommand: entry.open.command, openArguments, exampleFile: entry.example_file };
+    return { name: entry.name, thumbnail: entry.thumbnail, title, description, category,
+      openCommand: entry.open.command, openArguments, exampleFile: entry.example_file };
   });
 }

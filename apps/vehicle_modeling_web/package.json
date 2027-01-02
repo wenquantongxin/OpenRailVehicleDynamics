@@ -6,6 +6,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
+    "generate:thumbnails": "node --experimental-strip-types scripts/generate_starting_point_thumbnails.ts",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\"",
     "test:browser": "node --experimental-strip-types tests/browser/run.ts",
     "serve": "node --experimental-strip-types server/vehicle_modeling_server_command_line.ts",

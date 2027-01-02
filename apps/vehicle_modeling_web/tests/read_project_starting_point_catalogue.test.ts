@@ -9,6 +9,7 @@ import { parseProjectStartingPointCatalogue, readProjectStartingPointCatalogue }
 // People write the catalogue, so it is read strictly and names each offending key.
 
 const texts = {
+  thumbnail: 'example.png',
   title: { en: 'Made-up A', zh: '虚构甲' },
   description: { en: 'A made-up one.', zh: '虚构的。' },
   category: { en: 'Made-up', zh: '虚构' },

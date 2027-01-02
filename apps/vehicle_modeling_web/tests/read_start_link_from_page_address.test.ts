@@ -7,6 +7,7 @@ import { readStartLinkFromPageAddress } from '../src/session/read_start_link_fro
 const startingPoints: ProjectStartingPoint[] = [
   {
     name: 'A',
+    thumbnail: 'a.png',
     title: { en: 'Starting point A', zh: '起点 A' },
     description: { en: 'A made-up one.', zh: '虚构的。' },
     category: { en: 'Made-up', zh: '虚构' },

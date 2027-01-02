@@ -57,8 +57,9 @@
 //     Requests to that service are exchanged one line at a time. A request whose Origin
 //     names another host than its Host is refused with 403.
 //   GET /api/project_starting_points
-//     [{"name", "title", "description", "category", "open": {"command",
-//     "arguments"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
+//     [{"name", "thumbnail", "title", "description", "category", "open": {"command",
+//     "arguments"}}, ...] in catalogue order. "thumbnail" names a PNG under
+//     /starting-points/. Each text has "en" and "zh" entries. "open" is
 //     the service command that starts a new project from the starting point,
 //     new_project_from_template or new_project_from_example, with absolute paths.
 //     An example supplies its example_file for importing a subsystem instance.

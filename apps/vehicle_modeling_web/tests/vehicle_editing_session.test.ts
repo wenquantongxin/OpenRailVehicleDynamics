@@ -18,6 +18,7 @@ const projectsDirectory = '/fake/projects';
 /** A starting point of a vehicle's own files, which the service opens by the command the server gives with it. */
 const vehicle: ProjectStartingPoint = {
   name: 'FAKE',
+  thumbnail: 'fake.png',
   title: { en: 'Fake vehicle', zh: '假车辆' },
   description: { en: 'A made-up vehicle.', zh: '虚构车辆。' },
   category: { en: 'Made-up things', zh: '虚构之物' },
@@ -33,6 +34,7 @@ const vehicle: ProjectStartingPoint = {
 /** A starting point of a template, a project file kept elsewhere. */
 const template: ProjectStartingPoint = {
   name: 'MADE_UP_TEMPLATE',
+  thumbnail: 'template.png',
   title: { en: 'Made-up template', zh: '虚构模板' },
   description: { en: 'A made-up template.', zh: '虚构模板。' },
   category: { en: 'Other made-up things', zh: '其他虚构之物' },

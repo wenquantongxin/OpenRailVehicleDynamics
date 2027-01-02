@@ -2,6 +2,7 @@
   "starting_points": [
     {
       "name": "single_body",
+      "thumbnail": "single_body.png",
       "title": { "en": "Single rigid body", "zh": "单个刚体" },
       "description": { "en": "Free cube, 1 m per side, 1 kg.", "zh": "自由立方体，边长 1 m，质量 1 kg。" },
       "category": { "en": "General", "zh": "通用" },
@@ -9,6 +10,7 @@
     },
     {
       "name": "double_pendulum",
+      "thumbnail": "double_pendulum.png",
       "title": { "en": "Double pendulum", "zh": "双摆" },
       "description": { "en": "Two identical ones, started 0.001 rad apart. Together at first, they part after about 4 s.", "zh": "两台相同的双摆，起步角只差 0.001 rad。起初同步，约 4 s 后各走各的。" },
       "category": { "en": "Mechanisms", "zh": "机构" },
@@ -16,6 +18,7 @@
     },
     {
       "name": "thrown_wing_nut",
+      "thumbnail": "thrown_wing_nut.png",
       "title": { "en": "Thrown wing nut", "zh": "抛起的蝶形螺母" },
       "description": { "en": "Thrown up spinning about its stem, it turns over in flight by itself.", "zh": "绕杆身旋转着抛起，在空中自己翻身。" },
       "category": { "en": "Mechanisms", "zh": "机构" },
@@ -23,6 +26,7 @@
     },
     {
       "name": "spring_four_bar",
+      "thumbnail": "spring_four_bar.png",
       "title": { "en": "Four-bar linkage with a spring", "zh": "弹簧四连杆" },
       "description": { "en": "The simplest closed loop: a pin joins three rods and the ground into a ring. Change the damping and watch the swing and the force in the pin.", "zh": "最简单的闭合回路：一个销把三根杆和机架连成环。改阻尼，看摆动和销上的力怎样变。" },
       "category": { "en": "Mechanisms", "zh": "机构" },
@@ -30,6 +34,7 @@
     },
     {
       "name": "pantograph",
+      "thumbnail": "pantograph.png",
       "title": { "en": "Pantograph", "zh": "受电弓" },
       "description": { "en": "Two loops and one freedom. A spring raises the arms; the head rises by up to 1.8 m, almost straight and level.", "zh": "两个回路、一个自由度。弹簧把臂托起，弓头最高升起约 1.8 m，近乎直线并保持水平。" },
       "category": { "en": "Mechanisms", "zh": "机构" },
@@ -37,6 +42,7 @@
     },
     {
       "name": "orthogonal_sliders",
+      "thumbnail": "orthogonal_sliders.png",
       "title": { "en": "Orthogonal sliders", "zh": "正交双滑块" },
       "description": {
         "en": "Two sliders stay a fixed distance apart. Watch the link pull and push.",
@@ -47,6 +53,7 @@
     },
     {
       "name": "geared_pendulum",
+      "thumbnail": "geared_pendulum.png",
       "title": { "en": "Geared pendulum", "zh": "齿轮摆" },
       "description": {
         "en": "The small wheel turns three times as far in the opposite direction.",
@@ -57,6 +64,7 @@
     },
     {
       "name": "rectangular_bricard",
+      "thumbnail": "rectangular_bricard.png",
       "title": { "en": "Rectangular Bricard linkage", "zh": "矩形 Bricard 六杆环" },
       "description": {
         "en": "Six hinges let a loop of bars fold in space under gravity.",
@@ -67,6 +75,7 @@
     },
     {
       "name": "Stand",
+      "thumbnail": "humanoid.png",
       "title": { "en": "Standing", "zh": "站立" },
       "description": { "en": "Fifteen motors hold a standing pose. Compare the loads at the four contact points under each foot.", "zh": "15 台电机维持站姿。比较每只脚下四个接触点的载荷。" },
       "category": { "en": "Humanoid", "zh": "人形机器人" },
@@ -74,6 +83,7 @@
     },
     {
       "name": "Push",
+      "thumbnail": "humanoid.png",
       "title": { "en": "Response to a push", "zh": "受推" },
       "description": { "en": "A forward push acts on the torso for 0.4 s. Watch the load shift under the feet as the robot recovers.", "zh": "向前推躯干 0.4 s。观察机器人恢复站姿时足底载荷怎样转移。" },
       "category": { "en": "Humanoid", "zh": "人形机器人" },
@@ -81,6 +91,7 @@
     },
     {
       "name": "Squat",
+      "thumbnail": "humanoid.png",
       "title": { "en": "Squatting", "zh": "下蹲" },
       "description": { "en": "Motor commands vary with time. Follow the knee angles and torso height as the robot squats and rises.", "zh": "电机指令随时间变化。观察下蹲和起身时的膝关节转角与躯干高度。" },
       "category": { "en": "Humanoid", "zh": "人形机器人" },
@@ -88,6 +99,7 @@
     },
     {
       "name": "Walk",
+      "thumbnail": "humanoid.png",
       "title": { "en": "Walking", "zh": "步行" },
       "description": { "en": "The robot takes six steps and stops. Compare the forces under both feet as each foot lifts and lands.", "zh": "机器人走六步后停下。比较抬脚和落脚时左右脚的支承力。" },
       "category": { "en": "Humanoid", "zh": "人形机器人" },
@@ -95,6 +107,7 @@
     },
     {
       "name": "empty_rail",
+      "thumbnail": "empty_rail.png",
       "title": { "en": "Empty rail project", "zh": "空轨道工程" },
       "description": { "en": "2,000 m of straight, level, standard-gauge track. Add subsystems to build the model.", "zh": "2000 m 平直线路，标准轨距。添加子系统组合模型。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
@@ -102,6 +115,7 @@
     },
     {
       "name": "GZ18",
+      "thumbnail": "gz18.png",
       "title": { "en": "Bogie vehicle with rigid wheelsets", "zh": "刚性轮对转向架车辆" },
       "description": { "en": "Four wheelsets, eight wheel–rail contacts.", "zh": "四个轮对，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
@@ -122,6 +136,7 @@
     },
     {
       "name": "three_car",
+      "thumbnail": "three_car.png",
       "title": { "en": "Three-car train", "zh": "三车编组" },
       "description": { "en": "Three cars connected by two couplers.", "zh": "三辆车由两个车钩连接。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
@@ -136,6 +151,7 @@
     },
     {
       "name": "IRW",
+      "thumbnail": "irw.png",
       "title": { "en": "Bogie vehicle with independently rotating wheels", "zh": "独立旋转车轮转向架车辆" },
       "description": { "en": "Four axle bridges, eight wheel–rail contacts.", "zh": "四根轴桥，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
@@ -156,6 +172,7 @@
     },
     {
       "name": "empty_road",
+      "thumbnail": "empty_road.png",
       "title": { "en": "Empty road project", "zh": "空路面工程" },
       "description": { "en": "Level road. Add bodies to build the vehicle.", "zh": "平直路面。添加刚体搭建车辆。" },
       "category": { "en": "Road vehicle", "zh": "道路车辆" },
@@ -163,6 +180,7 @@
     },
     {
       "name": "VTT",
+      "thumbnail": "vtt.png",
       "title": { "en": "Three-module virtual track train", "zh": "三模块虚拟轨道列车" },
       "description": { "en": "Three modules connected by two ball joints, with twelve tyres in total.", "zh": "三个模块由两个球铰相连，共十二个轮胎。" },
       "category": { "en": "Road vehicle", "zh": "道路车辆" },

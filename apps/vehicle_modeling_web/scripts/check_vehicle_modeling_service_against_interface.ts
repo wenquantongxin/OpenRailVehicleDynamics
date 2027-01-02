@@ -105,6 +105,7 @@ async function vehicleWithMissingWheel(directory: string, source: ProjectStartin
   await writeFile(file, JSON.stringify(document));
   return {
     name: 'IRW_WITH_MISSING_WHEEL',
+    thumbnail: source.thumbnail,
     title: { en: 'IRW with a missing wheel', zh: '车轮缺失的 IRW' },
     description: { en: 'A wheel interface names a missing body.', zh: '车轮接口引用的刚体缺失。' },
     category: { en: 'Checks', zh: '检查' },

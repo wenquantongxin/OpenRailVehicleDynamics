@@ -6,6 +6,8 @@ import type { BilingualTitle } from '../src/service/vehicle_modeling_service_pro
 /** Template and settings paths are relative to the catalogue; example files and mechanisms belong to the data root. */
 export interface ProjectStartingPointCatalogueEntry {
   name: string;
+  /** PNG file name under the web application's starting-points directory. */
+  thumbnail: string;
   title: BilingualTitle;
   description: BilingualTitle;
   category: BilingualTitle;
@@ -97,12 +99,15 @@ export function parseProjectStartingPointCatalogue(catalogueText: string, catalo
   const catalogue = fieldsOf(listed, ['starting_points'], 'the file');
   const names = new Set<string>();
   return list(catalogue.starting_points, 'starting_points').map((entry, index): ProjectStartingPointCatalogueEntry => {
-    const fields = fieldsOf(entry, ['name', 'title', 'description', 'category', 'source'], `entry ${index}`);
+    const fields = fieldsOf(entry, ['name', 'thumbnail', 'title', 'description', 'category', 'source'], `entry ${index}`);
     const name = text(fields['name'], `entry ${index}.name`);
     if (names.has(name)) throw refused(`'${name}'`, 'is listed twice');
     names.add(name);
+    const thumbnail = text(fields.thumbnail, `${name}.thumbnail`);
+    if (!/^[A-Za-z0-9_-]+\.png$/.test(thumbnail)) throw refused(`${name}.thumbnail`, 'must be a PNG file name');
     return {
       name,
+      thumbnail,
       title: bilingual(fields['title'], `${name}.title`),
       description: bilingual(fields['description'], `${name}.description`),
       category: bilingual(fields['category'], `${name}.category`),
