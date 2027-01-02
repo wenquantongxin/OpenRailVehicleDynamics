@@ -26,6 +26,8 @@
 //   --data-root DIRECTORY         data root for library datasets and mechanisms.
 //   --job-command PATH           project worker executable (default orvd_simulate_project on PATH)
 //   --result-command PATH        results reader (default orvd_read_simulation_results on PATH)
+//   --assistant-config FILE      optional private provider configuration
+//   --assistant-records DIRECTORY  conversation records, required with --assistant-config
 //   --starting-points FILE       the catalogue of the starting points a new
 //                                project can start from (see
 //                                read_project_starting_point_catalogue.ts);
@@ -88,6 +90,8 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   let servicePath = 'orvd_vehicle_modeling_service';
   let jobCommand: string | undefined;
   let resultCommand: string | undefined;
+  let assistantConfig: string | undefined;
+  let assistantRecords: string | undefined;
   let vehicleProjectsDirectory: string | null = null;
   let host = '127.0.0.1';
   let port = 6651;
@@ -103,6 +107,8 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     if (key === '--service') servicePath = resolve(value);
     else if (key === '--job-command') jobCommand = resolve(value);
     else if (key === '--result-command') resultCommand = resolve(value);
+    else if (key === '--assistant-config') assistantConfig = resolve(value);
+    else if (key === '--assistant-records') assistantRecords = resolve(value);
     else if (key === '--results-root') throw new Error('remove --results-root: results are stored beside each project');
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
     else if (key === '--data-root') dataRoot = resolve(value);
@@ -114,7 +120,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     } else throw new Error(`unknown option ${key}`);
   }
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, jobCommand, resultCommand, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
+  return { servicePath, jobCommand, resultCommand, assistantConfig, assistantRecords, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

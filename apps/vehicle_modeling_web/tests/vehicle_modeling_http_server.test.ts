@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createServer as createViteServer } from 'vite';
 
+import { apiFailure, modelConversation } from '../server/assistant_models.ts';
+import { createAssistantService } from '../server/assistant_service.ts';
 import { readProjectStartingPointCatalogue, type ProjectStartingPointCatalogueEntry } from '../server/read_project_starting_point_catalogue.ts';
 import type { TerminalConversation } from '../server/terminal_conversation.ts';
 import { startVehicleModelingHttpServer } from '../server/vehicle_modeling_http_server.ts';
@@ -110,6 +112,86 @@ function command(origin: string, body: string, signal?: AbortSignal): Promise<Re
 function commandFromPage(target: string, pageOrigin: string, id: number): Promise<Response> {
   return fetch(`${target}/api/command`, { method: 'POST', headers: { Origin: pageOrigin }, body: JSON.stringify({ id, command: 'echo' }) });
 }
+
+test('both model streams pair the page receipt with the tool call and never retry a dropped reply', async t => {
+  const actions = [{ op: 'click', target: 3, value: '' }];
+  const usage = { input_tokens: 10, output_tokens: 5 };
+  const { directory, options } = await serverFiles();
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const assistantConfig = join(directory, 'models.json');
+  const apiKey = 'fixture-secret';
+  await writeFile(assistantConfig, JSON.stringify({
+    anthropic: { model: 'claude-sonnet-5-6', effort: 'medium', api_key: apiKey },
+    openai: { model: 'test-model', effort: 'low', api_key: apiKey },
+  }));
+  const { providers } = await createAssistantService({ ...options, assistantConfig, assistantRecords: join(directory, 'records') });
+  assert.deepEqual(providers, [
+    { provider: 'anthropic', model: 'claude-sonnet-5-6', effort: 'medium' },
+    { provider: 'openai', model: 'test-model', effort: 'low' },
+  ]);
+  for (const { provider, model, effort } of providers) {
+    const requests: string[] = [];
+    let reply = 'tool';
+    const chat = modelConversation(provider, { apiKey, model, effort }, async (_, init) => {
+      requests.push(String(init?.body));
+      if (reply === 'offline') throw new Error('disconnected');
+      if (reply === '400' || reply === '401' || reply === '403') {
+        const error = { type: 'invalid_request_error', message: 'retention setting rejected ' + apiKey };
+        return Response.json({ error }, { status: Number(reply) });
+      }
+      const events = reply === 'refusal' ? [
+        { type: 'message_start', message: { role: 'assistant', content: [], usage } },
+        { type: 'message_delta', delta: { stop_reason: 'refusal' }, usage }, { type: 'message_stop' },
+      ] : provider === 'anthropic' ? [
+        { type: 'message_start', message: { role: 'assistant', content: [], usage } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'abc', name: 'page_actions', input: {} } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ actions }) } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage },
+        { type: 'message_stop' },
+      ] : [{ type: 'response.completed', response: { output: [
+        { type: 'reasoning', summary: [], encrypted_content: 'opaque' },
+        { type: 'function_call', id: 'item', call_id: 'abc', name: 'page_actions', arguments: JSON.stringify({ actions }) },
+      ] } }];
+      return new Response(events.map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''),
+        { headers: { 'Content-Type': 'text/event-stream' } });
+    });
+    chat.add('Open');
+    const respond = () => chat.respond(new AbortController().signal, () => {});
+    const answer = await respond();
+    assert.deepEqual(answer.call, { id: 'abc', actions });
+    assert.ok(!JSON.stringify(answer).includes('opaque'));
+    chat.add('opened', answer.call.id);
+    reply = 'offline';
+    await assert.rejects(respond());
+    assert.equal(requests.length, 2);
+    const request = JSON.parse(requests[1]!);
+    assert.equal(request.model, model);
+    if (provider === 'anthropic') {
+      assert.equal(request.output_config.effort, effort);
+      assert.equal(request.max_tokens, 128000);
+      assert.equal(request.cache_control.type, 'ephemeral');
+      assert.equal(request.messages.at(-1).content[0].tool_use_id, 'abc');
+      reply = 'refusal';
+      assert.match((await respond()).text, /Request declined/);
+      chat.add('A different question');
+    } else {
+      assert.equal(request.reasoning.effort, effort);
+      assert.equal(request.input.at(-3).encrypted_content, 'opaque');
+      assert.equal(request.input.at(-1).call_id, 'abc');
+    }
+    const diagnostic = (error: unknown) => apiFailure(error, apiKey);
+    reply = '400';
+    const message = await respond().catch(diagnostic);
+    assert.equal(typeof message, 'string');
+    assert.match(String(message), /invalid_request_error[\s\S]*retention setting rejected/);
+    assert.ok(!String(message).includes(apiKey));
+    if (provider === 'anthropic') assert.match(JSON.parse(requests.at(-1)!).messages.at(-2).content, /Request declined/);
+    for (reply of ['401', '403']) {
+      assert.equal(await respond().catch(diagnostic), 'Access denied · 请检查密钥和型号权限');
+    }
+  }
+});
 
 test('commands are relayed one at a time, each answered with its own answer line', { timeout: 10000 }, async () => {
   const { directory, server, origin } = await fixture();

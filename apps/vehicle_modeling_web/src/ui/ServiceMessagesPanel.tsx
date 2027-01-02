@@ -141,7 +141,7 @@ export function ServiceMessagesPanel(props: {
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) { setOpen(false); trigger.current?.focus(); }
       }}>
-      <IconButton icon={shownStatus} {...statusNames[shownStatus]} className={`check-chip ${shownStatus}`} ref={trigger}
+      <IconButton icon={shownStatus} {...statusNames[shownStatus]} className={`check-chip ${shownStatus}`} ref={trigger} data-check-status={shownStatus}
         aria-controls="service-messages" aria-expanded={open} onClick={() => setOpen(!open)}>
         {refusalCount > 0 && <span className="refusal-count" aria-label={`Refusals 拒绝 ${refusalCount}`}>{refusalCount}</span>}
         {warnings.length > 0 && <span className="warning-count" aria-label={`Warnings 提醒 ${warnings.length}`}>{warnings.length}</span>}

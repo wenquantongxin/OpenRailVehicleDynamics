@@ -1,0 +1,180 @@
+.ai-window {
+  position: fixed;
+  z-index: 1000;
+  right: 20px;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  width: min(386px, 100vw);
+  height: min(550px, 100dvh);
+  min-width: min(336px, 100vw);
+  min-height: min(315px, 100dvh);
+  max-width: 100vw;
+  max-height: 100dvh;
+  border: 1px solid #acbed0;
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--ink0);
+  box-shadow: 0 12px 36px #273b511e, 0 2px 6px #273b5124;
+  font: 400 13px/1.5 var(--sans);
+  resize: both;
+  overflow: hidden;
+}
+.ai-window button, .ai-window select {
+  font: inherit;
+  color: var(--accent-deep);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.ai-window button:hover:enabled { background: var(--accent-tint); }
+.ai-window button:disabled { cursor: default; opacity: .5; }
+.ai-window .zh { font-size: 12px; font-weight: 400; }
+.ai-window p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
+.ai-window.ai-compact {
+  width: auto !important;
+  height: auto !important;
+  min-width: 0;
+  min-height: 0;
+  resize: none;
+  border-radius: 6px;
+}
+.ai-compact > :not(.ai-launch) { display: none; }
+.ai-launch, .ai-launch button, .ai-bar, .ai-context, .ai-compose > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-launch button { padding: 7px 10px; font-weight: 600; }
+.ai-launch .ai-stop { margin-right: 4px; }
+.ai-bar {
+  flex: none;
+  height: 43px;
+  color: var(--ink0);
+  background: var(--panel-head);
+  border-bottom: 1px solid var(--line-strong);
+  padding: 0 7px 0 12px;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+  font-weight: 600;
+  gap: 5px;
+}
+.ai-bar svg { color: var(--accent); margin-right: 2px; }
+.ai-grip {
+  width: 8px;
+  height: 16px;
+  margin-right: 5px;
+  background: radial-gradient(circle, var(--ink3) .9px, transparent 1px) 0 0 / 4px 4px;
+}
+.ai-bar button { font-size: 20px; font-weight: 400; line-height: 1; }
+.ai-bar .ai-export { margin-left: auto; font-size: 12px; }
+.ai-context {
+  flex: none;
+  height: 37px;
+  padding: 0 12px;
+  gap: 10px;
+  font-size: 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.ai-context select { max-width: 70%; padding: 3px 0; font-weight: 500; }
+.ai-context span, .ai-status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-context span { padding-left: 10px; border-left: 1px solid var(--line-strong); color: var(--ink1); }
+.ai-scroll { flex: 1; min-height: 0; overflow: auto; padding: 14px 15px; overscroll-behavior: contain; }
+.ai-welcome h2 { font-size: 17px; margin: 0 0 5px; }
+.ai-welcome h2 .zh { font-size: 14px; }
+.ai-welcome p { color: var(--ink1); margin-bottom: 14px; }
+.ai-welcome button {
+  border-color: var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  padding: 6px 10px;
+  margin-bottom: 7px;
+  line-height: 1.45;
+}
+.ai-welcome button .zh { display: block; }
+.ai-welcome b { font-size: 16px; font-weight: 400; }
+.ai-welcome .ai-hint { margin: 13px 0 0; font-size: 12px; color: var(--ink2); }
+.ai-scroll .ai-question {
+  width: fit-content;
+  max-width: 94%;
+  margin: 10px 0 5px auto;
+  padding: 8px 11px;
+  color: var(--ink0);
+  background: #eaf1f9;
+  border-radius: 8px 8px 2px 8px;
+}
+.ai-scroll .ai-question:first-child { margin-top: 0; }
+.ai-scroll .ai-reply { line-height: 1.65; margin: 12px 0; }
+.ai-scroll details { color: var(--ink2); font-size: 12px; overflow-wrap: anywhere; }
+.ai-scroll summary { padding: 4px; cursor: pointer; user-select: none; }
+.ai-scroll summary:hover { color: var(--accent-deep); background: var(--panel); }
+.ai-scroll details p { margin: 3px 6px; }
+.ai-scroll pre {
+  padding: 7px;
+  margin: 2px;
+  color: var(--ink1);
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+  user-select: text;
+}
+.ai-turn + .ai-turn { margin-top: 18px; }
+.ai-trace { border: 1px solid var(--line); border-radius: 5px; margin: 8px 0; }
+.ai-trace > summary { padding: 7px 10px; background: var(--panel); font-weight: 500; color: var(--accent-deep); }
+.ai-count { float: right; font-variant-numeric: tabular-nums; }
+.ai-trace details { padding: 1px 6px; border-top: 1px solid var(--line); }
+.ai-trace [data-state=done] { color: var(--accent-deep); }
+.ai-trace [data-state=failed], .ai-trace [data-state=unknown] { color: var(--alert); }
+.ai-trace [data-state=skipped] { color: var(--ink2); }
+.ai-window .ai-notice { margin: 6px 10px; color: var(--alert); background: var(--alert-tint); border-radius: 4px; padding: 7px; }
+.ai-status { flex: none; padding: 4px 15px; color: var(--accent-deep); font-size: 12px; }
+.ai-status button { margin-left: 10px; border-color: var(--line-strong); }
+.ai-busy {
+  display: inline-block;
+  vertical-align: -2px;
+  width: 13px;
+  height: 13px;
+  margin-right: 7px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  border-top-color: transparent;
+  animation: ai-spin 1.2s linear infinite;
+}
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+.ai-compose {
+  flex: none;
+  margin: 5px 12px 15px;
+  padding: 8px;
+  border: 1px solid #adc0d5;
+  border-radius: 6px;
+  background: var(--field);
+}
+.ai-compose:focus-within { border-color: var(--accent); }
+.ai-compose textarea {
+  display: block;
+  width: 100%;
+  padding: 0 2px;
+  outline: none;
+  resize: none;
+  color: var(--ink0);
+  border: none;
+  font: inherit;
+}
+.ai-compose > div { justify-content: space-between; font-size: 12px; }
+.ai-compose button { padding: 4px; }
+.ai-compose .ai-send { width: 29px; height: 29px; background: var(--accent); color: white; line-height: 1; font-size: 18px; }
+.ai-compose .ai-send:enabled:hover { background: var(--accent-deep); }
+.ai-window .ai-stop { color: var(--alert-deep); border-color: var(--alert-line); padding: 4px 7px; }
+.ai-stop .zh { color: inherit; }
+@media (max-width: 430px), (max-height: 600px) {
+  .ai-window { bottom: 0; right: 0; }
+}

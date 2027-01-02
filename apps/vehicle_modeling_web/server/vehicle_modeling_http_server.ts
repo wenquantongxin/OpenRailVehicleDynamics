@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
+import { createAssistantService, type AssistantOptions } from './assistant_service.ts';
 import { JsonLineCommandProcess } from './json_line_command_process.ts';
 import { prepareEditableExamples } from './prepare_editable_examples.ts';
 import { sameFile } from './project_files.ts';
@@ -13,13 +14,12 @@ import type { ProjectStartingPointCatalogueEntry } from './read_project_starting
 import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_vehicle_projects_directory.ts';
 import type { TerminalConversation } from './terminal_conversation.ts';
 
-export interface VehicleModelingHttpServerOptions extends ProjectJobOptions {
+export interface VehicleModelingHttpServerOptions extends ProjectJobOptions, AssistantOptions {
   dataRoot: string;
   servicePath: string;
   resultCommand?: string;
   host: string;
   port: number;
-  staticDirectory: string;
   /** The starting points a new project can start from, in catalogue order. */
   startingPoints: ProjectStartingPointCatalogueEntry[];
   /** The person who started the server, asked whether a missing folder of projects is to be created; null where nobody can answer. */
@@ -76,7 +76,9 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
   const examplesRoot = resolve(options.vehicleProjectsDirectory, 'examples');
   const startingPoints = await prepareEditableExamples(options.startingPoints, options.dataRoot, examplesRoot);
   // What the interface asks the server itself, answered the same for the server's whole life.
+  const assistant = await createAssistantService(options);
   const serverAnswers = new Map([
+    ['/api/assistant', JSON.stringify(assistant.providers)],
     ['/api/project_starting_points', JSON.stringify(startingPoints)],
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
@@ -150,12 +152,14 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
 
   async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
-    if (pathname === '/api/command' && request.method === 'POST') {
-      if (fromOwnOrigin(request)) {
-        await relayCommand(request, response);
-      } else {
+    if ((pathname === '/api/command' || pathname === '/api/assistant') && request.method === 'POST') {
+      if (!fromOwnOrigin(request)) {
         response.writeHead(403, jsonHeaders);
         response.end(JSON.stringify({ message: 'commands are taken only from pages of this server' }));
+      } else if (pathname === '/api/assistant') {
+        await assistant.respond(JSON.parse(await readBody(request)), response);
+      } else {
+        await relayCommand(request, response);
       }
       return;
     }
@@ -208,6 +212,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
   return {
     port: address.port,
     close: async () => {
+      assistant.stop();
       http.closeAllConnections();
       await new Promise<void>((done) => http.close(() => done()));
       await Promise.all([jobs.stop(), reader?.stop()]);

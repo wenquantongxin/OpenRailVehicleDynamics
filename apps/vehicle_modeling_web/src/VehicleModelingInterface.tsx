@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
+import { AssistantWindow } from './assistant/AssistantWindow.tsx';
+import { PageActivity } from './assistant/page_actions.ts';
 import { assignPartsToDrawnBodies, defaultSceneDisplay } from './scene/vehicle_preview_scene.ts';
 import { fetchProjectStartingPoints, type ProjectStartingPoint } from './service/fetch_project_starting_points.ts';
 import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_directory.ts';
-import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
+import { modelingServerCommandChannel, type SendCommand } from './service/modeling_server_command_channel.ts';
 import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
 import { ResultCurvesSession } from './session/result_curves_session.ts';
@@ -37,7 +39,11 @@ import { VehicleModelView } from './ui/VehicleModelView.tsx';
 const serverOrigin = window.location.origin;
 
 export function VehicleModelingInterface() {
-  const send = useMemo(() => modelingServerCommandChannel(serverOrigin), []);
+  const [activity] = useState(() => new PageActivity());
+  const send = useMemo<SendCommand>(() => {
+    const channel = modelingServerCommandChannel(serverOrigin);
+    return (...args) => activity.track(channel(...args));
+  }, [activity]);
   const session = useMemo(() => new VehicleEditingSession(send), [send]);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [display, setDisplay] = useState(defaultSceneDisplay);
@@ -178,7 +184,9 @@ export function VehicleModelingInterface() {
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
       {showingResults && <ResultPage session={resultSession} startInHistory={showingResults === 'history'}
         jobStatus={state.job?.status} onDeleted={() => void session.refreshJob()} />}
-      <div className="workspace" hidden={!!showingResults} inert={state.opening !== null}>
+      <AssistantWindow activity={activity} />
+      <div className="workspace" hidden={!!showingResults} inert={state.opening !== null}
+        data-page-title={showStartPage ? 'New / Open 新建与打开' : `Modelling 建模 · ${state.vehicleProjectFile?.name ?? state.outline?.vehicleName ?? ''}`}>
         {showStartPage && (
           <VehicleModelingStartPage
             startingPoints={startingPoints}
