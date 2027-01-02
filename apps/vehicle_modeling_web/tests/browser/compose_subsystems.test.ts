@@ -113,7 +113,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   assert.ok(saved.run.wheel_rail_contact);
 
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行', disabled: false }).click();
+  await job.getByRole('button', { name: 'Compute 计算', disabled: false }).click();
   const readingScene = page.waitForResponse((response) => response.url().endsWith('/api/command') &&
     response.request().postDataJSON().command === 'read_scene');
   await job.getByRole('button', { name: 'View results 查看结果' }).click();

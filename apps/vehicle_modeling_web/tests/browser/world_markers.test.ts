@@ -78,7 +78,7 @@ test('picking an exposed marker axis beside a concentric joint selects only that
 test('recorded world markers stay fixed as the offset bodies turn in the first, middle and last frames', async (t) => {
   const page = await openRotors(t);
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   const sceneReply = page.waitForResponse((response) => response.url().endsWith('/api/command') &&
     response.request().postDataJSON().command === 'read_scene');
   await job.getByRole('button', { name: 'View results 查看结果' }).click();

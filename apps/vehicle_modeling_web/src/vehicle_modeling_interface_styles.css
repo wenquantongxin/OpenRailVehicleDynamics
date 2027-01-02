@@ -2628,7 +2628,6 @@ button.check-warning:hover {
 }
 
 @media (max-width: 1120px) {
-  .job-background .zh { display: block; }
   .job-summary .run-progress { flex-direction: column; gap: 4px; }
   .job-summary { gap: 4px 6px; }
 }

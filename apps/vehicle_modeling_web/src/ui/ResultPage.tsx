@@ -41,10 +41,10 @@ function ResultPlot({ session, channel, table, pixelWidth }: {
           : <>Loading… <span className="zh">读取中…</span></>}</div>}
     {channel.non_unique_at_some_sample && (
       <p className="result-ambiguity" role="note">
-        This component is not unique at one or more samples in this run.
+        This component is not unique at one or more samples in this computation.
         The curve shows one of several ways to share the same load.{' '}
         <span className="zh">
-          本次运行中，该分量在部分或全部采样时刻不唯一。
+          本次计算中，该分量在部分或全部采样时刻不唯一。
           同一载荷有多种分担方式，曲线只展示其中一种。
         </span>
       </p>
@@ -123,7 +123,7 @@ export function ResultPage({ session, startInHistory, projectDirectory, jobStatu
       <aside className="result-sidebar">
         <section>
           <button type="button" className="chip" onClick={() => { session.pause(); setHistory(true); }}>
-            Run history <span className="zh">运行记录</span>
+            Computation history <span className="zh">计算记录</span>
           </button>
         </section>
         {haveTable && <ResultChannelTree key={directory} session={session} />}

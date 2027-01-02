@@ -36,7 +36,7 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
-  await jobs.getByRole('button', { name: 'Run 运行' }).click();
+  await jobs.getByRole('button', { name: 'Compute 计算' }).click();
   const reads: string[] = [];
   page.on('request', (request) => {
     if (!request.url().endsWith('/api/command')) return;
@@ -172,7 +172,7 @@ test('reopening a run after saving new geometry and a new line shows the archive
   const project = () => readFile(join(directory, 'archived.vehicle_project.json'), 'utf8').then(JSON.parse);
   const original = await project();
   const jobs = page.getByRole('region', { name: 'Job 任务' });
-  await jobs.getByRole('button', { name: 'Run 运行' }).click();
+  await jobs.getByRole('button', { name: 'Compute 计算' }).click();
   const view = jobs.getByRole('button', { name: 'View results 查看结果' });
   await view.click();
   const firstFrame = page.getByLabel('Frame time (s) 帧时刻 (s)').filter({ hasText: '0 s' });
@@ -277,7 +277,7 @@ test('opening the three-car project checks and runs the train, then plays it on 
   assert.equal(await page.locator('[data-property="profile_origin_mode"] select').inputValue(), 'profile_coordinate');
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
-  await jobs.getByRole('button', { name: 'Run 运行', disabled: false }).click();
+  await jobs.getByRole('button', { name: 'Compute 计算', disabled: false }).click();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
   await selectResultChannel(page, 'observations.tsv', 'car_1.front_leading_wheelset', /Lateral displacement.*横移/);
   await page.getByRole('img', { name: /Lateral displacement/ }).locator('polyline').waitFor({ state: 'attached' });

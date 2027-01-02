@@ -16,7 +16,7 @@ test('a completed cube run opens its height curve and leaves the modelling draft
   await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
-  await jobs.getByRole('button', { name: 'Run 运行' }).click();
+  await jobs.getByRole('button', { name: 'Compute 计算' }).click();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).waitFor();
   const published = await jobs.locator('code').innerText();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
@@ -34,7 +34,7 @@ test('a completed cube run opens its height curve and leaves the modelling draft
   await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   const moved = join(directory, 'moved result');
   await rename(published, moved);
-  await page.getByRole('banner').getByRole('button', { name: 'Run history 运行记录', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Computation history 计算记录', exact: true }).click();
   await page.getByText('Open directory', { exact: true }).click();
   await page.getByRole('textbox', { name: 'Result directory 结果目录' }).fill(join(directory, 'no result'));
   await page.getByRole('button', { name: 'Open 打开', exact: true }).click();
@@ -56,13 +56,13 @@ test('a previous wheelset run shares a time window and cursor across displacemen
   await page.setViewportSize({ width: 1727, height: 880 });
   await page.goto(`${origin}/?starting_point=GZ18`);
   const jobs = page.getByRole('region', { name: 'Job 任务' });
-  await jobs.getByRole('button', { name: 'Run 运行', disabled: false }).click();
+  await jobs.getByRole('button', { name: 'Compute 计算', disabled: false }).click();
   const published = await jobs.locator('code').innerText();
   await jobs.getByRole('button', { name: 'Dismiss 关闭提示' }).click();
   await jobs.locator('code').waitFor({ state: 'detached' });
-  await page.getByRole('banner').getByRole('button', { name: 'Run history 运行记录', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Computation history 计算记录', exact: true }).click();
   const row = page.getByRole('rowgroup').filter({ hasText: 'GZ18' });
-  await row.getByRole('button', { name: 'Run details 运行详情' }).click();
+  await row.getByRole('button', { name: 'Computation details 计算详情' }).click();
   await row.getByText(published, { exact: true }).waitFor();
   await row.getByRole('button', { name: 'View results 查看结果' }).click();
   await selectResultChannel(page, 'observations.tsv', 'front_leading_wheelset', /Lateral displacement.*横移/);
@@ -166,7 +166,7 @@ test('checked channels across tables keep their order, sample gaps and original 
     }
   });
   await page.goto(origin);
-  await page.getByRole('banner').getByRole('button', { name: 'Run history 运行记录', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Computation history 计算记录', exact: true }).click();
   await page.getByText('Open directory', { exact: true }).click();
   await page.getByLabel('Result directory 结果目录').fill('archive');
   await page.getByRole('button', { name: 'Open 打开', exact: true }).click();

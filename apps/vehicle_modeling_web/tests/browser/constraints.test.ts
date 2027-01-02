@@ -41,7 +41,7 @@ test('the four bars show their pin under Constraints, refuse a second pin until 
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
 
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
   const directory = await job.locator('code').innerText();
   assert.match(await readFile(join(directory, 'COMPLETE'), 'utf8'), /^\d+ samples\n$/);
@@ -247,7 +247,7 @@ test('change the gear ratio, close the start and plot both joint torques', async
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
 
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
   for (const name of ['pivot', 'axle']) {
@@ -264,7 +264,7 @@ test('Bricard reaction plots warn for the affected components and show the flags
   await page.goto(`${origin}/?starting_point=rectangular_bricard`);
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
 

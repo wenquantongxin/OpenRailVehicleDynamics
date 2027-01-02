@@ -253,7 +253,7 @@ SimulationSettingsProperties() {
              rules.tokens, rules.titles, rules.tokens}),
          AppliesToMethod<kJacobianIncrementRule.get>},
         {kAdvanceBudget,
-         {"Internal step budget per run", "每次运行的内部步数预算"},
+         {"Internal step budget per computation", "每次计算的内部步数预算"},
          Member(IntegerProperty<[](auto& project) -> auto& {
              return project.simulation.integration.maximum_internal_steps_per_advance;
          }>())},

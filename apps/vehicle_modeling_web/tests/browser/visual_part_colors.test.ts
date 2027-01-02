@@ -76,7 +76,7 @@ test('a swatch edits only its own part, and playback keeps the colour recorded f
   await expectPartColors(page, canvas, '1890a4');
 
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   const results = job.getByRole('button', { name: 'View results 查看结果' });
   await results.waitFor();
   await page.locator('[data-row="visual_sphere:ball"] .row-label').click();

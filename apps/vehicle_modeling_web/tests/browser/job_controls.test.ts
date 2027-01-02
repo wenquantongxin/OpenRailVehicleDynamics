@@ -18,7 +18,7 @@ async function openJobTemplate(t: TestContext, settings: Record<string, unknown>
 
 test('run shows a refusal at the button and in messages, and clearing a finished job survives reload', async (t) => {
   const { page, controls } = await openJobTemplate(t, { duration_nanoseconds: 0 });
-  const run = controls.getByRole('button', { name: 'Run 运行', disabled: false });
+  const run = controls.getByRole('button', { name: 'Compute 计算', disabled: false });
   const failed = page.getByRole('banner').getByRole('button', { name: /Check failed/, expanded: false });
   const refusal = /terminal time must be positive/;
   await run.click();
@@ -31,7 +31,7 @@ test('run shows a refusal at the button and in messages, and clearing a finished
   await duration.fill('0.02');
   await duration.press('Enter');
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
-  await Promise.all([controls.getByText('Running', { exact: true }).waitFor(), run.click()]);
+  await Promise.all([controls.getByText('Computing in background', { exact: true }).waitFor(), run.click()]);
   await controls.getByText('Completed', { exact: true }).waitFor();
   const details = controls.getByRole('button', { name: 'Job details 任务详情' });
   assert.equal(await controls.locator('code').isVisible(), false);
@@ -62,7 +62,7 @@ test('a running job shows accepted time, resumes on reload and can be cancelled'
   const step = 5;
   const { page, controls } = await openJobTemplate(t, { duration_nanoseconds: duration,
     integration: { method: 'zhai', step_size_nanoseconds: step, maximum_internal_steps_per_advance: duration / step } });
-  const run = controls.getByRole('button', { name: 'Run 运行', disabled: false });
+  const run = controls.getByRole('button', { name: 'Compute 计算', disabled: false });
   await run.click();
   await controls.getByRole('button', { name: 'Job details 任务详情' }).click();
   await controls.getByText(/Stage 阶段 · advance/).waitFor();
@@ -71,7 +71,7 @@ test('a running job shows accepted time, resumes on reload and can be cancelled'
   const before = await time();
   assert.ok(before.value > 0 && before.value < before.end);
   assert.equal(before.end, duration / 1e9);
-  await controls.getByRole('button', { name: 'Run 运行', disabled: true }).waitFor();
+  await controls.getByRole('button', { name: 'Compute 计算', disabled: true }).waitFor();
   await page.reload();
   assert.ok((await time()).value >= before.value);
   await controls.getByRole('button', { name: 'Cancel 取消' }).click();

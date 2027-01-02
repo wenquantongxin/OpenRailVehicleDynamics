@@ -33,10 +33,10 @@ function validRun(record: WebRun) {
 }
 
 async function writeRun(directory: string, record: WebRun) {
-  if (!validRun(record)) throw new Error('incomplete run information');
+  if (!validRun(record)) throw new Error('incomplete computation record');
   const destination = join(directory, registration);
   const temporary = destination + '.tmp';
-  if (existsSync(destination)) throw new Error('run already registered');
+  if (existsSync(destination)) throw new Error('computation already registered');
   await writeFile(temporary, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
   await rename(temporary, destination);
 }
@@ -126,5 +126,5 @@ export async function runSize(root: string, path: string) {
     const run = await listedRun(directory);
     if (run && (run.result_directory ?? run.failure_record) === path) return fileBytes(directory);
   }
-  throw new Error('not a registered run');
+  throw new Error('not a registered computation');
 }

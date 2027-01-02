@@ -6,7 +6,7 @@ import { IconButton } from './IconButton.tsx';
 import { formatResultValue } from './result_display_format.ts';
 
 const titles = {
-  running: { en: 'Running', zh: '运行中' },
+  running: { en: 'Computing in background', zh: '后台计算' },
   completed: { en: 'Completed', zh: '已完成' },
   stopped_by_constraints: { en: 'Stopped by constraints', zh: '约束提前停止' },
   cancelled: { en: 'Cancelled', zh: '已取消' },

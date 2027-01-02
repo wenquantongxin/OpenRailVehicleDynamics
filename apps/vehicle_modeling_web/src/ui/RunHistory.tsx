@@ -38,7 +38,7 @@ function RunRow({ run, session, onOpen }: {
             <button className="chip" disabled={session.state.opening} onClick={() => onOpen(directory)}>
               View results <span className="zh">查看结果</span>
             </button>
-            <IconButton icon="more" en="Run details" zh="运行详情" aria-controls={details} aria-expanded={expanded} onClick={toggle} />
+            <IconButton icon="more" en="Computation details" zh="计算详情" aria-controls={details} aria-expanded={expanded} onClick={toggle} />
           </>}
       </div></td>
     </tr>
@@ -68,9 +68,9 @@ export function RunHistory({ session, refresh, onClose }: {
   const rows = filtered ? results.filter(run => run.project_name === filtered) : results;
   const open = (directory: string) => void session.open(directory, onClose);
 
-  return <main className="run-history" aria-label="Run history 运行记录">
+  return <main className="run-history" aria-label="Computation history 计算记录">
     <div className="run-toolbar">
-      <h2>Run history <span className="zh">运行记录</span> <span className="run-count">{rows.length}</span></h2>
+      <h2>Computation history <span className="zh">计算记录</span> <span className="run-count">{rows.length}</span></h2>
       <select value={filtered} aria-label="Project 工程" onChange={event => setProject(event.target.value)}>
         <option value="">All projects · 全部工程</option>
         {names.map(name => <option key={name}>{name}</option>)}
@@ -107,6 +107,6 @@ export function RunHistory({ session, refresh, onClose }: {
         </tr></thead>
         {rows.map(run => <RunRow key={run.result_directory ?? run.failure_record} run={run} session={session} onOpen={open} />)}
       </table>
-    </div> : !listing && !listError && <p className="result-prompt">No runs in this folder. <span className="zh">此目录下暂无运行记录。</span></p>}
+    </div> : !listing && !listError && <p className="result-prompt">No computations recorded in this folder. <span className="zh">此目录下暂无计算记录。</span></p>}
   </main>;
 }

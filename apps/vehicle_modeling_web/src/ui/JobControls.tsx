@@ -23,10 +23,9 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
   return (
     <section className="job-controls" aria-label="Job 任务">
       <div className="toolbar-group job-buttons">
-        <IconButton icon="run" en="Run" zh="运行" disabled={!canRun || busy || running} onClick={() => onAction({ command: 'start_job' })} />
+        <IconButton icon="run" en="Compute" zh="计算" disabled={!canRun || busy || running} onClick={() => onAction({ command: 'start_job' })} />
         {visible && <>
           <span className="job-summary" role="status">
-            {!job.current_project && <span className="job-background">Background <span className="zh">后台</span></span>}
             <RunStatus status={stopped ? 'stopped_by_constraints' : job.status} />
             <span className="job-name" title={job.project_name}>{job.project_name}</span>
             {running ? <RunProgress run={job} /> : <RunTime start={job.started_at} short />}
@@ -45,7 +44,7 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
         <ActionRefusal refusal={refusal} source={running ? 'cancel_job' : 'clear_job'} />
         {job.reason && <div className="job-notice" role="alert">{job.reason}</div>}
         {job.registration_error && <div className="job-notice" role="alert">
-          Could not register this run <span className="zh">运行记录登记失败</span> · {job.registration_error}
+          Could not register this computation <span className="zh">计算记录登记失败</span> · {job.registration_error}
         </div>}
         <div id="job-details" className="job-details" hidden={!expanded}>
           <strong>{job.project_name}</strong>

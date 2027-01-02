@@ -564,7 +564,7 @@ constexpr Sentence kSentences[] = {
     {"Newmark configuration: nonlinear_solver.maximum_iterations must be positive",
      "Newton 迭代上限必须为正。"},
     {"the run requires at least {n} internal steps at the nominal step size",
-     "按名义步长，这次运行至少需要 {0} 个内部步。请加大内部步数预算。"},
+     "按名义步长，这次计算至少需要 {0} 个内部步。请加大内部步数预算。"},
     {"a positive tolerance is required", "有一项绝对容差还没有填写，请填一个正数。"},
     {"a positive scale is required", "有一项尺度还没有填写，请填一个正数。"},
     {"scale must be positive and finite (value {n})", "尺度必须是有限的正数，现在是 {0}。"},

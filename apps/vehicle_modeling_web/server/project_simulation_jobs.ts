@@ -124,7 +124,7 @@ export class ProjectSimulationJobs {
       const jobId = ++this.sequence;
       const started = new Date().toISOString();
       const output = join(parent, jobResultDirectoryName(started, jobId));
-      if (existsSync(output + '.failed')) throw new Error('a failure directory already exists for this run');
+      if (existsSync(output + '.failed')) throw new Error('a failure directory already exists for this computation');
       this.latest = runFrozenProject(project, {
         job_id: jobId, project_name: name, started_at: started, registration_error: null,
         status: 'running', phase: null, time_seconds: null, end_time_seconds: null,
@@ -158,7 +158,7 @@ export class ProjectSimulationJobs {
         return runSize(projectResultsRoot(this.options, request.project_directory), request.path ?? '')
           .then(bytes => serverAnswer(id, { bytes })).catch(error => jobRefusal(id, error.message));
       case 'start_job':
-        if (this.starting || this.latest?.report.status === 'running') return Promise.resolve(jobRefusal(id, 'a project job is already running'));
+        if (this.starting || this.latest?.report.status === 'running') return Promise.resolve(jobRefusal(id, 'a computation is already in progress'));
         this.starting = this.start(id).catch((error) => jobRefusal(id, error.message)).finally(() => { this.starting = null; });
         return this.starting;
       case 'get_job':

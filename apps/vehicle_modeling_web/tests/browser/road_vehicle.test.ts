@@ -30,7 +30,7 @@ test('the road vehicle starting point displays the three VTT bodies and twelve w
   });
 
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
   const directory = await job.locator('code').innerText();
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '2001 samples\n');

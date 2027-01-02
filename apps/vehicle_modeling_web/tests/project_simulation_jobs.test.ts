@@ -62,7 +62,7 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal((await command('get_job')).result.job, null);
   const starts = await Promise.all([command('start_job'), command('start_job')]);
   assert.equal(starts.filter((answer) => answer.ok).length, 1);
-  assert.match(starts.find((answer) => !answer.ok).error.message, /already running/);
+  assert.match(starts.find((answer) => !answer.ok).error.message, /a computation is already in progress/);
   const job = starts.find((answer) => answer.ok).result.job;
   const child = await worker();
   assert.equal(job.result_directory, null);

@@ -109,7 +109,7 @@ async function openVttSettings(t: TestContext) {
 async function runVtt(page: Page, method: string) {
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
   const job = page.getByRole('region', { name: 'Job 任务' });
-  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByRole('button', { name: 'Compute 计算' }).click();
   await job.getByText('Completed', { exact: true }).waitFor();
   const directory = await job.locator('code').innerText();
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '201 samples\n');
