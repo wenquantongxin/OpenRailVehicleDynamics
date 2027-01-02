@@ -20,7 +20,10 @@ export function RunStatus({ status }: { status: ProjectJob['status'] | WebRun['s
 export function RunTime({ start, short = false }: { start: string; short?: boolean }) {
   const date = new Date(start);
   return <time dateTime={start} title={date.toLocaleString()}>
-    {!short && date.toLocaleDateString('sv-SE') + ' '}{date.toLocaleTimeString('en-GB')}
+    {!short && date.toLocaleDateString('sv-SE') + ' '}
+    {date.toLocaleTimeString('en-GB', short ? undefined : {
+      hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
+    })}
   </time>;
 }
 

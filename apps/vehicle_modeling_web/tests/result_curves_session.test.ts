@@ -21,7 +21,7 @@ function reader() {
   const send: SendCommand = async (command, fields = {}) => {
     requests.push({ command, fields });
     switch (command) {
-      case 'list_results': return accepted({ root: '/runs', results: [location] });
+      case 'list_results': return accepted({ root: '/runs', folder: 'projects', folders: [], results: [location] });
       case 'open_result': return accepted({ ...bounds, directory: fields.result_directory, run });
       case 'list_channels': return accepted({ channels: fields.table === 'samples' ? channels : [{ ...channels[1], patch_ordinal: 0 }] });
       case 'read_sample':
@@ -39,7 +39,7 @@ function reader() {
 test('completed, listed and moved result directories open through the same channel catalogue', async () => {
   const { send, requests } = reader();
   const session = new ResultCurvesSession(send);
-  await Promise.all([session.list('/projects'), session.open(location.result_directory)]);
+  await Promise.all([session.list('projects'), session.open(location.result_directory)]);
   assert.deepEqual(session.state.results, [location]);
   assert.equal(session.state.root, '/runs');
   assert.deepEqual(session.state.run, run);
@@ -47,7 +47,7 @@ test('completed, listed and moved result directories open through the same chann
   assert.deepEqual([...session.state.tables.keys()], bounds.tables);
   assert.deepEqual(session.state.selected, []);
   assert.ok(!requests.some(r => r.command === 'list_channels'));
-  assert.deepEqual(requests[0]!.fields, { project_directory: '/projects' });
+  assert.deepEqual(requests[0]!.fields, { folder: 'projects' });
   await session.open('/moved example');
   assert.equal(session.state.directory, '/moved example');
   await session.loadChannels('patches');

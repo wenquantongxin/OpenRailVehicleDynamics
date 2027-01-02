@@ -26,8 +26,6 @@
 //   --data-root DIRECTORY         data root for library datasets and mechanisms.
 //   --job-command PATH           project worker executable (default orvd_simulate_project on PATH)
 //   --result-command PATH        results reader (default orvd_read_simulation_results on PATH)
-//   --results-root DIRECTORY     otherwise simulation_results in the project's directory,
-//                                or in --vehicle-projects until the project is saved
 //   --starting-points FILE       the catalogue of the starting points a new
 //                                project can start from (see
 //                                read_project_starting_point_catalogue.ts);
@@ -48,7 +46,8 @@
 //     end_time_seconds, result_directory, failure_record, reason and registration_error.
 //     Only a completed job has a result directory. Its reason describes a constraint stop, if any.
 //     Unavailable values are null, including the enclosing revision.
-//     list_results returns the root and the web runs registered under it (including failures).
+//     list_results returns one folder and its registered computations (including failures).
+//     delete_project and delete_results remove selected items in a folder relative to --vehicle-projects.
 //     run_size counts the bytes in one such run, given its result or diagnostic path.
 //     open_result, list_channels, read_curves, read_sample, read_scene and read_scene_frames each take a
 //     result_directory. A separate results reader answers them and caches the last directory.
@@ -89,7 +88,6 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   let servicePath = 'orvd_vehicle_modeling_service';
   let jobCommand: string | undefined;
   let resultCommand: string | undefined;
-  let resultsRoot: string | undefined;
   let vehicleProjectsDirectory: string | null = null;
   let host = '127.0.0.1';
   let port = 6651;
@@ -105,7 +103,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     if (key === '--service') servicePath = resolve(value);
     else if (key === '--job-command') jobCommand = resolve(value);
     else if (key === '--result-command') resultCommand = resolve(value);
-    else if (key === '--results-root') resultsRoot = resolve(value);
+    else if (key === '--results-root') throw new Error('remove --results-root: results are stored beside each project');
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
     else if (key === '--data-root') dataRoot = resolve(value);
     else if (key === '--starting-points') startingPointsPath = resolve(value);
@@ -116,7 +114,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     } else throw new Error(`unknown option ${key}`);
   }
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, jobCommand, resultCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
+  return { servicePath, jobCommand, resultCommand, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

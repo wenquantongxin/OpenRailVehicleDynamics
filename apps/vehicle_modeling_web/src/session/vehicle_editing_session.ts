@@ -1,7 +1,7 @@
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import { treeHasSubject } from '../service/find_model_tree_rows.ts';
 import type { SendCommand } from '../service/modeling_server_command_channel.ts';
-import type { ProjectJob } from '../service/project_job.ts';
+import type { FileFolder, ProjectJob } from '../service/project_job.ts';
 import {
   readAttachment,
   readSequenceTable,
@@ -100,7 +100,8 @@ export type OpenedVehicle = symbol;
  * What can be opened: a new project from a starting point, by the command the
  * server gives with it, or a project saved in the folder of projects.
  */
-export type OpenChoice = { source: 'starting_point'; startingPoint: ProjectStartingPoint } | { source: 'vehicle_project' | 'file'; name: string };
+export type OpenChoice = { source: 'starting_point'; startingPoint: ProjectStartingPoint }
+  | { source: 'vehicle_project'; name: string; directory?: string } | { source: 'file'; name: string };
 
 export function openChoiceSource(choice: OpenChoice): string {
   return `open:${choice.source}:${choice.source === 'starting_point' ? choice.startingPoint.name : choice.name}`;
@@ -195,6 +196,7 @@ export interface SessionState {
   vehicleProjectsDirectory: string | null;
   /** The projects in the folder as listed last; null until listed. */
   vehicleProjects: string[] | null;
+  projectFolder: FileFolder | null;
   /** Null while no vehicle is open. */
   vehicle: OpenedVehicle | null;
   visualGeometry: VisualGeometry | null;
@@ -259,6 +261,7 @@ const closedSession: SessionState = {
   started: false,
   vehicleProjectsDirectory: null,
   vehicleProjects: null,
+  projectFolder: null,
   vehicle: null,
   visualGeometry: null,
   vehicleProjectFile: null,
@@ -396,6 +399,10 @@ export class VehicleEditingSession {
     });
   }
 
+  refreshJob(): Promise<void> {
+    return this.enqueue(() => this.readCurrentJob());
+  }
+
   private async readCurrentJob(): Promise<void> {
     this.publish({ job: jobFrom(await this.accepted('get_job')) });
   }
@@ -428,6 +435,18 @@ export class VehicleEditingSession {
   showOpenChoices(): Promise<void> {
     this.publish({ choosingWhatToOpen: true, commandRefusal: null });
     return this.enqueueOnShownProject(() => this.listVehicleProjects());
+  }
+
+  browseProjects(folder: string): Promise<void> {
+    return this.enqueueOnShownProject(() => this.listVehicleProjects(folder));
+  }
+
+  deleteProject(folder: string, name: string): Promise<void> {
+    return this.enqueueOnShownProject(async () => {
+      const answer = await this.send('delete_project', { folder, name });
+      await this.listVehicleProjects(folder);
+      if (!answer.ok) this.publish(refusedCommand('delete_project', answer.refusal));
+    });
   }
 
   /** Goes back to the open session without opening anything. */
@@ -742,7 +761,7 @@ export class VehicleEditingSession {
 
   /** Opens the choice; resolves to whether it opened. A refused open keeps the session that was open. */
   private async openNow(choice: OpenChoice): Promise<boolean> {
-    const file = choice.source === 'vehicle_project' ? { directory: this.projectsDirectory(), name: choice.name } : null;
+    const file = choice.source === 'vehicle_project' ? { directory: choice.directory ?? this.projectsDirectory(), name: choice.name } : null;
     // A starting point opens by the command the server gives with it, as given: a new project without a file.
     const args = choice.source === 'file' ? { file: choice.name } : { ...file };
     const opened =
@@ -761,17 +780,20 @@ export class VehicleEditingSession {
 
   private async readOpenedProject(vehicleProjectFile: VehicleProjectFile | null, sourceFile: string | null = null, modelOnly = false): Promise<SessionState> {
     const elementKinds = readElementKinds((await this.accepted('describe_element_kinds')).result);
-    const { vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending } = this.current;
+    const { vehicleProjectsDirectory, vehicleProjects, projectFolder, opening, job, jobActionPending } = this.current;
     return {
       ...closedSession, started: true, vehicle: Symbol(), elementKinds, sourceFile, modelOnly, vehicleProjectFile,
-      vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending,
+      vehicleProjectsDirectory, vehicleProjects, projectFolder, opening, job, jobActionPending,
       ...(await this.readProject(null, modelOnly)),
     };
   }
 
-  private async listVehicleProjects(): Promise<void> {
-    const listed = await this.send('list_vehicle_projects', { directory: this.projectsDirectory() });
-    this.publish(listed.ok ? { vehicleProjects: readVehicleProjectNames(listed.result) } : refusedCommand('list_vehicle_projects', listed.refusal));
+  private async listVehicleProjects(folder = ''): Promise<void> {
+    const listed = await this.send('list_vehicle_projects', { directory: this.projectsDirectory(), folder });
+    if (listed.ok) {
+      this.publish({ vehicleProjects: readVehicleProjectNames(listed.result),
+        projectFolder: (listed.result as { location: FileFolder }).location, commandRefusal: null });
+    } else this.publish(refusedCommand('list_vehicle_projects', listed.refusal));
   }
 
   private plotSubjectFrom(result: unknown): PropertySubject | null {

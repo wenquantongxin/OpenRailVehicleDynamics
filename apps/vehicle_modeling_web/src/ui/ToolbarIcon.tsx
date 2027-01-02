@@ -11,6 +11,9 @@ function viewCube(face?: keyof typeof faces) {
 
 const historyArrow = 'M20 17a8 8 0 0 0-13-8l-3 3m0-7v7h7';
 const symbols = {
+  trash: <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />,
+  home: <path d="M2 11 12 3l10 8M5 9v12h5v-7h4v7h5V9" />,
+  up: <path d="M12 21V4m-7 7 7-7 7 7" />,
   open: <path d="M3 17V5h6l2 3h8v3 M3 19l3-8h16l-3 8Z" />,
   save: <path d="M4 3h12l4 4v14H4Z M8 3v6h8V3 M8 21v-8h8v8" />,
   saveAs: <path d="M19 10V7l-4-4H4v17h6 M8 3v5h7V3 M8 20v-7h4 M13 16l6.5-6.5 2.5 2.5-6.5 6.5-3.5 1Z" />,

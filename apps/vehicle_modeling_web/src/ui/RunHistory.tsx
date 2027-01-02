@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
 
-import type { ListedRun } from '../service/project_job.ts';
+import type { Deletion, ListedRun } from '../service/project_job.ts';
 import type { ResultCurvesSession } from '../session/result_curves_session.ts';
 import { IconButton } from './IconButton.tsx';
+import { DeleteDialog, FolderNavigation } from './ProjectFiles.tsx';
 import { RunPath, RunProgress, RunStatus, RunTime } from './RunDetails.tsx';
 
 function fileSize(bytes: number) {
@@ -11,7 +12,15 @@ function fileSize(bytes: number) {
   return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
 }
 
-function RunRow({ run, session, onOpen }: {
+function RunName({ run }: { run: ListedRun }) {
+  return <>{run.project_name}
+    {run.draft && <span className="draft-tag">Unsaved <span className="zh">未保存</span></span>}
+    {run.source !== run.project_name && <code className="run-source">{run.source}</code>}
+  </>;
+}
+
+function RunRow({ run, session, onOpen, checked, toggleSelection }: {
+  checked: boolean; toggleSelection: () => void;
   run: ListedRun; session: ResultCurvesSession; onOpen: (directory: string) => void;
 }) {
   const details = useId();
@@ -21,11 +30,13 @@ function RunRow({ run, session, onOpen }: {
   const path = directory ?? run.failure_record;
   const toggle = () => {
     setExpanded(!expanded);
-    if (!expanded && !size) void session.runSize(path).then(bytes => setSize(fileSize(bytes)), () => setSize('—'));
+    if (!expanded && !size) void session.runSize(run.name).then(bytes => setSize(fileSize(bytes)), () => setSize('—'));
   };
   return <tbody>
     <tr className={directory === session.state.directory ? 'current-run' : undefined}>
-      <th scope="row">{run.project_name}</th>
+      {session.state.folder !== null && <td className="run-check"><input type="checkbox" checked={checked}
+        aria-label={run.name} onChange={toggleSelection} /></td>}
+      <th scope="row"><RunName run={run} /></th>
       <td><RunTime start={run.started_at} /></td>
       <td><RunProgress run={run} /></td>
       <td><RunStatus status={run.status} /></td>
@@ -42,7 +53,7 @@ function RunRow({ run, session, onOpen }: {
           </>}
       </div></td>
     </tr>
-    {expanded && <tr className="run-details" id={details}><td colSpan={5}>
+    {expanded && <tr className="run-details" id={details}><td colSpan={session.state.folder === null ? 5 : 6}>
       <div className="run-facts">
         {run.failure_stage && <>
           <span>Stage <span className="zh">失败阶段</span> · {run.failure_stage}</span>
@@ -57,55 +68,109 @@ function RunRow({ run, session, onOpen }: {
   </tbody>;
 }
 
-export function RunHistory({ session, refresh, onClose }: {
-  session: ResultCurvesSession; refresh: () => void; onClose: () => void;
+function group(run: ListedRun) {
+  return run.draft ? 'draft' : 'file:' + run.source;
+}
+
+export function RunHistory({ session, onDeleted, onClose }: {
+  session: ResultCurvesSession; onDeleted: () => void; onClose: () => void;
 }) {
-  const { results, root, listing, listError, opening, error, hasScene, tables } = session.state;
+  const { results, root, folder, listing, listError, opening, error, hasScene, tables } = session.state;
   const [project, setProject] = useState('');
   const [path, setPath] = useState('');
-  const names = [...new Set(results.map(run => run.project_name))].sort();
-  const filtered = project && names.includes(project) ? project : '';
-  const rows = filtered ? results.filter(run => run.project_name === filtered) : results;
+  const [selected, setSelected] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState<ListedRun[]>([]);
+  const [outcomes, setOutcomes] = useState<Deletion[]>([]);
+  const groups = [...new Set(results.map(group))].sort();
+  const filtered = groups.includes(project) ? project : '';
+  const rows = filtered ? results.filter(run => group(run) === filtered) : results;
+  const chosen = rows.filter(run => selected.includes(run.name));
   const open = (directory: string) => void session.open(directory, onClose);
+
+  async function remove() {
+    try {
+      setOutcomes(await session.deleteResults(deleting));
+    } catch (problem) {
+      const error = 'Deletion unconfirmed · 删除未确认 · ' + (problem instanceof Error ? problem.message : String(problem));
+      setOutcomes(deleting.map(run => ({ path: run.result_directory ?? run.failure_record, error })));
+      await session.refresh();
+    }
+    setSelected([]);
+    onDeleted();
+  }
 
   return <main className="run-history" aria-label="Computation history 计算记录">
     <div className="run-toolbar">
       <h2>Computation history <span className="zh">计算记录</span> <span className="run-count">{rows.length}</span></h2>
-      <select value={filtered} aria-label="Project 工程" onChange={event => setProject(event.target.value)}>
+      <select value={filtered} aria-label="Project 工程" onChange={event => {
+        setProject(event.target.value);
+        setSelected([]);
+      }}>
         <option value="">All projects · 全部工程</option>
-        {names.map(name => <option key={name}>{name}</option>)}
+        {groups.map(key => <option key={key} value={key}>{key === 'draft' ? 'Unsaved · 未保存' : key.slice(5)}</option>)}
       </select>
-      <IconButton icon="refresh" en="Refresh" zh="刷新" onClick={refresh} disabled={listing} />
+      <IconButton icon="refresh" en="Refresh" zh="刷新" onClick={() => void session.refresh()} disabled={listing} />
       {(tables.size > 0 || hasScene) && <button className="chip" onClick={onClose}>
         Return to result <span className="zh">返回当前结果</span>
       </button>}
     </div>
-    {root && <div className="run-root">
-      Folder <span className="zh">文件夹</span> <RunPath path={root} />
-    </div>}
-    <details className="result-manual">
-      <summary><span>Open directory</span> <span className="zh">打开目录</span></summary>
-      <form onSubmit={event => { event.preventDefault(); open(path); }}>
-        <label className="result-field">
-          <span>Result directory <span className="zh">结果目录</span></span>
-          <input type="text" spellCheck={false} required value={path} onChange={event => setPath(event.target.value)} />
+    {root && <FolderNavigation location={session.state} navigate={next => void session.list(next)} />}
+    <div className="run-management">
+      <details className="result-manual">
+        <summary><span>Open directory</span> <span className="zh">打开目录</span></summary>
+        <form onSubmit={event => { event.preventDefault(); open(path); }}>
+          <label className="result-field">
+            <span>Result directory <span className="zh">结果目录</span></span>
+            <input type="text" spellCheck={false} required value={path} onChange={event => setPath(event.target.value)} />
+          </label>
+          <button className="chip" disabled={!path || opening}>Open <span className="zh">打开</span></button>
+        </form>
+      </details>
+      {folder !== null && rows.length > 0 && <>
+        <label className="run-select-all">
+          <input type="checkbox" checked={chosen.length === rows.length}
+            ref={input => { if (input) input.indeterminate = chosen.length > 0 && chosen.length < rows.length; }}
+            onChange={event => setSelected(event.target.checked ? rows.map(run => run.name) : [])} />
+          Select all <span className="zh">全选</span>
         </label>
-        <button className="chip" disabled={!path || opening}>Open <span className="zh">打开</span></button>
-      </form>
-    </details>
+        <button className="chip danger" disabled={!chosen.length || opening || listing}
+          onClick={() => setDeleting(chosen)}>Delete <span className="zh">删除</span> ({chosen.length})</button>
+      </>}
+    </div>
+    {deleting.length > 0 && <DeleteDialog en={`Delete results (${deleting.length})?`} zh="删除结果包？"
+      cancel={() => setDeleting([])} confirm={remove}>
+      <div className="run-deletions">
+        {deleting.map(run => <details key={run.name}>
+          <summary><RunName run={run} /> · <RunTime start={run.started_at} /> · <RunStatus status={run.status} /></summary>
+          <RunPath path={run.result_directory ?? run.failure_record.replace(/[\/]failure_result\.json$/, '')} />
+        </details>)}
+      </div>
+      <p className="dialog-note">All files in these packages will be deleted permanently. Project files will be kept.
+        <span className="zh">将永久删除这 {deleting.length} 个结果包内的全部文件，无法恢复。工程文件会保留。</span>
+      </p>
+    </DeleteDialog>}
+    {outcomes.length > 0 && <div className="deletion-report" role="status">
+      <IconButton icon="clear" en="Dismiss" zh="关闭提示" onClick={() => setOutcomes([])} />
+      {outcomes.map(item => <div key={item.path}>
+        {item.error ? <strong className="run-reason">{item.error}</strong> : <strong>Deleted <span className="zh">已删除</span></strong>}
+        <RunPath path={item.path} />
+      </div>)}
+    </div>}
     {(listing || opening) && <p role="status">Loading… <span className="zh">读取中…</span></p>}
     {listError && <p role="alert" className="result-error">{listError}</p>}
     {error && <p role="alert" className="result-error">{error}</p>}
     {rows.length > 0 ? <div className="run-list">
       <table>
         <thead><tr>
+          {folder !== null && <th className="run-check" aria-label="Select 选择" />}
           <th>Project <span className="zh">工程</span></th>
           <th>Started <span className="zh">开始时间</span></th>
           <th>Reached / Target <span className="zh">到达 / 目标</span></th>
           <th>Status <span className="zh">状态</span></th>
           <th>Actions <span className="zh">操作</span></th>
         </tr></thead>
-        {rows.map(run => <RunRow key={run.result_directory ?? run.failure_record} run={run} session={session} onOpen={open} />)}
+        {rows.map(run => <RunRow key={run.name} run={run} session={session} onOpen={open} checked={selected.includes(run.name)}
+          toggleSelection={() => setSelected(old => old.includes(run.name) ? old.filter(name => name !== run.name) : [...old, run.name])} />)}
       </table>
     </div> : !listing && !listError && <p className="result-prompt">No computations recorded in this folder. <span className="zh">此目录下暂无计算记录。</span></p>}
   </main>;

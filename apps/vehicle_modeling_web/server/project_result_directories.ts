@@ -1,25 +1,26 @@
-import { existsSync } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { access, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import type { ListedRun, ProjectJob, WebRun } from '../src/service/project_job.ts';
+import { projectSuffix, type Deletion, type ListedRun, type ProjectJob, type RunSelection, type WebRun } from '../src/service/project_job.ts';
+import { resultSuffix } from './project_files.ts';
 
-export interface ProjectResultLocation {
-  resultsRoot?: string;
-  /** Folder for unsaved projects and for the interface's file commands. */
-  vehicleProjectsDirectory: string;
-}
-
-export function projectResultsRoot(options: ProjectResultLocation, projectDirectory?: string): string {
-  return options.resultsRoot ?? join(projectDirectory ?? options.vehicleProjectsDirectory, 'simulation_results');
-}
-
-const runName = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-\d+$/;
 const failureSuffix = '.failure_result.json';
 const registration = 'web_run.json';
 
-export function jobResultDirectoryName(startedAt: string, sequence: number): string {
-  return `${startedAt.replaceAll(':', '-')}-${sequence}`;
+export async function jobOutput(base: string, source: string | null, name: string, started: string) {
+  const parent = source ? dirname(source) : base;
+  const stem = source ? basename(source, projectSuffix) : name;
+  const output = join(parent, stem + '.' + started.replaceAll(':', '-') + (source ? '' : '.draft') + resultSuffix);
+  try {
+    await access(parent, constants.W_OK | constants.X_OK);
+  } catch {
+    throw new Error(`Cannot write to ${parent}. Save the project as a new file first. · 无法在此处写入结果，请先另存到可写位置。`);
+  }
+  for (const path of [output, output + '.partial', output + failureSuffix, output + failureSuffix + '.partial']) {
+    if (existsSync(path)) throw new Error(`Output path already exists · 结果路径已存在 ${path}`);
+  }
+  return output;
 }
 
 function validRun(record: WebRun) {
@@ -49,12 +50,11 @@ export async function registerRun(output: string, job: Omit<ProjectJob, 'current
     if (resolve(job.failure_record) !== file || !(await lstat(file)).isFile()) throw new Error('unexpected failure archive');
     const failure = JSON.parse(await readFile(file, 'utf8'));
     if (failure.status !== 'FAILED') throw new Error('invalid failure archive');
-    const directory = output + '.failed';
-    const destination = join(directory, basename(file));
+    const destination = join(output, 'failure_result.json');
     job.time_seconds = failure.last_public_accepted_time_seconds;
     job.end_time_seconds = failure.requested_terminal_time_seconds;
-    await mkdir(directory);
-    await writeRun(directory, {
+    await mkdir(output);
+    await writeRun(output, {
       ...times, status: 'failed', failure_stage: failure.failure_stage, reason: failure.original_message,
       time_seconds: failure.last_public_accepted_time_seconds, end_time_seconds: failure.requested_terminal_time_seconds,
     });
@@ -82,29 +82,29 @@ export async function readWebRun(directory: string): Promise<WebRun | null> {
   }
 }
 
-async function listedRun(directory: string): Promise<ListedRun | null> {
-  const failed = directory.endsWith('.failed');
-  const name = basename(directory, '.failed');
-  if (!runName.test(name)) return null;
+async function listedRun(root: string, name: string): Promise<ListedRun | null> {
+  if (basename(name) !== name || !name.endsWith(resultSuffix)) return null;
+  const directory = join(root, name);
+  if (!await lstat(directory).then(info => info.isDirectory(), () => false)) return null;
   const record = await readWebRun(directory);
-  if (!record || record.project_name !== basename(dirname(directory)) || failed !== (record.status === 'failed')) return null;
-  const file = join(directory, failed ? name + failureSuffix : 'COMPLETE');
+  if (!record || new Date(record.started_at).toISOString() !== record.started_at) return null;
+  const draft = name.endsWith('.draft' + resultSuffix);
+  const tail = '.' + record.started_at.replaceAll(':', '-') + (draft ? '.draft' : '') + resultSuffix;
+  const source = name.slice(0, -tail.length);
+  if (!name.endsWith(tail) || !source || (draft && source !== record.project_name)) return null;
+  const failed = record.status === 'failed';
+  const file = join(directory, failed ? 'failure_result.json' : 'COMPLETE');
   if (!await lstat(file).then(info => info.isFile(), () => false)) return null;
-  return failed ? { ...record, result_directory: null, failure_record: file }
-                : { ...record, result_directory: directory, failure_record: null };
+  const run = { ...record, name, source, draft };
+  return failed ? { ...run, result_directory: null, failure_record: file }
+                : { ...run, result_directory: directory, failure_record: null };
 }
 
-export async function listProjectResults(root: string) {
+export async function listProjectResults(root: string, entries: { name: string }[]) {
   const results: ListedRun[] = [];
-  if (!existsSync(root)) return results;
-  for (const project of await readdir(root, { withFileTypes: true })) {
-    if (!project.isDirectory()) continue;
-    const folder = join(root, project.name);
-    for (const run of await readdir(folder, { withFileTypes: true })) {
-      if (!run.isDirectory()) continue;
-      const record = await listedRun(join(folder, run.name));
-      if (record) results.push(record);
-    }
+  for (const { name } of entries) {
+    const run = await listedRun(root, name);
+    if (run) results.push(run);
   }
   return results.sort((left, right) => right.started_at.localeCompare(left.started_at));
 }
@@ -119,12 +119,27 @@ async function fileBytes(directory: string): Promise<number> {
   return bytes;
 }
 
-export async function runSize(root: string, path: string) {
-  const directory = path.endsWith(failureSuffix) ? dirname(path) : path;
-  const parent = dirname(directory);
-  if (dirname(parent) === root && (await lstat(parent)).isDirectory() && (await lstat(directory)).isDirectory()) {
-    const run = await listedRun(directory);
-    if (run && (run.result_directory ?? run.failure_record) === path) return fileBytes(directory);
+export async function runSize(root: string, name: string) {
+  if (!await listedRun(root, name)) throw new Error('not a registered computation');
+  return fileBytes(join(root, name));
+}
+
+export async function deleteResults(root: string, items: RunSelection[], active: string | null,
+  release: (path: string) => Promise<void>) {
+  const outcomes: Deletion[] = [];
+  for (const item of items) {
+    const path = join(root, basename(item.name));
+    try {
+      const run = await listedRun(root, item.name);
+      if (!run || run.started_at !== item.started_at || run.finished_at !== item.finished_at || run.status !== item.status)
+        throw new Error('Record missing, incomplete or changed · 记录不存在、不完整或已改变');
+      if (path === active) throw new Error('Publication still in progress · 正在发布结果');
+      await release(path);
+      await rm(path, { recursive: true });
+      outcomes.push({ path, error: null });
+    } catch (error) {
+      outcomes.push({ path, error: error instanceof Error ? error.message : String(error) });
+    }
   }
-  throw new Error('not a registered computation');
+  return outcomes;
 }

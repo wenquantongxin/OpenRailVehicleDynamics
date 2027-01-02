@@ -1,19 +1,28 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-import type { ProjectJob } from '../src/service/project_job.ts';
+import type { ProjectJob, RunSelection } from '../src/service/project_job.ts';
 import type { JsonLineCommandProcess } from './json_line_command_process.ts';
-import {
-  jobResultDirectoryName, listProjectResults, projectResultsRoot, registerRun, runSize, type ProjectResultLocation,
-} from './project_result_directories.ts';
+import { browse, deleteProject, managedDirectory, openProjectFile, projectList, relativeFolder } from './project_files.ts';
+import { deleteResults, jobOutput, listProjectResults, registerRun, runSize } from './project_result_directories.ts';
 
-export interface ProjectJobOptions extends ProjectResultLocation {
+export interface ProjectJobOptions {
+  vehicleProjectsDirectory: string;
   jobCommand?: string;
+}
+
+interface Request {
+  command?: string;
+  id?: unknown;
+  job_id?: unknown;
+  folder?: string;
+  name?: string;
+  items?: RunSelection[];
 }
 
 function serverAnswer(id: unknown, result: unknown): string {
@@ -27,7 +36,7 @@ function jobRefusal(id: unknown, message: string): string {
 const removeTree = (path: string) => rm(path, { recursive: true, force: true }).catch(console.error);
 
 function runFrozenProject(project: symbol, report: Omit<ProjectJob, 'current_project'>, command: string,
-  file: string, dataRoot: string, snapshot: string, output: string) {
+  file: string, dataRoot: string, snapshot: string, output: string, source: string | null) {
   const child = spawn(command, [file, '--data-root', dataRoot, '--output', output], { stdio: ['ignore', 'pipe', 'pipe'] });
   const progress = createInterface({ input: child.stdout });
   let workingDirectories: string[] = [];
@@ -77,7 +86,7 @@ function runFrozenProject(project: symbol, report: Omit<ProjectJob, 'current_pro
     Object.assign(report, ended);
   });
   return {
-    project, report,
+    project, report, output, source,
     async cancel() {
       await ready;
       if (workingDirectories.length && report.status === 'running' && !child.killed) child.kill('SIGKILL');
@@ -94,8 +103,10 @@ export class ProjectSimulationJobs {
   private latest: ReturnType<typeof runFrozenProject> | null = null;
   private readonly options: ProjectJobOptions;
   private readonly service: JsonLineCommandProcess;
+  private readonly releaseResult: (path: string) => Promise<void>;
 
-  constructor(options: ProjectJobOptions, service: JsonLineCommandProcess) {
+  constructor(options: ProjectJobOptions, service: JsonLineCommandProcess, releaseResult: (path: string) => Promise<void>) {
+    this.releaseResult = releaseResult;
     this.options = options;
     this.service = service;
   }
@@ -116,20 +127,14 @@ export class ProjectSimulationJobs {
       }
       // Capture ownership in the service's reply order, before any directory I/O.
       const project = this.project;
-      const { name, file, source_directory } = frozen.result;
-      if (name === '.' || name === '..') throw new Error(`project name '${name}' cannot name a result subdirectory`);
-      const root = projectResultsRoot(this.options, source_directory);
-      const parent = join(root, name);
-      await mkdir(parent, { recursive: true });
-      const jobId = ++this.sequence;
+      const { name, file, source_file } = frozen.result;
       const started = new Date().toISOString();
-      const output = join(parent, jobResultDirectoryName(started, jobId));
-      if (existsSync(output + '.failed')) throw new Error('a failure directory already exists for this computation');
+      const output = await jobOutput(this.options.vehicleProjectsDirectory, source_file, name, started);
       this.latest = runFrozenProject(project, {
-        job_id: jobId, project_name: name, started_at: started, registration_error: null,
+        job_id: ++this.sequence, project_name: name, started_at: started, registration_error: null,
         status: 'running', phase: null, time_seconds: null, end_time_seconds: null,
         result_directory: null, failure_record: null, reason: null,
-      }, this.options.jobCommand ?? 'orvd_simulate_project', file, dataRoot, snapshot, output);
+      }, this.options.jobCommand ?? 'orvd_simulate_project', file, dataRoot, snapshot, output, source_file);
       return this.answer(id);
     } catch (error) {
       await removeTree(snapshot);
@@ -137,7 +142,33 @@ export class ProjectSimulationJobs {
     }
   }
 
-  reply(request: { command?: string; id?: unknown; job_id?: unknown; project_directory?: string; path?: string } | null): Promise<string> | undefined {
+  private async files({ command, id = null, folder, name, items }: Request): Promise<string> {
+    const base = this.options.vehicleProjectsDirectory;
+    const active = this.latest?.report.status === 'running' ? this.latest : null;
+    if (command === 'list_vehicle_projects') {
+      return JSON.stringify(await projectList(this.service, base, folder!, id));
+    }
+    if (command === 'delete_project') {
+      await deleteProject(this.service, base, folder!, name!, active?.source ?? null);
+      return serverAnswer(id, {});
+    }
+    if (command === 'delete_results') {
+      const root = await managedDirectory(base, folder!);
+      const outcomes = await deleteResults(root, items!, active?.output ?? null, this.releaseResult);
+      if (outcomes.some(item => !item.error && item.path === this.latest?.output)) this.latest = null;
+      return serverAnswer(id, { outcomes });
+    }
+    // Omitting the folder means the open document's own directory, including an external one.
+    const source = folder === undefined ? await openProjectFile(this.service) : null;
+    const current = source ? dirname(source) : base;
+    const selected = folder ?? relativeFolder(base, current);
+    const directory = selected === null ? current : await managedDirectory(base, selected);
+    if (command === 'run_size') return serverAnswer(id, { bytes: await runSize(directory, name!) });
+    const { location, entries } = await browse(directory, selected);
+    return serverAnswer(id, { ...location, results: await listProjectResults(location.root, entries) });
+  }
+
+  reply(request: Request | null): Promise<string> | undefined {
     const id = request?.id ?? null;
     const job = this.latest?.report.job_id === request?.job_id ? this.latest : null;
     switch (request?.command) {
@@ -149,14 +180,14 @@ export class ProjectSimulationJobs {
           if (JSON.parse(line).ok) this.project = Symbol();
           return line;
         });
-      case 'list_results': {
-        const root = projectResultsRoot(this.options, request.project_directory);
-        return listProjectResults(root).then(results => serverAnswer(id, { root, results }))
-          .catch(error => jobRefusal(id, error.message));
-      }
+      case 'list_results':
       case 'run_size':
-        return runSize(projectResultsRoot(this.options, request.project_directory), request.path ?? '')
-          .then(bytes => serverAnswer(id, { bytes })).catch(error => jobRefusal(id, error.message));
+      case 'delete_project':
+      case 'delete_results':
+      case 'list_vehicle_projects':
+        // Save As uses the modelling service's list for the destination directory.
+        if (request.command === 'list_vehicle_projects' && request.folder === undefined) return undefined;
+        return this.files(request).catch(error => jobRefusal(id, error.message));
       case 'start_job':
         if (this.starting || this.latest?.report.status === 'running') return Promise.resolve(jobRefusal(id, 'a computation is already in progress'));
         this.starting = this.start(id).catch((error) => jobRefusal(id, error.message)).finally(() => { this.starting = null; });

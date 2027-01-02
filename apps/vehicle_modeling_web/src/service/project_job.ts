@@ -26,7 +26,23 @@ export interface WebRun {
   failure_stage: string | null;
 }
 
-export type ListedRun = WebRun & (
+export type ListedRun = WebRun & { name: string; source: string; draft: boolean } & (
   | { result_directory: string; failure_record: null }
   | { result_directory: null; failure_record: string }
 );
+
+export const projectSuffix = '.orvd_project.json';
+
+/** A slash-separated path under the projects folder. Null is the current external folder, read-only. */
+export interface FileFolder {
+  root: string;
+  folder: string | null;
+  folders: string[];
+}
+
+export type RunSelection = Pick<ListedRun, 'name' | 'started_at' | 'finished_at' | 'status'>;
+
+export interface Deletion {
+  path: string;
+  error: string | null;
+}

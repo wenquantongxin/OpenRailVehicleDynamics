@@ -1130,7 +1130,7 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
             assert frozen[field] == before[field]
         filename = name + ".orvd_project.json"
         assert frozen["result"] == {"name": name, "file": str(memory_snapshot / filename),
-                                    "source_directory": None}
+                                    "source_directory": None, "source_file": None}
         assert request("get_session")["result"]["vehicle_project_file"] is None
         request("freeze_project", directory=str(memory_snapshot), accepted=False)
         # Move the snapshot away before exercising history and saving the still-pending import.
@@ -1141,7 +1141,7 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
         request("save_vehicle_project_as", directory=str(saved), name=name)
         disk = request("freeze_project", directory=str(disk_snapshot))
         assert disk["result"] == {"name": name, "file": str(disk_snapshot / filename),
-                                  "source_directory": str(saved)}
+                                  "source_directory": str(saved), "source_file": str(saved / filename)}
         def contents(directory):
             return {path.relative_to(directory): path.read_bytes()
                     for path in directory.rglob("*") if path.is_file()}

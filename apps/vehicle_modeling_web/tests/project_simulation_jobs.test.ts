@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { on, once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test';
 
 import { startVehicleModelingHttpServer } from '../server/vehicle_modeling_http_server.ts';
 
-async function jobServer(t: TestContext, customRoot = false) {
+async function jobServer(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'orvd-job-tests-'));
   const program = join(directory, 'controlled-child');
   const source = await readFile(new URL('./fixtures/controlled_project_job.cjs', import.meta.url), 'utf8');
@@ -21,9 +21,8 @@ async function jobServer(t: TestContext, customRoot = false) {
   await writeFile(join(directory, 'control-port'), String((control.address() as AddressInfo).port));
   const projects = join(directory, 'projects');
   await mkdir(projects);
-  const resultsRoot = customRoot ? join(directory, 'other results') : undefined;
   const options = {
-    servicePath: program, jobCommand: program, resultsRoot, vehicleProjectsDirectory: projects,
+    servicePath: program, jobCommand: program, vehicleProjectsDirectory: projects,
     dataRoot: directory,
     startingPoints: [], staticDirectory: directory, host: '127.0.0.1', port: 0, terminal: null,
   };
@@ -54,7 +53,7 @@ async function jobServer(t: TestContext, customRoot = false) {
       exit(instruction: string) { socket.write(instruction + '\n'); },
     };
   };
-  return { command, worker, projects, resultsRoot };
+  return { command, worker, projects };
 }
 
 test('a frozen job survives edits, undo, Save As and new HTTP requests; publication wins a later cancellation', { timeout: 20000 }, async (t) => {
@@ -66,8 +65,8 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   const job = starts.find((answer) => answer.ok).result.job;
   const child = await worker();
   assert.equal(job.result_directory, null);
-  assert.equal(dirname(child.output), join(projects, 'simulation_results', 'Specimen'));
-  assert.match(basename(child.output), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-1$/);
+  assert.equal(dirname(child.output), projects);
+  assert.match(basename(child.output), /^Specimen\.\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.draft\.orvd_result$/);
   assert.equal(job.project_name, 'Specimen');
   assert.equal(job.current_project, true);
   assert.equal((await command('cancel_job', { job_id: job.job_id + 1 })).ok, false);
@@ -93,7 +92,7 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal((await command('get_job')).result.job, null);
   assert.deepEqual(JSON.parse(await readFile(join(ended.result_directory, 'observed.json'), 'utf8')), { name: 'Specimen', sample: 1 });
   assert.equal(existsSync(dirname(child.file)), false);
-  assert.deepEqual(await readdir(dirname(ended.result_directory)), [basename(ended.result_directory)]);
+  assert.deepEqual((await readdir(projects)).sort(), [basename(ended.result_directory), 'elsewhere'].sort());
 
   const next = (await command('start_job')).result.job;
   assert.equal(next.result_directory, null);
@@ -105,33 +104,29 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal((await command('get_job')).result.job.current_project, false);
   assert.equal((await command('cancel_job', { job_id: next.job_id })).result.job.status, 'cancelled');
   assert.equal(existsSync(dirname(second.file)), false);
-  assert.equal(dirname(second.output), join(projects, 'elsewhere', 'simulation_results', 'Renamed'));
+  assert.equal(dirname(second.output), join(projects, 'elsewhere'));
+  assert.equal(basename(second.output), 'Renamed.' + next.started_at.replaceAll(':', '-') + '.orvd_result');
   assert.equal(existsSync(second.output), false);
 });
 
 test('a refusal keeps its location and a pre-existing result belongs to the earlier job', async (t) => {
-  const { command, resultsRoot } = await jobServer(t, true);
+  const { command, projects } = await jobServer(t);
   await command('set_property', { value: -1 });
   assert.deepEqual(await command('start_job', { id: 17 }), { id: 17, ok: false, error: {
     subject: { settings: 'input' }, property: 'value', message: 'negative value',
   } });
   assert.equal((await command('get_job')).result.job, null);
-  assert.equal(existsSync(resultsRoot!), false);
+  assert.deepEqual(await readdir(projects), []);
   await command('undo');
   t.mock.method(Date.prototype, 'toISOString', () => '2025-01-02T03:04:05.000Z');
-  const directory = join(resultsRoot!, 'Specimen', '2025-01-02T03-04-05.000Z-1');
+  const directory = join(projects, 'Specimen.2025-01-02T03-04-05.000Z.draft.orvd_result');
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, 'other-result'), 'prior contents');
-  await command('start_job');
-  await t.waitFor(async () => {
-    const job = (await command('get_job')).result.job;
-    assert.deepEqual([job.status, job.result_directory, job.reason], ['failed', null, 'output already exists']);
-  });
+  const conflict = await command('start_job');
+  assert.equal(conflict.ok, false);
+  assert.ok(conflict.error.message.includes(directory));
+  assert.equal((await command('get_job')).result.job, null);
   assert.equal(await readFile(join(directory, 'other-result'), 'utf8'), 'prior contents');
-  for (const name of ['.', '..']) {
-    await command('save_vehicle_project_as', { name, directory: resultsRoot });
-    assert.match((await command('start_job')).error.message, /cannot name a result subdirectory/);
-  }
 });
 
 test('cancel on either side of the atomic rename leaves one outcome and allows an immediate restart', async (t) => {
@@ -183,8 +178,8 @@ test('a native failure keeps its archive; an unreported exit uses the last diagn
     if (instruction === 'fail') {
       assert.equal(JSON.parse(await readFile(failed.failure_record, 'utf8')).extra, 'native diagnostic only');
       assert.equal(failed.reason, 'step budget exhausted');
-      assert.deepEqual(await readdir(dirname(child.output)), [basename(child.output) + '.failed']);
-      assert.equal(failed.failure_record, join(child.output + '.failed', basename(child.output) + '.failure_result.json'));
+      assert.deepEqual(await readdir(dirname(child.output)), [basename(child.output)]);
+      assert.equal(failed.failure_record, join(child.output, 'failure_result.json'));
     } else {
       assert.equal(failed.failure_record, null);
       assert.equal(failed.reason, 'last worker diagnostic');
@@ -195,4 +190,26 @@ test('a native failure keeps its archive; an unreported exit uses the last diagn
     assert.equal(existsSync(child.partial), false);
     assert.equal(existsSync(dirname(child.file)), false);
   }
+});
+
+test('project deletion respects the folder, the open file and the frozen source across Save As', async (t) => {
+  const { command, projects, worker } = await jobServer(t);
+  const sub = join(projects, 'group');
+  const name = 'A.v2';
+  const remove = (folder: string) => command('delete_project', { folder, name });
+  await command('save_vehicle_project_as', { name, directory: sub });
+  assert.match((await remove('group')).error.message, /A\.v2.*工程已打开/);
+  const { job } = (await command('start_job')).result;
+  const child = await worker();
+  await command('save_vehicle_project_as', { name, directory: projects });
+  assert.match((await remove('group')).error.message, /A\.v2.*工程正在后台计算/);
+  await child.instruct('publish');
+  await command('cancel_job', { job_id: job.job_id });
+  await symlink(sub, join(projects, 'alias'), 'junction');
+  assert.equal((await remove('alias')).ok, false);
+  assert.equal((await remove('../projects/group')).ok, false);
+  assert.equal((await remove('group')).ok, true);
+  assert.equal(existsSync(join(sub, name + '.orvd_project.json')), false);
+  assert.ok(existsSync(join(projects, name + '.orvd_project.json')));
+  assert.ok(existsSync(join(child.output, 'COMPLETE')));
 });

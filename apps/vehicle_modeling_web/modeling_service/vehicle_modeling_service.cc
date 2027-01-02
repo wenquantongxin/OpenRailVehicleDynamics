@@ -573,7 +573,8 @@
 //
 //   freeze_project  {"directory": "<new snapshot directory>"}
 //     result: {"name": "<project name>", "file": "<absolute snapshot file>",
-//              "source_directory": "<associated project directory>" or null}
+//              "source_directory": "<associated project directory>" or null,
+//              "source_file": "<absolute original project file>" or null}
 //     The response revision identifies the frozen project. An unsaved project uses its model
 //     name. The first check refusal keeps its location; warnings permit freezing. The new
 //     directory contains the project and the imported samples used in that check.
@@ -2278,12 +2279,14 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                 const auto& refusal = file.error();
                 return Refused(id, refusal.subject, refusal.property_name, refusal.reason);
             }
+            const auto original = open_session.DocumentPath();
             const auto& source = open_session.associated_file();
             const Json directory = source ? Json(std::filesystem::absolute(source->directory).string())
                                           : Json(nullptr);
             return Accepted(id, open_session, Json{
                 {"name", file->name}, {"file", orvd::vehicle_project::VehicleProjectFilePath(*file).string()},
-                {"source_directory", directory}});
+                {"source_directory", directory},
+                {"source_file", original.empty() ? Json(nullptr) : Json(std::filesystem::absolute(original).string())}});
         }
         if (command == "get_visual_geometry") {
             return Accepted(id, open_session, EncodeVisualGeometry(open_session.project()));

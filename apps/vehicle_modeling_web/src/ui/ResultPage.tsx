@@ -94,14 +94,19 @@ function ResultPanes({ session, hasScene, hasCurves, children }: {
   );
 }
 
-export function ResultPage({ session, startInHistory, projectDirectory, jobStatus }: {
-  session: ResultCurvesSession; startInHistory: boolean; projectDirectory?: string; jobStatus?: string;
+export function ResultPage({ session, startInHistory, jobStatus, onDeleted }: {
+  session: ResultCurvesSession; startInHistory: boolean; jobStatus?: string; onDeleted: () => void;
 }) {
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [history, setHistory] = useState(startInHistory);
   useEffect(() => {
-    if (history) void session.list(projectDirectory);
-  }, [session, history, projectDirectory, jobStatus]);
+    if (history) void session.list();
+  }, [session, history]);
+  const previousStatus = useRef(jobStatus);
+  useEffect(() => {
+    if (history && previousStatus.current === 'running' && jobStatus !== 'running') void session.refresh();
+    previousStatus.current = jobStatus;
+  }, [session, history, jobStatus]);
   const [plotContainer, pixelWidth] = usePlotPixelWidth();
   useEffect(() => { void session.setPixelWidth(pixelWidth); }, [session, pixelWidth]);
 
@@ -115,7 +120,7 @@ export function ResultPage({ session, startInHistory, projectDirectory, jobStatu
     return !sample?.data && !sample?.error;
   });
 
-  if (history) return <RunHistory session={session} refresh={() => void session.list(projectDirectory)}
+  if (history) return <RunHistory session={session} key={state.root} onDeleted={onDeleted}
     onClose={() => setHistory(false)} />;
 
   return (

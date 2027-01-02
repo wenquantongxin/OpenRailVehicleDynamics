@@ -177,13 +177,15 @@ export function VehicleModelingInterface() {
       />
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
       {showingResults && <ResultPage session={resultSession} startInHistory={showingResults === 'history'}
-        projectDirectory={state.vehicleProjectFile?.directory} jobStatus={state.job?.status} />}
+        jobStatus={state.job?.status} onDeleted={() => void session.refreshJob()} />}
       <div className="workspace" hidden={!!showingResults} inert={state.opening !== null}>
         {showStartPage && (
           <VehicleModelingStartPage
             startingPoints={startingPoints}
             vehicleProjects={state.vehicleProjects}
-            vehicleProjectsDirectory={state.vehicleProjectsDirectory}
+            folder={state.projectFolder}
+            onBrowse={folder => void session.browseProjects(folder)}
+            onDelete={(folder, name) => session.deleteProject(folder, name)}
             problem={startupProblem ?? (state.commandRefusal?.source === 'list_vehicle_projects' ? state.commandRefusal.message : null)}
             refusal={state.commandRefusal}
             shownOver={state.vehicle === null ? null : (state.vehicleProjectFile?.name ?? state.outline?.vehicleName ?? '')}

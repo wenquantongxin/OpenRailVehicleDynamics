@@ -2461,7 +2461,8 @@ button.check-warning:hover {
 }
 
 .project-directory {
-  margin: 13px 0;
+  margin: 0;
+  min-width: 0;
   font-size: 12px;
   color: var(--ink1);
   overflow-wrap: anywhere;
@@ -2745,3 +2746,30 @@ button.check-warning:hover {
 .command-form-dialog label { display: grid; gap: .25rem; }
 .command-form-dialog footer { display: flex; gap: .5rem; }
 .sequence-range input { width: 7em; }
+
+/* One folder at a time in the project chooser and computation history. */
+.folder-browser { margin: 12px 0; }
+.folder-location, .project-file, .subfolders, .subfolders button {
+  display: flex; align-items: center; gap: 6px;
+}
+.folder-location .icon-button, .subfolders svg { flex-shrink: 0; }
+.folder-readonly {
+  color: var(--accent-deep); background: var(--accent-tint); font-size: 12px;
+  padding: 3px 8px; border-radius: var(--radius); white-space: nowrap;
+}
+.subfolders { margin-top: 10px; flex-wrap: wrap; }
+.subfolders button {
+  color: var(--accent-deep); cursor: pointer; min-width: 0; overflow-wrap: anywhere; text-align: left;
+  padding: 5px 9px; font: 12px var(--mono); border: 1px solid var(--line); border-radius: var(--radius); background: var(--field);
+}
+.subfolders button:hover { background: var(--accent-tint); border-color: var(--accent); }
+.vehicle-projects > .action-refusal {
+  display: block; padding: 8px 10px; margin-bottom: 10px;
+  background: var(--alert-tint); border-radius: var(--radius);
+}
+.project-file { padding-right: 4px; }
+.project-file .project-choice { flex: 1; min-width: 0; }
+.project-file .icon-button:hover { color: var(--alert-deep); background: var(--alert-tint); }
+.delete-dialog { width: min(580px, calc(100vw - 32px)); }
+.delete-dialog .form-buttons { justify-content: flex-end; gap: 8px; }
+.delete-dialog .run-path { font-size: 12px; }

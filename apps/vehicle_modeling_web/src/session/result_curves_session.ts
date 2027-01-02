@@ -1,5 +1,5 @@
 import type { SendCommand } from '../service/modeling_server_command_channel.ts';
-import type { ListedRun, WebRun } from '../service/project_job.ts';
+import type { Deletion, FileFolder, ListedRun, WebRun } from '../service/project_job.ts';
 import type { RecordedScene, RecordedSceneFrame } from '../service/recorded_scene.ts';
 import type { BilingualTitle, PlotRange } from '../service/vehicle_modeling_service_protocol.ts';
 
@@ -36,9 +36,8 @@ export type ResultTable = {
   [K in keyof TableData]?: { data?: TableData[K]; error?: string };
 };
 
-export interface ResultCurvesState {
+export interface ResultCurvesState extends FileFolder {
   results: ListedRun[];
-  root: string;
   listing: boolean;
   listError: string | null;
   directory: string;
@@ -81,12 +80,11 @@ export class ResultCurvesSession {
   private readonly send: SendCommand;
   private readonly listeners = new Set<() => void>();
   private pixelWidth = 0;
-  private projectDirectory?: string;
   private cursorReads = new Map<string, Promise<void>>();
   private frameBlock: FrameBlock | null = null;
   private readonly latest = { list: 0, view: 0, scene: 0, frames: 0 };
   private current: ResultCurvesState = {
-    results: [], root: '', listing: false, listError: null, directory: '', run: null, tables: new Map(), selected: [],
+    results: [], root: '', folder: '', folders: [], listing: false, listError: null, directory: '', run: null, tables: new Map(), selected: [],
     extent: [0, 0], window: [0, 0], cursor: 0, opening: false, error: null,
     hasScene: false, scene: null, frame: null, speed: 1, playing: false,
   };
@@ -128,27 +126,50 @@ export class ResultCurvesSession {
     }
   }
 
-  list(projectDirectory?: string): Promise<void> {
-    const changed = this.projectDirectory !== projectDirectory;
-    this.projectDirectory = projectDirectory;
-    this.publish({ listing: true, listError: null, ...(changed && { root: '', results: [] }) });
-    return this.query<{ results: ListedRun[]; root: string }>('list', 'list_results', { project_directory: projectDirectory },
-      ({ results, root }) => this.publish({ results, root, listing: false }));
+  list(folder?: string): Promise<void> {
+    this.publish({ listing: true, listError: null });
+    return this.query<FileFolder & { results: ListedRun[] }>('list', 'list_results', { folder },
+      ({ results, root, folder, folders }) => this.publish({ results, root, folder, folders, listing: false }));
   }
 
-  async runSize(path: string): Promise<number> {
-    const answer = await this.send('run_size', { project_directory: this.projectDirectory, path });
+  refresh(): Promise<void> {
+    return this.list(this.current.folder ?? undefined);
+  }
+
+  async runSize(name: string): Promise<number> {
+    const answer = await this.send('run_size', { folder: this.current.folder ?? undefined, name });
     if (!answer.ok) throw new Error(answer.refusal.message);
     return (answer.result as { bytes: number }).bytes;
   }
 
-  open(directory: string, onOpened?: () => void): Promise<void> {
+  async deleteResults(runs: ListedRun[]): Promise<Deletion[]> {
+    const viewed = runs.find(run => run.result_directory === this.current.directory);
+    if (viewed) this.pause();
+    const items = runs.map(({ name, started_at, finished_at, status }) => ({ name, started_at, finished_at, status }));
+    const answer = await this.send('delete_results', { folder: this.current.folder, items });
+    if (!answer.ok) throw new Error(answer.refusal.message);
+    const { outcomes } = answer.result as { outcomes: Deletion[] };
+    await this.refresh();
+    if (viewed && this.current.directory === viewed.result_directory &&
+        (outcomes.some(item => item.path === viewed.result_directory && !item.error) ||
+          !this.current.results.some(run => run.result_directory === viewed.result_directory))) {
+      this.resetView('');
+    }
+    return outcomes;
+  }
+
+  private resetView(directory: string) {
+    ++this.latest.view;
     ++this.latest.scene;
     ++this.latest.frames;
     this.frameBlock = null;
     this.cursorReads = new Map();
     this.publish({ directory, run: null, tables: new Map(), selected: [], extent: [0, 0], window: [0, 0], cursor: 0,
-      hasScene: false, scene: null, frame: null, playing: false, opening: true, error: null });
+      hasScene: false, scene: null, frame: null, playing: false, opening: !!directory, error: null });
+  }
+
+  open(directory: string, onOpened?: () => void): Promise<void> {
+    this.resetView(directory);
     return this.query<{ directory: string; run: WebRun | null; tables: string[]; start_time_nanoseconds: number; terminal_time_nanoseconds: number; has_scene: boolean }>(
       'view', 'open_result', { result_directory: directory }, async (opened) => {
         const extent: PlotRange = [opened.start_time_nanoseconds / nanosecondsPerSecond, opened.terminal_time_nanoseconds / nanosecondsPerSecond];

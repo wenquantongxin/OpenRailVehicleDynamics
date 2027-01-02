@@ -27,7 +27,14 @@ if (args[0] === '--data-root') {
         const file = path.join(request.directory, name + '.orvd_project.json');
         fs.writeFileSync(file, JSON.stringify({ name, source: 'samples.json' }));
         fs.writeFileSync(path.join(request.directory, 'samples.json'), JSON.stringify(value));
-        result = { name, file, source_directory: source };
+        result = { name, file, source_file: source && path.join(source, name + '.orvd_project.json') };
+        break;
+      case 'get_session':
+        result = { open: true, vehicle_project_file: source && { name, directory: source } };
+        break;
+      case 'list_vehicle_projects':
+        result = { vehicle_projects: fs.readdirSync(request.directory)
+          .filter(file => file.endsWith('.orvd_project.json')).map(file => path.basename(file, '.orvd_project.json')) };
         break;
       case 'set_property': previous = value; value = request.value; revision++; break;
       case 'open_vehicle_project':
@@ -36,9 +43,16 @@ if (args[0] === '--data-root') {
           return;
         }
         name = request.name;
+        source = request.directory;
         break;
       case 'undo': value = previous; revision++; break;
-      case 'save_vehicle_project_as': name = request.name; source = request.directory; revision++; break;
+      case 'save_vehicle_project_as':
+        name = request.name;
+        source = request.directory;
+        fs.mkdirSync(source, { recursive: true });
+        fs.writeFileSync(path.join(source, name + '.orvd_project.json'), '{}');
+        revision++;
+        break;
     }
     console.log(JSON.stringify({ id: request.id, ok: true, revision, can_undo: true, can_redo: false, has_unsaved_changes: true, result }));
   });

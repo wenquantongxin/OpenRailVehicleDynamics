@@ -14,14 +14,14 @@ test('the service defaults to PATH; explicit command paths and the folder of pro
   assert.ok(isAbsolute(defaults.vehicleProjectsDirectory) && defaults.vehicleProjectsDirectory.endsWith('/projects'));
   assert.deepEqual([defaults.host, defaults.port, defaults.startingPointsPath], ['127.0.0.1', 6651, fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url))]);
   const given = parseVehicleModelingServerArguments(['--port', '7000', '--host', '0.0.0.0', '--starting-points', 'catalogue.json', '--data-root', 'other/data', '--vehicle-projects', '/p', '--service', 'x',
-    '--job-command', 'bin/worker', '--result-command', 'bin/reader', '--results-root', 'results']);
+    '--job-command', 'bin/worker', '--result-command', 'bin/reader']);
   assert.equal(given.servicePath, join(process.cwd(), 'x'));
   assert.deepEqual([given.host, given.port, given.vehicleProjectsDirectory], ['0.0.0.0', 7000, '/p']);
   assert.ok(isAbsolute(given.dataRoot) && given.dataRoot.endsWith('/other/data'));
   assert.ok(isAbsolute(given.startingPointsPath) && given.startingPointsPath.endsWith('/catalogue.json'));
   assert.ok(given.jobCommand && isAbsolute(given.jobCommand) && given.jobCommand.endsWith('/bin/worker'));
   assert.ok(given.resultCommand && isAbsolute(given.resultCommand) && given.resultCommand.endsWith('/bin/reader'));
-  assert.ok(given.resultsRoot && isAbsolute(given.resultsRoot) && given.resultsRoot.endsWith('/results'));
+  assert.throws(() => parseVehicleModelingServerArguments(['--vehicle-projects', 'p', '--results-root', 'r']), /remove --results-root/);
 });
 
 test('anything but complete, unrepeated key/value pairs is refused', () => {

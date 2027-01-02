@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -139,19 +139,19 @@ test('cataloguing results needs no reader and an edit is answered during a curve
   const server = await startVehicleModelingHttpServer({ ...options, resultCommand }, (ending) => assert.fail(ending));
   const origin = `http://127.0.0.1:${server.port}`;
   const post = async (request: object) => (await command(origin, JSON.stringify(request))).json();
-  const resultDirectory = join(options.vehicleProjectsDirectory, 'simulation_results', 'example', '2026-12-04T06-24-00.179Z-1');
+  const resultDirectory = join(options.vehicleProjectsDirectory, 'example.2026-12-04T06-24-00.179Z.orvd_result');
   const stopped = join(directory, 'reader-ended');
   try {
-    assert.deepEqual((await post({ command: 'list_results', id: 1 })).result.results, []);
+    assert.deepEqual((await post({ command: 'list_results', folder: '', id: 1 })).result.results, []);
     await mkdir(resultDirectory, { recursive: true });
     await mkdir(`${resultDirectory}.partial`);
     const run = { project_name: 'example', started_at: '2026-12-04T06:24:00.179Z', finished_at: '2026-12-04T06:24:01.179Z',
       status: 'completed', reason: null, failure_stage: null, time_seconds: 2, end_time_seconds: 2 };
     await writeFile(join(resultDirectory, 'web_run.json'), JSON.stringify(run));
-    assert.deepEqual((await post({ command: 'list_results', id: 2 })).result.results, []);
+    assert.deepEqual((await post({ command: 'list_results', folder: '', id: 2 })).result.results, []);
     await writeFile(join(resultDirectory, 'COMPLETE'), '2 samples\n');
-    assert.deepEqual((await post({ command: 'list_results', id: 2 })).result.results, [
-      { ...run, result_directory: resultDirectory, failure_record: null },
+    assert.deepEqual((await post({ command: 'list_results', folder: '', id: 2 })).result.results, [
+      { ...run, name: basename(resultDirectory), source: 'example', draft: false, result_directory: resultDirectory, failure_record: null },
     ]);
     // The reader can finish its query only after the modelling process has answered an edit.
     await writeFile(resultCommand, `#!${process.execPath}
@@ -168,6 +168,14 @@ lines.on('close', () => require('node:fs').writeFileSync(${JSON.stringify(stoppe
     assert.deepEqual(await post({ command: 'read_curves', id: 3, result_directory: resultDirectory }), {
       id: 3, directory: resultDirectory, edit: { command: 'set_property', id: 4 },
     });
+    const chosen = { ...run, name: basename(resultDirectory) };
+    const deleted = await post({ command: 'delete_results', folder: '', items: [
+      { ...chosen, name: chosen.name + '.partial' }, { ...chosen, finished_at: run.started_at }, chosen,
+    ] });
+    assert.deepEqual(deleted.result.outcomes.map((item: { error: string | null }) => item.error === null), [false, false, true]);
+    await stat(resultDirectory + '.partial');
+    await assert.rejects(stat(resultDirectory), { code: 'ENOENT' });
+    assert.equal(await readFile(stopped, 'utf8'), 'EOF');
   } finally {
     await server.close();
   }

@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { projectSuffix } from '../service/project_job.ts';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import { openChoiceSource, type OpenChoice, type SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
 import { CenteredModalDialog } from './CenteredModalDialog.tsx';
 import { startingPointsByCategory } from './group_project_starting_points_by_category.ts';
+import { IconButton } from './IconButton.tsx';
+import { DeleteDialog, FolderNavigation } from './ProjectFiles.tsx';
 import { RunPath } from './RunDetails.tsx';
 import { ToolbarIcon } from './ToolbarIcon.tsx';
 import { Tooltip } from './Tooltip.tsx';
@@ -13,7 +16,9 @@ export function VehicleModelingStartPage(props: {
   startingPoints: ProjectStartingPoint[] | null;
   /** The projects of the folder, sorted by the service; null until listed. */
   vehicleProjects: string[] | null;
-  vehicleProjectsDirectory: string | null;
+  folder: SessionState['projectFolder'];
+  onBrowse: (folder: string) => void;
+  onDelete: (folder: string, name: string) => Promise<void>;
   /** Why something cannot be offered. */
   problem: string | null;
   refusal: SessionState['commandRefusal'];
@@ -26,7 +31,8 @@ export function VehicleModelingStartPage(props: {
   const [filter, setFilter] = useState<string | null>(null);
   const [details, setDetails] = useState<ProjectStartingPoint | null>(null);
   const choice: OpenChoice = { source: 'file', name: file };
-  const folder = props.vehicleProjectsDirectory;
+  const folder = props.folder;
+  const [deleting, setDeleting] = useState<{ folder: string; name: string; path: string } | null>(null);
   const groups = startingPointsByCategory(props.startingPoints ?? []);
 
   return (
@@ -91,12 +97,8 @@ export function VehicleModelingStartPage(props: {
         </section>
         <section className="vehicle-projects">
           <h2>Your projects <span className="zh">我的工程</span></h2>
-          {folder !== null && (
-            <details className="project-directory">
-              <summary>Folder <span className="zh">文件夹</span> <code className="projects-folder">{folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder}</code></summary>
-              <RunPath path={folder} />
-            </details>
-          )}
+          {folder && <FolderNavigation location={folder} navigate={props.onBrowse} />}
+          <ActionRefusal refusal={props.refusal} source="delete_project" />
           {props.vehicleProjects?.length === 0 && (
             <p className="open-empty">
               No saved projects. <span className="zh">暂无已保存的工程。</span>
@@ -106,9 +108,17 @@ export function VehicleModelingStartPage(props: {
             <ul className="project-choices">
               {props.vehicleProjects.map((name) => (
                 <li key={name}>
-                  <button type="button" className="project-choice" onClick={() => props.onOpen({ source: 'vehicle_project', name })}>
-                    {name}
-                  </button>
+                  <div className="project-file">
+                    <button type="button" className="project-choice"
+                      onClick={() => props.onOpen({ source: 'vehicle_project', name, directory: folder?.root })}>
+                      {name}
+                    </button>
+                    {folder && <IconButton icon="trash" en="Delete project" zh="删除工程" aria-description={name} onClick={() => {
+                      const separator = folder.root.startsWith('/') ? '/' : '\\';
+                      const path = folder.root + (folder.root.endsWith(separator) ? '' : separator) + name + projectSuffix;
+                      setDeleting({ folder: folder.folder!, name, path });
+                    }} />}
+                  </div>
                   <ActionRefusal refusal={props.refusal} source={openChoiceSource({ source: 'vehicle_project', name })} />
                 </li>
               ))}
@@ -127,6 +137,13 @@ export function VehicleModelingStartPage(props: {
           </form>
         </section>
       </div>
+      {deleting && <DeleteDialog en="Delete project?" zh="删除工程？" cancel={() => setDeleting(null)}
+        confirm={() => props.onDelete(deleting.folder, deleting.name)}>
+        <RunPath path={deleting.path} />
+        <p className="dialog-note">This file cannot be recovered. Results and referenced files will stay in place.
+          <span className="zh">工程文件删除后无法恢复。计算结果和引用的文件都会保留。</span>
+        </p>
+      </DeleteDialog>}
       {details && (
         <CenteredModalDialog className="choice-details" {...details.title} onDismiss={() => setDetails(null)}>
           <div className="dialog-body">

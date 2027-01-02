@@ -237,7 +237,7 @@ test('with nothing open, the start lists the folder, follows the link and then s
   const link = { open: startingAt(vehicle), select: body };
   await Promise.all([session.start(projectsDirectory, link), session.start(projectsDirectory, link)]);
   assert.deepEqual(commands(service), ['get_session', 'get_job', 'list_vehicle_projects', 'open_vehicle', ...openingCommands, 'get_properties']);
-  assert.deepEqual(service.log[2]?.commandArguments, { directory: projectsDirectory }, 'the folder is passed as the server named it');
+  assert.deepEqual(service.log[2]?.commandArguments, { directory: projectsDirectory, folder: '' }, 'the folder is passed as the server named it');
   assert.deepEqual(service.log[3]?.commandArguments, vehicle.openArguments, 'the open arguments are passed unread');
   const state = session.state;
   assert.equal(state.started, true);
