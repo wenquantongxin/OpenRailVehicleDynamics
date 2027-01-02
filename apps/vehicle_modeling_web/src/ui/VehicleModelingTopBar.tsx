@@ -76,7 +76,8 @@ export function VehicleModelingTopBar(props: {
           </span>
         )}
       </div>
-      <div className="toolbar-group"><IconButton icon="results" en="Results" zh="结果" onClick={props.onShowResults} /></div>
+      <div className="toolbar-group"><IconButton icon="results" en="Run history" zh="运行记录"
+        disabled={state.opening !== null} onClick={props.onShowResults} /></div>
       {props.jobs}
       <div className="top-session">
         <div className="toolbar-group history">

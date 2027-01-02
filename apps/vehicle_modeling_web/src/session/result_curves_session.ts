@@ -1,4 +1,5 @@
 import type { SendCommand } from '../service/modeling_server_command_channel.ts';
+import type { ListedRun, WebRun } from '../service/project_job.ts';
 import type { RecordedScene, RecordedSceneFrame } from '../service/recorded_scene.ts';
 import type { BilingualTitle, PlotRange } from '../service/vehicle_modeling_service_protocol.ts';
 
@@ -36,10 +37,12 @@ export type ResultTable = {
 };
 
 export interface ResultCurvesState {
-  results: { project_name: string; result_directory: string }[];
+  results: ListedRun[];
+  root: string;
   listing: boolean;
   listError: string | null;
   directory: string;
+  run: WebRun | null;
   tables: Map<string, ResultTable>;
   selected: IndexedChannel[];
   extent: PlotRange;
@@ -78,11 +81,12 @@ export class ResultCurvesSession {
   private readonly send: SendCommand;
   private readonly listeners = new Set<() => void>();
   private pixelWidth = 0;
+  private projectDirectory?: string;
   private cursorReads = new Map<string, Promise<void>>();
   private frameBlock: FrameBlock | null = null;
   private readonly latest = { list: 0, view: 0, scene: 0, frames: 0 };
   private current: ResultCurvesState = {
-    results: [], listing: false, listError: null, directory: '', tables: new Map(), selected: [],
+    results: [], root: '', listing: false, listError: null, directory: '', run: null, tables: new Map(), selected: [],
     extent: [0, 0], window: [0, 0], cursor: 0, opening: false, error: null,
     hasScene: false, scene: null, frame: null, speed: 1, playing: false,
   };
@@ -125,24 +129,34 @@ export class ResultCurvesSession {
   }
 
   list(projectDirectory?: string): Promise<void> {
-    this.publish({ listing: true, listError: null });
-    return this.query<{ results: ResultCurvesState['results'] }>('list', 'list_results', { project_directory: projectDirectory },
-      ({ results }) => this.publish({ results, listing: false }));
+    const changed = this.projectDirectory !== projectDirectory;
+    this.projectDirectory = projectDirectory;
+    this.publish({ listing: true, listError: null, ...(changed && { root: '', results: [] }) });
+    return this.query<{ results: ListedRun[]; root: string }>('list', 'list_results', { project_directory: projectDirectory },
+      ({ results, root }) => this.publish({ results, root, listing: false }));
   }
 
-  open(directory: string): Promise<void> {
+  async runSize(path: string): Promise<number> {
+    const answer = await this.send('run_size', { project_directory: this.projectDirectory, path });
+    if (!answer.ok) throw new Error(answer.refusal.message);
+    return (answer.result as { bytes: number }).bytes;
+  }
+
+  open(directory: string, onOpened?: () => void): Promise<void> {
     ++this.latest.scene;
     ++this.latest.frames;
     this.frameBlock = null;
     this.cursorReads = new Map();
-    this.publish({ directory, tables: new Map(), selected: [], extent: [0, 0], window: [0, 0], cursor: 0,
+    this.publish({ directory, run: null, tables: new Map(), selected: [], extent: [0, 0], window: [0, 0], cursor: 0,
       hasScene: false, scene: null, frame: null, playing: false, opening: true, error: null });
-    return this.query<{ tables: string[]; start_time_nanoseconds: number; terminal_time_nanoseconds: number; has_scene: boolean }>(
+    return this.query<{ directory: string; run: WebRun | null; tables: string[]; start_time_nanoseconds: number; terminal_time_nanoseconds: number; has_scene: boolean }>(
       'view', 'open_result', { result_directory: directory }, async (opened) => {
         const extent: PlotRange = [opened.start_time_nanoseconds / nanosecondsPerSecond, opened.terminal_time_nanoseconds / nanosecondsPerSecond];
         const tables = new Map(opened.tables.map(table => [table, {}]));
-        this.publish({ tables, extent, window: extent, cursor: extent[0], hasScene: opened.has_scene, opening: false });
-        if (opened.has_scene) await this.query<RecordedScene>('scene', 'read_scene', { result_directory: directory }, (scene) => {
+        this.publish({ directory: opened.directory, run: opened.run, tables, extent, window: extent, cursor: extent[0],
+          hasScene: opened.has_scene, opening: false });
+        onOpened?.();
+        if (opened.has_scene) await this.query<RecordedScene>('scene', 'read_scene', { result_directory: opened.directory }, (scene) => {
           this.publish({ scene });
           return this.setCursor(this.current.cursor);
         });

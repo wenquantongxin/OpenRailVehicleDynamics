@@ -39,9 +39,10 @@ const serverOrigin = window.location.origin;
 export function VehicleModelingInterface() {
   const send = useMemo(() => modelingServerCommandChannel(serverOrigin), []);
   const session = useMemo(() => new VehicleEditingSession(send), [send]);
-  const resultSession = useMemo(() => new ResultCurvesSession(send), [send]);
-  const [showingResults, setShowingResults] = useState(false);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
+  // Pending curves and frames belong to the project that requested them.
+  const resultSession = useMemo(() => new ResultCurvesSession(send), [send, state.vehicle]);
+  const [showingResults, setShowingResults] = useState<'history' | 'run' | null>(null);
   const [startingPoints, setStartingPoints] = useState<ProjectStartingPoint[] | null>(null);
   const examples = (startingPoints ?? []).flatMap(({ exampleFile, title }) =>
     exampleFile === undefined ? [] : [{ name: titleText(title), file: exampleFile }]);
@@ -151,9 +152,8 @@ export function VehicleModelingInterface() {
 
   const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
   function showResults(directory?: string) {
-    setShowingResults(true);
-    void resultSession.list(state.vehicleProjectFile?.directory);
-    if (directory) void resultSession.open(directory);
+    setShowingResults(directory ? 'run' : 'history');
+    if (directory && (directory !== resultSession.state.directory || resultSession.state.error)) void resultSession.open(directory);
   }
   return (
     <div className={['app', state.vehicle !== null && 'with-properties', !propertiesExpanded && 'properties-collapsed', showingResults && 'viewing-results',
@@ -161,10 +161,10 @@ export function VehicleModelingInterface() {
       <VehicleModelingTopBar
         state={state}
         onShowResults={() => showResults()}
-        onReturn={showingResults ? () => setShowingResults(false) : undefined}
-        jobs={((!state.modelOnly && state.vehicle !== null) || state.job !== null) && <JobControls job={state.job} refusal={state.commandRefusal}
-          canRun={state.vehicle !== null && !state.choosingWhatToOpen && state.opening === null && !state.modelOnly}
-          busy={state.jobActionPending || state.failure !== null}
+        onReturn={showingResults ? () => setShowingResults(null) : undefined}
+        jobs={((!state.modelOnly && state.vehicle !== null) || state.job !== null) && <JobControls key={state.job?.job_id} job={state.job} refusal={state.commandRefusal}
+          canRun={state.vehicle !== null && !state.choosingWhatToOpen && !state.modelOnly}
+          busy={state.jobActionPending || state.opening !== null || state.failure !== null}
           onViewResults={showResults}
           onAction={(action) => void session.requestJobAction(action)} />}
         messages={<ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} onShowRefusal={showLocation} />}
@@ -175,8 +175,9 @@ export function VehicleModelingInterface() {
         onRedo={() => void session.redo()}
       />
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
-      {showingResults && <ResultPage session={resultSession} />}
-      <div className="workspace" hidden={showingResults} inert={state.opening !== null}>
+      {showingResults && <ResultPage session={resultSession} startInHistory={showingResults === 'history'}
+        projectDirectory={state.vehicleProjectFile?.directory} jobStatus={state.job?.status} />}
+      <div className="workspace" hidden={!!showingResults} inert={state.opening !== null}>
         <VehicleModelTree
           tree={state.modelTree}
           elementCount={state.outline?.elements.length ?? null}

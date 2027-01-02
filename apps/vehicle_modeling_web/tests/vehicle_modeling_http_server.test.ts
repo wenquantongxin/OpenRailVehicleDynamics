@@ -143,8 +143,13 @@ test('cataloguing results needs no reader and an edit is answered during a curve
     assert.deepEqual((await post({ command: 'list_results', id: 1 })).result.results, []);
     await mkdir(resultDirectory, { recursive: true });
     await mkdir(`${resultDirectory}.partial`);
+    const run = { project_name: 'example', started_at: '2026-12-04T06:24:00.179Z', finished_at: '2026-12-04T06:24:01.179Z',
+      status: 'completed', reason: null, failure_stage: null, time_seconds: 2, end_time_seconds: 2 };
+    await writeFile(join(resultDirectory, 'web_run.json'), JSON.stringify(run));
+    assert.deepEqual((await post({ command: 'list_results', id: 2 })).result.results, []);
+    await writeFile(join(resultDirectory, 'COMPLETE'), '2 samples\n');
     assert.deepEqual((await post({ command: 'list_results', id: 2 })).result.results, [
-      { project_name: 'example', result_directory: resultDirectory },
+      { ...run, result_directory: resultDirectory, failure_record: null },
     ]);
     // The reader can finish its query only after the modelling process has answered an edit.
     await writeFile(resultCommand, `#!${process.execPath}

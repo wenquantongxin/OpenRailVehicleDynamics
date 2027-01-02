@@ -119,6 +119,7 @@ const openingCommands = ['describe_element_kinds', 'get_visual_geometry', 'check
 
 const runningJob: ProjectJob = {
   job_id: 12, project_name: 'Example', status: 'running', phase: null,
+  current_project: true, started_at: '2026-12-04T06:24:00.179Z', registration_error: null,
   time_seconds: null, end_time_seconds: null, result_directory: null, reason: null, failure_record: null,
 };
 const jobAnswer = (job: ProjectJob | null) => ({ ok: true as const, session: null, result: { job } });
@@ -150,6 +151,7 @@ test('start, progress, reopening and completion follow the server job across pro
   latest = { ...runningJob, phase: 'working', time_seconds: 0.125, end_time_seconds: 0.5 };
   await session.refreshRunningJob();
   assert.deepEqual(session.state.job, latest);
+  latest = { ...latest, current_project: false };
   await session.open(startingAt(otherVehicle));
   assert.deepEqual(session.state.job, latest);
   const reloaded = new VehicleEditingSession(send);
@@ -159,7 +161,7 @@ test('start, progress, reopening and completion follow the server job across pro
   await reloaded.refreshRunningJob();
   assert.deepEqual(reloaded.state.job, latest);
   await reloaded.refreshRunningJob();
-  assert.equal(reads, 4, 'no query after completion');
+  assert.equal(reads, 5, 'refresh ownership on open, no query after completion');
 });
 
 test('cancel waits for the answer and keeps either cancellation or publication, including a queued poll', async () => {

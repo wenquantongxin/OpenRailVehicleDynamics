@@ -6,6 +6,7 @@ import { extname, resolve, sep } from 'node:path';
 
 import { JsonLineCommandProcess } from './json_line_command_process.ts';
 import { prepareEditableExamples } from './prepare_editable_examples.ts';
+import { readWebRun } from './project_result_directories.ts';
 import { ProjectSimulationJobs, type ProjectJobOptions } from './project_simulation_jobs.ts';
 import type { ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
 import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_vehicle_projects_directory.ts';
@@ -101,7 +102,16 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
       case 'read_scene_frames': {
         reader ??= new JsonLineCommandProcess(options.resultCommand ?? 'orvd_read_simulation_results', [],
           () => { reader = undefined; });
-        answerLine = await reader.exchange(JSON.stringify({ ...command, result_directory: resolve(command.result_directory) }));
+        const directory = resolve(command.result_directory);
+        answerLine = await reader.exchange(JSON.stringify({ ...command, result_directory: directory }));
+        if (command.command === 'open_result') {
+          const answer = JSON.parse(answerLine);
+          if (answer.ok) {
+            answer.result.directory = directory;
+            answer.result.run = await readWebRun(directory);
+            answerLine = JSON.stringify(answer);
+          }
+        }
         break;
       }
       default:

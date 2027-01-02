@@ -44,14 +44,15 @@
 //     latest job. cancel_job takes its job_id and waits for exit and cleanup. clear_job
 //     takes the finished job's id and forgets its report. The result is {job}: the job
 //     is null when there is no report, otherwise it has job_id, project_name,
-//     status (running/completed/cancelled/failed), phase, time_seconds, end_time_seconds,
-//     result_directory, failure_record and reason. Only a completed job has a result directory;
-//     it has a reason when its constraints stopped the run before the end, with the results up to there.
+//     current_project, started_at, status (running/completed/cancelled/failed), phase, time_seconds,
+//     end_time_seconds, result_directory, failure_record, reason and registration_error.
+//     Only a completed job has a result directory. Its reason describes a constraint stop, if any.
 //     Unavailable values are null, including the enclosing revision.
-//     list_results lists published results under the configured root (or beside project_directory,
-//     defaulting to --vehicle-projects). It returns results with project_name and result_directory.
+//     list_results returns the root and the web runs registered under it (including failures).
+//     run_size counts the bytes in one such run, given its result or diagnostic path.
 //     open_result, list_channels, read_curves, read_sample, read_scene and read_scene_frames each take a
 //     result_directory. A separate results reader answers them and caches the last directory.
+//     open_result also returns the absolute directory and the web run, null for an unregistered result.
 //     Other commands use the service protocol (apps/vehicle_modeling_web/modeling_service/vehicle_modeling_service.cc).
 //     Requests to that service are exchanged one line at a time. A request whose Origin
 //     names another host than its Host is refused with 403.

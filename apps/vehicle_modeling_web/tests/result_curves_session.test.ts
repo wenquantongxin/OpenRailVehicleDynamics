@@ -5,7 +5,9 @@ import type { SendCommand } from '../src/service/modeling_server_command_channel
 import type { ServiceAnswer } from '../src/service/vehicle_modeling_service_protocol.ts';
 import { ResultCurvesSession, type ResultChannel } from '../src/session/result_curves_session.ts';
 
-const location = { project_name: 'Example', result_directory: '/runs/Example/run' };
+const run = { project_name: 'Example', status: 'completed', started_at: '2026-12-04T06:24:00.179Z',
+  finished_at: '2026-12-04T06:24:01.179Z', time_seconds: 6, end_time_seconds: 6, failure_stage: null, reason: null };
+const location = { ...run, result_directory: '/runs/Example/run', failure_record: null };
 const bounds = { start_time_nanoseconds: 1_000_000_000, terminal_time_nanoseconds: 6_000_000_000, tables: ['samples', 'patches'], has_scene: false };
 const channels: ResultChannel[] = [
   { object: 'A', quantity: 'value', unit: 'm', reference_frame: 'world', column_name: 'A.value', patch_ordinal: null },
@@ -19,8 +21,8 @@ function reader() {
   const send: SendCommand = async (command, fields = {}) => {
     requests.push({ command, fields });
     switch (command) {
-      case 'list_results': return accepted({ results: [location] });
-      case 'open_result': return accepted(bounds);
+      case 'list_results': return accepted({ root: '/runs', results: [location] });
+      case 'open_result': return accepted({ ...bounds, directory: fields.result_directory, run });
       case 'list_channels': return accepted({ channels: fields.table === 'samples' ? channels : [{ ...channels[1], patch_ordinal: 0 }] });
       case 'read_sample':
         return accepted({ time_nanoseconds: fields.time_nanoseconds, values: fields.channel_indices });
@@ -39,6 +41,8 @@ test('completed, listed and moved result directories open through the same chann
   const session = new ResultCurvesSession(send);
   await Promise.all([session.list('/projects'), session.open(location.result_directory)]);
   assert.deepEqual(session.state.results, [location]);
+  assert.equal(session.state.root, '/runs');
+  assert.deepEqual(session.state.run, run);
   assert.deepEqual(session.state.extent, [1, 6]);
   assert.deepEqual([...session.state.tables.keys()], bounds.tables);
   assert.deepEqual(session.state.selected, []);
@@ -63,7 +67,7 @@ function playbackReader() {
     time_seconds: time / 1e9, bodies: [{ position_meters: [index, 0, 0] }], wheel_spin_angles_radians: [index * 7.3] }));
   const send: SendCommand = async (command, fields = {}) => {
     calls.push(command);
-    if (command === 'open_result') return accepted({ ...bounds, start_time_nanoseconds: 0,
+    if (command === 'open_result') return accepted({ ...bounds, directory: fields.result_directory, run: null, start_time_nanoseconds: 0,
       terminal_time_nanoseconds: ticks.at(-1), has_scene: fields.result_directory !== 'tables' });
     if (command === 'read_scene') return accepted({ description: { nominal_sample_period_seconds: 0.02 }, frame_count: ticks.length });
     if (command === 'read_scene_frames') {

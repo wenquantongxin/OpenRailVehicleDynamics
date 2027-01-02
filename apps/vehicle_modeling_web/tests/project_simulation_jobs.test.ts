@@ -69,6 +69,7 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal(dirname(child.output), join(projects, 'simulation_results', 'Specimen'));
   assert.match(basename(child.output), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-1$/);
   assert.equal(job.project_name, 'Specimen');
+  assert.equal(job.current_project, true);
   assert.equal((await command('cancel_job', { job_id: job.job_id + 1 })).ok, false);
   await child.instruct('advance');
   await t.waitFor(async () => {
@@ -85,6 +86,7 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal(ended.result_directory, child.output);
   assert.equal(ended.reason, null);
   assert.deepEqual([ended.status, ended.failure_record], ['completed', null]);
+  assert.equal(ended.current_project, true);
   assert.ok(!Object.hasOwn(ended, 'project_revision'));
   assert.deepEqual((await command('get_job')).result.job, ended);
   assert.equal((await command('clear_job', { job_id: job.job_id })).result.job, null);
@@ -97,6 +99,10 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal(next.result_directory, null);
   assert.equal(next.project_name, 'Renamed');
   const second = await worker();
+  assert.equal((await command('open_vehicle_project')).ok, false);
+  assert.equal((await command('get_job')).result.job.current_project, true);
+  await command('open_vehicle_project', { name: 'Renamed' });
+  assert.equal((await command('get_job')).result.job.current_project, false);
   assert.equal((await command('cancel_job', { job_id: next.job_id })).result.job.status, 'cancelled');
   assert.equal(existsSync(dirname(second.file)), false);
   assert.equal(dirname(second.output), join(projects, 'elsewhere', 'simulation_results', 'Renamed'));
@@ -155,6 +161,9 @@ test('a run that its constraints stopped is completed with what it reached, and 
   const ended = (await command('cancel_job', { job_id: job.job_id })).result.job;
   assert.deepEqual([ended.status, ended.result_directory, ended.failure_record, ended.reason],
     ['completed', child.output, null, 'stopped near a singular position']);
+  const { results: [run] } = (await command('list_results')).result;
+  assert.deepEqual([run.status, run.time_seconds, run.end_time_seconds, run.reason],
+    ['stopped_by_constraints', 0.565, 1, ended.reason]);
 });
 
 test('a native failure keeps its archive; an unreported exit uses the last diagnostic', async (t) => {
@@ -172,13 +181,17 @@ test('a native failure keeps its archive; an unreported exit uses the last diagn
     assert.deepEqual((await command('cancel_job', { job_id: job.job_id })).result.job, failed);
     assert.equal(failed.result_directory, null);
     if (instruction === 'fail') {
-      assert.equal(await readFile(failed.failure_record, 'utf8'), 'native diagnostic only\n');
+      assert.equal(JSON.parse(await readFile(failed.failure_record, 'utf8')).extra, 'native diagnostic only');
       assert.equal(failed.reason, 'step budget exhausted');
-      assert.deepEqual(await readdir(dirname(child.output)), [basename(failed.failure_record)]);
+      assert.deepEqual(await readdir(dirname(child.output)), [basename(child.output) + '.failed']);
+      assert.equal(failed.failure_record, join(child.output + '.failed', basename(child.output) + '.failure_result.json'));
     } else {
       assert.equal(failed.failure_record, null);
       assert.equal(failed.reason, 'last worker diagnostic');
     }
+    const { results } = (await command('list_results')).result;
+    assert.equal(results.length, 1, 'an exit without an archive adds no record');
+    assert.deepEqual([results[0].status, results[0].failure_stage, results[0].time_seconds], ['failed', 'advance', 0.4375]);
     assert.equal(existsSync(child.partial), false);
     assert.equal(existsSync(dirname(child.file)), false);
   }

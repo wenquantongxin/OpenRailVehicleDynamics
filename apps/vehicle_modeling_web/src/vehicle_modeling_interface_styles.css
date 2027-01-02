@@ -1820,24 +1820,53 @@ table.value.curve {
 /* ---------- message area ---------- */
 
 .job-controls { display: contents; }
-.job-actions, .job-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.job-buttons {
   min-width: 0;
-  gap: 4px 8px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
 }
-.job-actions { flex: 1 1 auto; min-width: min-content; }
-.job-actions .action-refusal { flex-basis: 100%; }
-.job-buttons { white-space: nowrap; }
 .job-summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 0 4px;
+}
+.job-name {
+  max-width: min(16vw, 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 12px var(--mono);
+}
+.run-status { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; font-size: 12px; }
+.run-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.run-status .zh { font-weight: 400; color: inherit; }
+.run-status.completed { color: var(--ok); }
+.run-status.running { color: var(--selection); }
+.run-status.failed { color: var(--alert-deep); }
+.run-status.stopped_by_constraints { color: var(--stale); }
+.run-status.cancelled { color: var(--ink2); }
+.run-progress, .job-controls time { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.run-progress progress { width: 5em; height: .5em; accent-color: var(--accent); }
+.job-controls time { color: var(--ink2); }
+.job-controls .action-refusal, .job-notice, .job-details {
   order: 1;
   flex-basis: 100%;
-  padding: 4px 12px;
+  min-width: 0;
+  padding: 5px 12px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
   overflow-wrap: anywhere;
+  font-size: 12px;
 }
+.job-notice { max-height: 18vh; overflow: auto; color: var(--alert-deep); white-space: pre-wrap; }
+.job-details:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.run-path code { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--ink1); user-select: all; }
+.run-path .icon-button { height: 24px; vertical-align: middle; color: var(--accent-deep); }
+.run-path [role=status] { font-size: 12px; color: var(--ink2); }
 .action-refusal {
   color: var(--alert-deep);
   font-size: 12px;
@@ -1845,12 +1874,6 @@ table.value.curve {
   overflow-wrap: anywhere;
 }
 .file-actions .action-refusal, .history .action-refusal { max-width: 15em; }
-
-.job-progress { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-.job-progress progress { width: 5em; height: .5em; accent-color: var(--accent); }
-.job-detail { min-width: 0; }
-.job-detail[role="alert"] { color: var(--alert); white-space: pre-line; }
-.job-detail code { font: 12px var(--mono); }
 
 .messages {
   flex: 1;
@@ -2602,6 +2625,12 @@ button.check-warning:hover {
   .title { display: grid; margin-left: 8px; font-size: 14px; }
   .title .slash { display: none; }
   .title .zh { font-size: 12px; }
+}
+
+@media (max-width: 1120px) {
+  .job-background .zh { display: block; }
+  .job-summary .run-progress { flex-direction: column; gap: 4px; }
+  .job-summary { gap: 4px 6px; }
 }
 
 .sequence-editor {

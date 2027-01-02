@@ -33,14 +33,18 @@ test('run shows a refusal at the button and in messages, and clearing a finished
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
   await Promise.all([controls.getByText('Running', { exact: true }).waitFor(), run.click()]);
   await controls.getByText('Completed', { exact: true }).waitFor();
+  const details = controls.getByRole('button', { name: 'Job details 任务详情' });
+  assert.equal(await controls.locator('code').isVisible(), false);
+  await details.click();
   await controls.getByText('0.02 / 0.02 s').waitFor();
   const directory = await controls.locator('code').innerText();
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '41 samples\n');
   await page.reload();
+  await details.click();
   await controls.getByText(directory, { exact: true }).waitFor();
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await failed.waitFor();
-  const clear = controls.getByRole('button', { name: 'Clear 清除' });
+  const clear = controls.getByRole('button', { name: 'Dismiss 关闭提示' });
   await clear.click();
   await clear.waitFor({ state: 'hidden' });
   await page.reload();
@@ -60,6 +64,7 @@ test('a running job shows accepted time, resumes on reload and can be cancelled'
     integration: { method: 'zhai', step_size_nanoseconds: step, maximum_internal_steps_per_advance: duration / step } });
   const run = controls.getByRole('button', { name: 'Run 运行', disabled: false });
   await run.click();
+  await controls.getByRole('button', { name: 'Job details 任务详情' }).click();
   await controls.getByText(/Stage 阶段 · advance/).waitFor();
   const progress = controls.locator('progress:not([value="0"])');
   const time = () => progress.evaluate((element: HTMLProgressElement) => ({ value: element.value, end: element.max }));

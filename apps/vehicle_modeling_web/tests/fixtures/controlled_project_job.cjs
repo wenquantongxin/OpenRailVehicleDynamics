@@ -30,6 +30,13 @@ if (args[0] === '--data-root') {
         result = { name, file, source_directory: source };
         break;
       case 'set_property': previous = value; value = request.value; revision++; break;
+      case 'open_vehicle_project':
+        if (!request.name) {
+          console.log(JSON.stringify({ id: request.id, ok: false, error: { message: 'missing name' } }));
+          return;
+        }
+        name = request.name;
+        break;
       case 'undo': value = previous; revision++; break;
       case 'save_vehicle_project_as': name = request.name; source = request.directory; revision++; break;
     }
@@ -60,7 +67,10 @@ if (args[0] === '--data-root') {
       case 'publish-before-report':
         const project = JSON.parse(fs.readFileSync(file, 'utf8'));
         const sample = JSON.parse(fs.readFileSync(path.join(path.dirname(file), project.source), 'utf8'));
+        progress({ phase: 'advance', terminal_time_seconds: 1,
+          accepted_time_seconds: instruction === 'publish-stopped' ? 0.565 : 1 });
         fs.writeFileSync(path.join(partial, 'observed.json'), JSON.stringify({ name: project.name, sample }));
+        fs.writeFileSync(path.join(partial, 'COMPLETE'), '2 samples\n');
         fs.renameSync(partial, output);
         if (instruction === 'publish') progress({ phase: 'complete', output_directory: output });
         if (instruction === 'publish-stopped') {
@@ -69,8 +79,10 @@ if (args[0] === '--data-root') {
         break;
       case 'fail':
         fs.mkdirSync(failurePartial);
-        const failure = output + '.worker-diagnostic';
-        fs.writeFileSync(failure, 'native diagnostic only\n');
+        const failure = output + '.failure_result.json';
+        fs.writeFileSync(failure, JSON.stringify({ status: 'FAILED', failure_stage: 'advance',
+          original_message: 'step budget exhausted', requested_terminal_time_seconds: 1,
+          last_public_accepted_time_seconds: 0.4375, extra: 'native diagnostic only' }) + '\n');
         progress({ phase: 'failed', reason: 'step budget exhausted', failure_record: failure });
         return process.exit(1);
       case 'crash':

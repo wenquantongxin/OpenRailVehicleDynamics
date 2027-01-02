@@ -4,6 +4,8 @@ import type { IndexedChannel, ResultCurvesSession, ResultTable } from '../sessio
 import { cursorValue, quantityName, ResultChannelTree } from './ResultChannelTree.tsx';
 import { CurvePlot, PlotRangeForm, usePlotPixelWidth } from './CurvePlot.tsx';
 import { CursorTimeInput, ScenePlayback } from './ScenePlayback.tsx';
+import { RunPath, RunTime } from './RunDetails.tsx';
+import { RunHistory } from './RunHistory.tsx';
 import { formatResultTime } from './result_display_format.ts';
 import './result_page.css';
 
@@ -92,14 +94,18 @@ function ResultPanes({ session, hasScene, hasCurves, children }: {
   );
 }
 
-export function ResultPage({ session }: { session: ResultCurvesSession }) {
+export function ResultPage({ session, startInHistory, projectDirectory, jobStatus }: {
+  session: ResultCurvesSession; startInHistory: boolean; projectDirectory?: string; jobStatus?: string;
+}) {
   const state = useSyncExternalStore(session.subscribe, () => session.state);
-  const [path, setPath] = useState('');
+  const [history, setHistory] = useState(startInHistory);
+  useEffect(() => {
+    if (history) void session.list(projectDirectory);
+  }, [session, history, projectDirectory, jobStatus]);
   const [plotContainer, pixelWidth] = usePlotPixelWidth();
   useEffect(() => { void session.setPixelWidth(pixelWidth); }, [session, pixelWidth]);
 
-  const { results, directory, tables, selected } = state;
-  const run = results.find((entry) => entry.result_directory === directory);
+  const { directory, run, tables, selected } = state;
   const haveTable = tables.size > 0;
   // All tables use the same output clock. Never reuse the preceding cursor's time.
   const samples = Array.from(tables.values(), table => table.sample);
@@ -109,39 +115,30 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
     return !sample?.data && !sample?.error;
   });
 
+  if (history) return <RunHistory session={session} refresh={() => void session.list(projectDirectory)}
+    onClose={() => setHistory(false)} />;
+
   return (
     <main className="result-page" aria-label="Results 结果">
       <aside className="result-sidebar">
         <section>
-          <label className="result-field">
-            <span>Run <span className="zh">运行记录</span></span>
-            <select aria-label="Run 运行记录" value={directory} onChange={(event) => void session.open(event.target.value)}>
-              <option value="" disabled>{state.listing ? 'Loading… 读取中…' : results.length ? 'Choose a run 选择运行记录' : 'No runs 暂无运行记录'}</option>
-              {directory && !run && <option value={directory}>{directoryName(directory)}</option>}
-              {results.map((entry) => <option key={entry.result_directory} value={entry.result_directory}>
-                {entry.project_name} · {directoryName(entry.result_directory)}
-              </option>)}
-            </select>
-          </label>
-          {state.listError && <p role="alert" className="result-error">{state.listError}</p>}
-          <details className="result-manual">
-            <summary><span>Open directory</span> <span className="zh">打开目录</span></summary>
-            <form onSubmit={(event) => { event.preventDefault(); void session.open(path); }}>
-              <label className="result-field">
-                <span>Result directory <span className="zh">结果目录</span></span>
-                <input type="text" spellCheck={false} required value={path} onChange={(event) => setPath(event.target.value)} />
-              </label>
-              <button className="chip" disabled={!path}>Open <span className="zh">打开</span></button>
-            </form>
-          </details>
+          <button type="button" className="chip" onClick={() => { session.pause(); setHistory(true); }}>
+            Run history <span className="zh">运行记录</span>
+          </button>
         </section>
         {haveTable && <ResultChannelTree key={directory} session={session} />}
       </aside>
 
       <section className="result-drawings" aria-label="Curves 曲线">
         <header className="result-heading">
-          <h2>Curves <span className="zh">曲线</span></h2>
-          {directory && <code>{directory}</code>}
+          <h2>{run?.project_name ?? directoryName(directory)}</h2>
+          {run ? <RunTime start={run.started_at} /> : !state.opening && !state.error &&
+            <span>Simulation <span className="zh">仿真时段</span> · {state.extent[0]} – {state.extent[1]} s</span>}
+          <details className="result-location" key={directory}>
+            <summary>Result directory <span className="zh">结果目录</span></summary>
+            <RunPath path={directory} />
+          </details>
+          {run?.reason && <p className="run-reason">{run.reason}</p>}
         </header>
         {(haveTable || state.hasScene) && <div className="result-timeline">
           <PlotRangeForm key={state.window.join('/')} label="Time window (s) 时间窗 (s)" range={state.window} limits={state.extent}
@@ -160,7 +157,6 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
         </div>}
         <ResultPanes key={directory} session={session} hasScene={state.hasScene} hasCurves={selected.length > 0}>
           {state.error && <p role="alert" className="result-error">{state.error}</p>}
-          {!directory && <p className="result-prompt">Choose a run or open a result directory. <span className="zh">请选择运行记录或打开结果目录。</span></p>}
           {directory && !state.error && !state.opening && selected.length === 0 && (
             <p className="result-prompt">{haveTable
               ? <>Select quantities to plot. <span className="zh">勾选物理量以显示曲线。</span></>

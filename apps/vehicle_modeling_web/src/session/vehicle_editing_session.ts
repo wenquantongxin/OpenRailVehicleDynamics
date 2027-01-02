@@ -752,7 +752,10 @@ export class VehicleEditingSession {
       return false;
     }
     const document = opened.result as { source_file?: string; model_only?: boolean };
-    this.publish(await this.readOpenedProject(file, document.source_file, document.model_only));
+    const next = await this.readOpenedProject(file, document.source_file, document.model_only);
+    // Open and poll actions share the queue. Publish the new project and its job ownership together.
+    if (next.job) next.job = jobFrom(await this.accepted('get_job'));
+    this.publish(next);
     return true;
   }
 
